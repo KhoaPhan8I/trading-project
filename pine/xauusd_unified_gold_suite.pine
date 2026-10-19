@@ -1,0 +1,119 @@
+//@version=6
+indicator("Unified Gold Agent Suite v6 (Session Box + VWAP Fader + Regime)", shorttitle="XAU_Unified_v6", overlay=true, max_boxes_count=200, max_lines_count=200)
+
+// ============================================================================
+// 1. INPUTS — Synchronized with gold_trading_system/strategies.py & risk_governor.py
+// ============================================================================
+grp_sess = "1. Asian Session Liquidity Box (00:00 - 09:00 UTC)"
+asian_session   = input.session("0000-0900", "Asian Box Session", group=grp_sess)
+trade_session   = input.session("0900-2000", "London/NY Breakout Window", group=grp_sess)
+min_box_usd     = input.float(2.5, "Min Box Range (USD)", minval=0.5, step=0.5, group=grp_sess)
+max_box_usd     = input.float(38.0, "Max Box Range (USD)", minval=5.0, step=1.0, group=grp_sess)
+
+grp_ind = "2. Multi-Timeframe Regime & VWAP Bands"
+h4_ema_len      = input.int(200, "Macro EMA Length (H4)", group=grp_ind)
+rsi_len         = input.int(14, "Wilder RSI Length", group=grp_ind)
+atr_len         = input.int(14, "Wilder ATR Length", group=grp_ind)
+vwap_mult_1     = input.float(1.5, "VWAP Inner Band StDev", step=0.1, group=grp_ind)
+vwap_mult_2     = input.float(2.0, "VWAP Outer Band StDev", step=0.1, group=grp_ind)
+
+grp_risk = "3. Risk & Webhook Bridge Settings"
+sl_atr_mult     = input.float(1.20, "Stop-Loss ATR Multiplier", step=0.05, group=grp_risk)
+tp_atr_mult     = input.float(1.80, "Take-Profit 1 ATR Multiplier", step=0.05, group=grp_risk)
+webhook_secret  = input.string("xauusd-local-bridge-2026", "Local Bridge Secret", group=grp_risk)
+
+// ============================================================================
+// 2. MULTI-TIMEFRAME INDICATORS (Non-Repainting)
+// ============================================================================
+h4_ema200 = request.security(syminfo.tickerid, "240", ta.ema(close[1], h4_ema_len), lookahead=barmerge.lookahead_off)
+h1_rsi14  = request.security(syminfo.tickerid, "60", ta.rsi(close[1], rsi_len), lookahead=barmerge.lookahead_off)
+h1_atr14  = request.security(syminfo.tickerid, "60", ta.atr(atr_len)[1], lookahead=barmerge.lookahead_off)
+
+m15_rsi14 = ta.rsi(close, rsi_len)
+m15_atr14 = ta.atr(atr_len)
+m15_ema200 = ta.ema(close, 200)
+
+// ============================================================================
+// 3. SESSION-ANCHORED VWAP & STANDARD DEVIATION BANDS
+// ============================================================================
+is_new_day = ta.change(time("D")) != 0
+var float sum_pv = 0.0
+var float sum_v  = 0.0
+var float sum_pv2 = 0.0
+
+ typical = hlc3
+vol = nz(volume, 1.0)
+if is_new_day
+    sum_pv  := typical * vol
+    sum_v   := vol
+    sum_pv2 := vol * (typical * typical)
+else
+    sum_pv  += typical * vol
+    sum_v   += vol
+    sum_pv2 += vol * (typical * typical)
+
+vwap_val = sum_pv / math.max(sum_v, 1.0)
+vwap_var = math.max((sum_pv2 / math.max(sum_v, 1.0)) - (vwap_val * vwap_val), 0.0)
+vwap_std = math.sqrt(vwap_var)
+
+vwap_u15 = vwap_val + vwap_mult_1 * vwap_std
+vwap_l15 = vwap_val - vwap_mult_1 * vwap_std
+vwap_u20 = vwap_val + vwap_mult_2 * vwap_std
+vwap_l20 = vwap_val - vwap_mult_2 * vwap_std
+
+// ============================================================================
+// 4. ASIAN SESSION LIQUIDITY BOX (00:00 - 09:00)
+// ============================================================================
+in_asian  = not na(time(timeframe.period, asian_session, "UTC"))
+in_london = not na(time(timeframe.period, trade_session, "UTC"))
+
+var float box_high = na
+var float box_low  = na
+
+if in_asian and not in_asian[1]
+    box_high := high
+    box_low  := low
+else if in_asian
+    box_high := math.max(nz(box_high, high), high)
+    box_low  := math.min(nz(box_low, low), low)
+
+box_range = nz(box_high - box_low, 0.0)
+box_valid = not na(box_high) and not na(box_low) and box_range >= min_box_usd and box_range <= max_box_usd
+
+// ============================================================================
+// 5. SIGNAL LOGIC (Breakout v4.1 + VWAP Fader)
+// ============================================================================
+breakout_buy  = in_london and box_valid and ta.crossover(close, box_high) and close > h4_ema200 and h1_rsi14 >= 45 and h1_rsi14 < 72
+breakout_sell = in_london and box_valid and ta.crossunder(close, box_low) and close < h4_ema200 and h1_rsi14 <= 55 and h1_rsi14 > 28
+
+vwap_fade_buy  = close <= vwap_l15 and m15_rsi14 <= 34.0 and ta.crossover(m15_rsi14, 30.0)
+vwap_fade_sell = close >= vwap_u15 and m15_rsi14 >= 66.0 and ta.crossunder(m15_rsi14, 70.0)
+
+any_buy  = breakout_buy or vwap_fade_buy
+any_sell = breakout_sell or vwap_fade_sell
+
+strat_tag = breakout_buy or breakout_sell ? "gold_session_breakout_v4_1" : "gold_vwap_volatility_fader"
+ref_atr   = math.max(h1_atr14, m15_atr14)
+sl_dist   = math.max(ref_atr * sl_atr_mult, 2.0)
+tp1_dist  = math.max(ref_atr * tp_atr_mult, sl_dist * 1.4)
+
+// ============================================================================
+// 6. PLOTTING & JSON WEBHOOK ALERTS
+// ============================================================================
+plot(h4_ema200, "H4 EMA 200", color=color.new(color.orange, 10), linewidth=2)
+plot(vwap_val, "Session VWAP", color=color.new(color.aqua, 0), linewidth=2)
+plot(vwap_u15, "VWAP +1.5σ", color=color.new(color.red, 40))
+plot(vwap_l15, "VWAP -1.5σ", color=color.new(color.green, 40))
+plot(not in_asian ? box_high : na, "Asian Box High", color=color.new(color.yellow, 20), style=plot.style_linebr)
+plot(not in_asian ? box_low  : na, "Asian Box Low",  color=color.new(color.yellow, 20), style=plot.style_linebr)
+
+plotshape(any_buy,  title="Gold BUY Signal",  style=shape.labelup,   location=location.belowbar, color=color.green, text="BUY",  textcolor=color.white, size=size.small)
+plotshape(any_sell, title="Gold SELL Signal", style=shape.labeldown, location=location.abovebar, color=color.red,   text="SELL", textcolor=color.white, size=size.small)
+
+if (any_buy or any_sell) and barstate.isconfirmed
+    act = any_buy ? "BUY" : "SELL"
+    sl_px  = any_buy ? (close - sl_dist) : (close + sl_dist)
+    tp1_px = any_buy ? (close + tp1_dist) : (close - tp1_dist)
+    tp2_px = any_buy ? (close + tp1_dist * 1.5) : (close - tp1_dist * 1.5)
+    payload = '{"secret":"' + webhook_secret + '","symbol":"' + syminfo.ticker + '","action":"' + act + '","strategy":"' + strat_tag + '","price":' + str.tostring(close, "#.###") + ',"sl":' + str.tostring(sl_px, "#.###") + ',"tp1":' + str.tostring(tp1_px, "#.###") + ',"tp2":' + str.tostring(tp2_px, "#.###") + ',"atr":' + str.tostring(ref_atr, "#.###") + ',"rsi":' + str.tostring(m15_rsi14, "#.##") + '}'
+    alert(payload, alert.freq_once_per_bar_close)
