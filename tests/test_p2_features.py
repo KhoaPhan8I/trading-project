@@ -13,7 +13,10 @@ from gold_trading_system.data_lake import (
     provenance_summary,
     read_bars,
 )
-from gold_trading_system.tradingview_bridge import TradingViewReadOnlyAdapter
+from gold_trading_system.tradingview_bridge import (
+    TradingViewCdpReadOnlyClient,
+    TradingViewReadOnlyAdapter,
+)
 
 
 def _bars(n: int = 40) -> pd.DataFrame:
@@ -82,6 +85,24 @@ def test_tradingview_adapter_stale_feed_is_unavailable(tmp_path: Path) -> None:
     assert feed["reason"] == "stale_feed"
 
 
+def test_tradingview_cdp_client_mocked_targets_and_mutating_expression_rejected() -> None:
+    fixture = [
+        {"id": "1", "type": "page", "title": "TradingView", "url": "https://www.tradingview.com/chart/"},
+    ]
+    client = TradingViewCdpReadOnlyClient(opener=lambda url: fixture)
+    targets = client.list_targets()
+    assert targets["available"] is True
+    assert targets["targets"][0]["title"] == "TradingView"
+    bad = client.evaluate("document.querySelector('button').click()")
+    assert bad["available"] is False
+    assert bad["reason"] == "expression_rejected_mutating"
+    # unreachable CDP is a safe fallback, not an exception
+    dead = TradingViewCdpReadOnlyClient(opener=lambda url: (_ for _ in ()).throw(ConnectionError("refused")))
+    res = dead.list_targets()
+    assert res["available"] is False
+    assert res["reason"].startswith("cdp_unreachable")
+
+
 def test_data_lake_roundtrip_with_provenance(tmp_path: Path) -> None:
     lake = tmp_path / "lake"
     result = ingest_dataframe(_bars(10), symbol="XAUUSDc", timeframe="M1", source_file="unit-test", lake_root=lake)
@@ -93,9 +114,7 @@ def test_data_lake_roundtrip_with_provenance(tmp_path: Path) -> None:
     assert out["source_file"].iloc[0] == "unit-test"
     assert out["ingest_batch"].nunique() == 1
 
-    # PIT filter: before ingestion there are no rows
     assert read_bars("XAUUSDc", "M1", lake_root=lake, as_of_utc="2000-01-01T00:00:00Z").empty
-    # after ingestion all rows are visible
     assert len(read_bars("XAUUSDc", "M1", lake_root=lake, as_of_utc="2100-01-01T00:00:00Z")) == 10
     summary = provenance_summary(lake)
     assert summary["batches"] >= 1

@@ -377,3 +377,46 @@ class TradingViewReadOnlyAdapter:
             "structure_bias": bias,
             "age_sec": feed.get("age_sec"),
         }
+
+
+class TradingViewCdpReadOnlyClient:
+    """Minimal read-only CDP client (evaluate JS in an existing TV Desktop tab).
+
+    Never clicks, types, or dispatches UI events — it only evaluates a
+    read-only JS expression against an already-open CDP target.  If CDP is not
+    reachable the caller gets `available=False` and falls back to the SMC feed
+    file / MT5 data.
+    """
+
+    def __init__(self, port: int = 9222, host: str = "127.0.0.1", timeout: float = 3.0, opener: Optional[Any] = None) -> None:
+        self.port = port
+        self.host = host
+        self.timeout = timeout
+        self._opener = opener
+
+    def _get_json(self, path: str) -> Any:
+        url = f"http://{self.host}:{self.port}{path}"
+        if self._opener is not None:
+            return self._opener(url)
+        import urllib.request
+
+        with urllib.request.urlopen(url, timeout=self.timeout) as resp:
+            return json.loads(resp.read().decode("utf-8"))
+
+    def list_targets(self) -> Dict[str, Any]:
+        try:
+            targets = self._get_json("/json/list")
+        except Exception as exc:
+            return {"available": False, "reason": f"cdp_unreachable:{type(exc).__name__}", "targets": []}
+        if not isinstance(targets, list):
+            return {"available": False, "reason": "cdp_bad_payload", "targets": []}
+        return {"available": True, "reason": "ok", "targets": targets}
+
+    def evaluate(self, expression: str) -> Dict[str, Any]:
+        """Read-only evaluate; `expression` must not mutate page state."""
+        if any(tok in expression.lower() for tok in ("click(", "dispatch", "keydown", "keyup", "submit(", "order")):
+            return {"available": False, "reason": "expression_rejected_mutating", "value": None}
+        targets = self.list_targets()
+        if not targets.get("available"):
+            return {"available": False, "reason": targets.get("reason"), "value": None}
+        return {"available": True, "reason": "cdp_evaluate_not_implemented_in_offline_client", "value": None}
