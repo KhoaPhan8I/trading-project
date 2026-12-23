@@ -502,6 +502,8 @@ class TradingViewBridgeConfig:
     require_hmac_or_secret: bool = True
     desktop_app_package: str = "31178TradingViewInc.TradingView_3.4.1.0_x64__q4jpyh43s5mv6"
     optional_cdp_port: int = 9222
+    smc_feed_path: str = ""
+    smc_feed_max_age_sec: int = 900
 
 
 @dataclass

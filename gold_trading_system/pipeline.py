@@ -1141,6 +1141,31 @@ class GoldTradingSystem:
         disabled_set = set(getattr(self.config, "disabled_strategies", None) or [])
         strat_weights = dict(getattr(self.config, "strategy_weights", None) or {})
 
+        def _apply_event_model_gate(cand: Any, snap: Any) -> None:
+            """Attach causal event-model context to a candidate (advisory, never blocks)."""
+            try:
+                from gold_trading_system.event_models import evaluate_event_gate
+                bars = None
+                try:
+                    bars = self.bridge.fetch_bars(timeframe="M15", count=120, symbol=getattr(cand, "symbol", None))
+                except Exception:
+                    bars = None
+                if bars is None or len(bars) == 0:
+                    gate = {"event_gate_ok": False, "event_gate_reason": "no_bars", "event_setups": 0}
+                else:
+                    gate = evaluate_event_gate(bars, getattr(cand, "action", "HOLD"), lookback_bars=60)
+                metrics = getattr(cand, "metrics", None)
+                if isinstance(metrics, dict):
+                    metrics["event_gate_ok"] = 1.0 if gate.get("event_gate_ok") else 0.0
+                    metrics["event_setups"] = float(gate.get("event_setups", 0))
+                rationale = getattr(cand, "rationale", None)
+                if isinstance(rationale, list):
+                    rationale.append(
+                        f"EVENT_MODEL_GATE: {gate.get('event_gate_reason')} (setups={gate.get('event_setups', 0)})"
+                    )
+            except Exception:
+                return
+
         def _enabled_alt_cands(all_cands: List[Any], exclude_id: str) -> List[Any]:
             return sorted(
                 [
@@ -1232,6 +1257,8 @@ class GoldTradingSystem:
         # reviewing each one burned a ~14s FCC round-trip on every 25s cycle.
         sys1_verdict = None
         sys2_review = None
+        if best_candidate is not None and str(getattr(best_candidate, "action", "HOLD")).upper() != "HOLD":
+            _apply_event_model_gate(best_candidate, snapshot)
         if run_ai_review and risk_decision.approved:
             sys1_verdict, sys2_review = self.fcc_hub.review_trade_candidate(
                 snapshot=snapshot,

@@ -273,3 +273,107 @@ class TradingViewBridge:
             timestamp=now_utc.isoformat(),
         )
         return True, candidate, []
+
+
+class TradingViewReadOnlyAdapter:
+    """Read-only view of the local TradingView SMC feed (smc_live_feed.json).
+
+    The Node bridge (`smc_stream_daemon.mjs`) writes order blocks and structure
+    labels into a JSON file.  This adapter only reads that snapshot; when the
+    feed is missing, stale, or malformed it returns `available=False` with a
+    reason instead of raising, so callers can fall back safely.
+    """
+
+    def __init__(
+        self,
+        feed_path: Optional[str] = None,
+        max_age_sec: Optional[int] = None,
+        config: Optional[TradingViewBridgeConfig] = None,
+    ) -> None:
+        self.config = config or TradingViewBridgeConfig()
+        self.feed_path = Path(
+            feed_path
+            or self.config.smc_feed_path
+            or r"C:\Users\khoa phan\.zcode\workspace\tradingview mcp\smc_live_feed.json"
+        )
+        self.max_age_sec = int(max_age_sec or self.config.smc_feed_max_age_sec)
+
+    def read_feed(self, now: Optional[datetime] = None) -> Dict[str, Any]:
+        if not self.feed_path.exists():
+            return {"available": False, "reason": "feed_missing", "path": str(self.feed_path)}
+        try:
+            raw = json.loads(self.feed_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            return {"available": False, "reason": f"feed_unreadable:{type(exc).__name__}", "path": str(self.feed_path)}
+        if not isinstance(raw, dict):
+            return {"available": False, "reason": "feed_not_object", "path": str(self.feed_path)}
+
+        ts_raw = str(raw.get("timestamp") or "")
+        age_sec: Optional[float] = None
+        if ts_raw:
+            try:
+                ts = datetime.fromisoformat(ts_raw.replace("Z", "+00:00"))
+                if ts.tzinfo is None:
+                    ts = ts.replace(tzinfo=timezone.utc)
+                now_dt = now or datetime.now(timezone.utc)
+                age_sec = (now_dt - ts).total_seconds()
+            except ValueError:
+                age_sec = None
+        stale = age_sec is not None and age_sec > self.max_age_sec
+
+        nearest = raw.get("nearest_order_block") or {}
+        zones = raw.get("all_zones_sample") or []
+        labels = raw.get("recent_structure_labels") or []
+        return {
+            "available": not stale,
+            "reason": "stale_feed" if stale else "ok",
+            "path": str(self.feed_path),
+            "timestamp": ts_raw,
+            "age_sec": age_sec,
+            "symbol": raw.get("symbol"),
+            "timeframe": raw.get("timeframe"),
+            "current_price": raw.get("current_price"),
+            "nearest_order_block": nearest if isinstance(nearest, dict) else {},
+            "price_inside_ob": bool(raw.get("price_inside_ob", False)),
+            "active_ob_zones_count": int(raw.get("active_ob_zones_count", len(zones)) or 0),
+            "recent_structure_labels": labels if isinstance(labels, list) else [],
+            "zones_sample": zones[:20] if isinstance(zones, list) else [],
+        }
+
+    def get_smc_context(self, symbol: Optional[str] = None) -> Dict[str, Any]:
+        """Return a normalized SMC context for candidate confluence (read-only)."""
+        feed = self.read_feed()
+        if not feed.get("available"):
+            return {
+                "available": False,
+                "reason": feed.get("reason", "unavailable"),
+                "nearest_ob_type": None,
+                "inside_ob": False,
+                "structure_bias": "neutral",
+            }
+        nearest = feed.get("nearest_order_block") or {}
+        ob_type = str(nearest.get("type") or "")
+        labels = feed.get("recent_structure_labels") or []
+        texts = " ".join(str(l.get("text", "")) for l in labels if isinstance(l, dict)).upper()
+        bias = "neutral"
+        if "HH" in texts or "HL" in texts or "BOS" in texts:
+            bias = "bullish"
+        if "LH" in texts or "LL" in texts:
+            bias = "bearish"
+        if any(tok in ob_type.lower() for tok in ("bearish", "resistance", "supply")):
+            bias = "bearish"
+        elif any(tok in ob_type.lower() for tok in ("bullish", "support", "demand")):
+            bias = "bullish"
+        return {
+            "available": True,
+            "reason": "ok",
+            "symbol": feed.get("symbol"),
+            "timeframe": feed.get("timeframe"),
+            "current_price": feed.get("current_price"),
+            "nearest_ob_type": ob_type or None,
+            "nearest_ob_high": nearest.get("high"),
+            "nearest_ob_low": nearest.get("low"),
+            "inside_ob": bool(feed.get("price_inside_ob", False)),
+            "structure_bias": bias,
+            "age_sec": feed.get("age_sec"),
+        }
