@@ -1,0 +1,346 @@
+"""Local HTTP server for the AGI Trading Terminal (stdlib only).
+
+Run:
+    python -m trading_web.server            # http://127.0.0.1:8788
+    python -m trading_web.server --port 8790 --source demo
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import mimetypes
+import os
+import sys
+import threading
+import time
+import traceback
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import Any, Dict, Optional, Tuple
+from urllib.parse import parse_qs, urlparse
+
+from .app import APP_NAME, APP_VERSION, TradingWebApp, load_config
+
+_MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
+_STATIC_DIR = os.path.join(_MODULE_DIR, "static")
+_MAX_BODY = 128 * 1024
+_mimetypes = mimetypes.MimeTypes() if hasattr(mimetypes, "MimeTypes") else mimetypes
+_CONTENT_TYPES = {
+    ".html": "text/html; charset=utf-8",
+    ".js": "application/javascript; charset=utf-8",
+    ".css": "text/css; charset=utf-8",
+    ".svg": "image/svg+xml",
+    ".png": "image/png",
+    ".ico": "image/x-icon",
+    ".json": "application/json; charset=utf-8",
+    ".woff2": "font/woff2",
+}
+
+
+class TradingWebServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = True
+
+    def __init__(self, address: Tuple[str, int], app: TradingWebApp):
+        self.app = app
+        super().__init__(address, TradingWebHandler)
+
+
+class TradingWebHandler(BaseHTTPRequestHandler):
+    server_version = "TradingWeb/" + APP_VERSION
+    protocol_version = "HTTP/1.1"
+
+    # ------------------------------------------------------------- utilities
+    @property
+    def app(self) -> TradingWebApp:
+        return self.server.app  # type: ignore[attr-defined]
+
+    def log_message(self, fmt: str, *args: Any) -> None:  # noqa: A003
+        if os.environ.get("TRADING_WEB_QUIET") == "1":
+            return
+        sys.stderr.write("[trading-web] %s %s\n" % (self.log_date_time_string(), fmt % args))
+
+    def _send(self, status: int, body: bytes, content_type: str, cache: str = "no-store",
+              extra: Optional[Dict[str, str]] = None) -> None:
+        try:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", cache)
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Referrer-Policy", "no-referrer")
+            if extra:
+                for k, v in extra.items():
+                    self.send_header(k, v)
+            self.end_headers()
+            if self.command != "HEAD":
+                self.wfile.write(body)
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError):
+            pass
+
+    def _json(self, status: int, obj: Any) -> None:
+        body = json.dumps(obj, ensure_ascii=False, default=str).encode("utf-8")
+        self._send(status, body, "application/json; charset=utf-8")
+
+    def _error(self, status: int, message: str) -> None:
+        self._json(status, {"ok": False, "error": message})
+
+    def _read_json(self) -> Optional[Dict[str, Any]]:
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if length < 0 or length > _MAX_BODY:
+            raise ValueError("request body quá lớn")
+        raw = self.rfile.read(length) if length > 0 else b""
+        if not raw.strip():
+            return {}
+        try:
+            obj = json.loads(raw.decode("utf-8"))
+        except Exception as exc:  # noqa: BLE001
+            raise ValueError(f"JSON không hợp lệ: {exc}")
+        if not isinstance(obj, dict):
+            raise ValueError("body phải là JSON object")
+        return obj
+
+    def _serve_static(self, rel_path: str) -> None:
+        rel = rel_path.lstrip("/") or "index.html"
+        if rel == "/":
+            rel = "index.html"
+        base = os.path.realpath(_STATIC_DIR)
+        target = os.path.realpath(os.path.join(base, rel))
+        if not (target == base or target.startswith(base + os.sep)):
+            self._error(403, "forbidden")
+            return
+        if not os.path.isfile(target):
+            self._send(404, b"Not Found", "text/plain; charset=utf-8")
+            return
+        try:
+            with open(target, "rb") as fh:
+                body = fh.read()
+        except OSError:
+            self._send(404, b"Not Found", "text/plain; charset=utf-8")
+            return
+        ctype = _CONTENT_TYPES.get(os.path.splitext(target)[1].lower(), "application/octet-stream")
+        self._send(200, body, ctype, cache="no-cache")
+
+    # ------------------------------------------------------------------- GET
+    def do_GET(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        path = parsed.path
+        query = {k: v[-1] for k, v in parse_qs(parsed.query).items()}
+        try:
+            if path in ("/", "/index.html"):
+                self._serve_static("index.html")
+                return
+            if path == "/favicon.ico":
+                self._send(204, b"", "image/x-icon")
+                return
+            if path.startswith("/static/"):
+                self._serve_static(path[len("/static/"):])
+                return
+            if path == "/api/health":
+                self._json(200, self.app.health())
+                return
+            if path == "/api/state":
+                if "symbol" in query or "timeframe" in query:
+                    upd = {k: query[k] for k in ("symbol", "timeframe") if k in query}
+                    code, res = self.app.update_config(upd)
+                    if code != 200:
+                        self._json(code, res)
+                        return
+                self._json(200, self.app.get_state())
+                return
+            if path == "/api/candles":
+                symbol = query.get("symbol") or self.app.watched["symbol"]
+                tf = (query.get("timeframe") or self.app.watched["timeframe"]).upper()
+                try:
+                    limit = int(query.get("limit") or 300)
+                except ValueError:
+                    limit = 300
+                code, res = self.app.get_candles(symbol, tf, max(50, min(limit, 1000)), query.get("source") or "auto")
+                self._json(code, res)
+                return
+            if path == "/api/council/latest":
+                symbol = query.get("symbol") or None
+                tf = (query.get("timeframe") or None)
+                if symbol or tf:
+                    try:
+                        res = self.app.council_latest(symbol, tf)
+                    except ValueError as exc:
+                        self._error(400, str(exc))
+                        return
+                    self._json(200, res)
+                    return
+                self._json(200, self.app.council_latest())
+                return
+            if path == "/api/council/status":
+                job_id = query.get("job_id") or ""
+                if not job_id:
+                    self._error(400, "thiếu tham số job_id")
+                    return
+                code, res = self.app.council_status(job_id)
+                self._json(code, res)
+                return
+            if path == "/api/council/history":
+                try:
+                    limit = int(query.get("limit") or 20)
+                except ValueError:
+                    limit = 20
+                rows = list(reversed(self.app.memory.recent_decisions(max(1, min(limit, 100)))))
+                self._json(200, {"ok": True, "decisions": rows})
+                return
+            if path == "/api/journal":
+                self._json(200, self.app.get_journal())
+                return
+            if path == "/api/systems":
+                self._json(200, self.app.get_systems())
+                return
+            if path.startswith("/api/"):
+                self._error(404, f"unknown endpoint: {path}")
+                return
+            self._send(404, b"Not Found", "text/plain; charset=utf-8")
+        except Exception as exc:  # noqa: BLE001
+            traceback.print_exc()
+            self._error(500, f"{type(exc).__name__}: {exc}"[:300])
+
+    # ------------------------------------------------------------------ POST
+    def do_POST(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        path = parsed.path
+        try:
+            body = self._read_json()
+        except ValueError as exc:
+            self._error(400, str(exc))
+            return
+        try:
+            if path == "/api/council/run":
+                code, res = self.app.run_council_async(
+                    symbol=(body or {}).get("symbol"), timeframe=(body or {}).get("timeframe"),
+                    source=(body or {}).get("source") or "auto")
+                self._json(code, res)
+                return
+            if path == "/api/mode":
+                code, res = self.app.set_mode(body or {})
+                self._json(code, res)
+                return
+            if path == "/api/config":
+                code, res = self.app.update_config(body or {})
+                self._json(code, res)
+                return
+            if path == "/api/paper/order":
+                code, res = self.app.open_paper_order(body or {})
+                self._json(code, res)
+                return
+            if path == "/api/paper/close":
+                code, res = self.app.close_paper_position(body or {})
+                self._json(code, res)
+                return
+            if path == "/api/paper/reset":
+                code, res = self.app.reset_paper(body or {})
+                self._json(code, res)
+                return
+            if path.startswith("/api/"):
+                self._error(404, f"unknown endpoint: {path}")
+                return
+            self._error(405, "method not allowed")
+        except Exception as exc:  # noqa: BLE001
+            traceback.print_exc()
+            self._error(500, f"{type(exc).__name__}: {exc}"[:300])
+
+    def do_HEAD(self) -> None:  # noqa: N802
+        parsed = urlparse(self.path)
+        if parsed.path in ("/", "/index.html"):
+            self._serve_static("index.html")
+        elif parsed.path.startswith("/static/"):
+            self._serve_static(parsed.path[len("/static/"):])
+        else:
+            self._send(404, b"", "text/plain; charset=utf-8")
+
+
+def make_server(app: TradingWebApp, host: str = "127.0.0.1", port: int = 8788) -> TradingWebServer:
+    return TradingWebServer((host, int(port)), app)
+
+
+def _free_port_fallback(host: str, port: int) -> int:
+    import socket
+    for candidate in range(port + 1, port + 20):
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(0.2)
+            if s.connect_ex((host, candidate)) != 0:
+                return candidate
+    return 0
+
+
+def main(argv: Optional[list] = None) -> int:
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:  # noqa: BLE001
+            pass
+    parser = argparse.ArgumentParser(prog="python -m trading_web.server",
+                                     description="AGI Trading Terminal — web trading app (PAPER mặc định)")
+    parser.add_argument("--host", default=None)
+    parser.add_argument("--port", type=int, default=None)
+    parser.add_argument("--config", default=None)
+    parser.add_argument("--state-dir", default=None)
+    parser.add_argument("--source", choices=["auto", "demo"], default=None,
+                        help="auto = MT5 nếu có, fallback feed snapshot/DEMO; demo = luôn DEMO")
+    parser.add_argument("--no-scheduler", action="store_true", help="tắt auto-cycle scheduler")
+    parser.add_argument("--open", action="store_true", help="mở trình duyệt sau khi server khởi động")
+    args = parser.parse_args(argv)
+
+    cfg = load_config(args.config)
+    if args.host:
+        cfg["host"] = args.host
+    if args.port:
+        cfg["port"] = args.port
+    if args.source == "demo":
+        os.environ["TRADING_WEB_SOURCE"] = "demo"
+    elif args.source == "auto":
+        os.environ.pop("TRADING_WEB_SOURCE", None)
+
+    app = TradingWebApp(cfg, state_dir=args.state_dir, start_scheduler=not args.no_scheduler)
+    host = cfg.get("host", "127.0.0.1")
+    port = int(cfg.get("port", 8788))
+    try:
+        server = make_server(app, host, port)
+    except OSError as exc:
+        alt = _free_port_fallback(host, port)
+        if not alt:
+            print(f"Không thể bind {host}:{port}: {exc}", file=sys.stderr)
+            app.shutdown()
+            return 1
+        print(f"Cổng {port} đang bận ({exc}); dùng cổng trống {alt}.", file=sys.stderr)
+        port = alt
+        cfg["port"] = port
+        server = make_server(app, host, port)
+    url = f"http://{host}:{port}"
+    print("=" * 68)
+    print(f"  {APP_NAME} v{APP_VERSION}")
+    print(f"  Mở trình duyệt: {url}")
+    print(f"  Chế độ mặc định: PAPER (mô phỏng) · LIVE read-only cần xác nhận kép")
+    print(f"  State dir: {app.state_dir}")
+    print(f"  FCC: {cfg.get('fcc_base_url')} · Skills: {', '.join(app.skills.names())}")
+    print("  Dừng: Ctrl+C")
+    print("=" * 68, flush=True)
+    if args.open:
+        try:
+            import webbrowser
+            threading.Thread(target=lambda: (time.sleep(0.6), webbrowser.open(url)), daemon=True).start()
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        server.serve_forever(poll_interval=0.25)
+    except KeyboardInterrupt:
+        print("\nĐang dừng server…", flush=True)
+    finally:
+        try:
+            server.server_close()
+        except Exception:  # noqa: BLE001
+            pass
+        app.shutdown()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

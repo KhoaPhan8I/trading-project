@@ -1,0 +1,25 @@
+GET / -> 200 11312 bytes; has app.js: True
+GET /static/app.js -> 200 83120 bytes 2ms
+GET /static/styles.css -> 200 33489 bytes 2ms
+GET /static/favicon.svg -> 200 295 bytes 2ms
+GET /api/state -> 200 11ms; mode=PAPER; source=MT5_LIVE; bid/ask=3606.783/3606.983 spread_pts=200.0
+  account: 10000.0 10000.0 currency USD | positions: 0 | orders: 0
+  risk gates: [('daily_loss_stop', True, 0.0, 3.0), ('spread_filter', True, 200.0, 350.0), ('max_positions', True, 0, 2), ('max_daily_trades', True, 0, 10)]
+  systems: dca_bot available = True | gold heartbeat = RUNNING_AUTONOMOUS_LIVE_100PCT | services = {'fcc': True, 'laya': True, 'bridge': True}
+  mt5: {'python': 'C:\\Python314\\python.exe', 'available': True, 'source': 'MT5_LIVE', 'error': None, 'read_only': True}
+GET /api/candles -> 200 5ms; source=MT5_LIVE bars=300; ind ema20=3603.335 ema50=3597.798 rsi=63.69 atr=3.491 adx=31.49 trend=TREND_UP
+GET /api/journal -> 200 8ms; keys=['lessons', 'memory_outcomes', 'ok', 'paper_trades', 'stats']
+GET /api/systems -> 200 8ms; keys=['collected_at', 'dca_bot', 'errors', 'gold_daemon', 'ok', 'read_only', 'services']
+GET /api/health -> 200 1ms; status=healthy fcc=True mode=PAPER live_exec=False
+POST /api/mode LIVE (no confirm) -> 400 error=LIVE yêu cầu xác nhận 2 lớp: confirm_live=true, confirm_risk=true và confirm_phrase đúng.
+  mode still: PAPER
+POST /api/council/run -> 202 {'ok': True, 'accepted': True, 'job_id': 'job_1d0269a437', 'status': 'running', 'running': True, 'dedup': True, 'symbol': 'XAUUSDc', 'timeframe': 'M5'}
+job finished in 74.6s status=done error=None
+verdict: WAIT NONE entry 0.0 sl 0.0 tp 0.0 lot 0.0 risk_pct 0.0 rr 0.0
+risk: veto= False approved= True reasons= [] caps= []
+fcc: {'healthy': True, 'model_used': 'anthropic/opencode_zen/deepseek-v4.1-flash-free', 'latency_ms': 75568, 'degraded': False, 'error': None}
+votes: {'bull': 0.3902, 'bear': 0.0, 'neutral': 0.6098, 'bull_count': 1, 'bear_count': 0, 'neutral_count': 2}
+agents: [('structure', 'BULL', 0.64, True, 'anthropic/opencode_zen/deepseek-v4.1-flash-free', 12521), ('momentum', 'NEUTRAL', 0.55, True, 'anthropic/opencode_zen/deepseek-v4.1-flash-free', 57993), ('context', 'NEUTRAL', 0.45, True, 'anthropic/opencode_zen/deepseek-v4.1-flash-free', 43926)]
+summary_vi: WAIT — Bull chỉ 0.39 < 0.45, neutral 0.61; MACD hist -0.60, vol_ratio 0.59, BOS NONE; RSI 63.7, ADX 31.5, ATR 3.49, s
+rationale: Bull chỉ 0.39 < 0.45, neutral 0.61; MACD hist -0.60, vol_ratio 0.59, BOS NONE; RSI 63.7, ADX 31.5, ATR 3.49, spread 200, cuối phiên. Trend tăng nhưng thiếu xác nhận → đứng ngoài.
+market_source: MT5_LIVE is_demo_data: False

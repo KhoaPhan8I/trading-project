@@ -1,0 +1,200 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>AGI Trading Terminal — Web Trading App</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+  <div id="app" class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><rect x="2" y="2" width="28" height="28" rx="8" fill="url(#bg)" opacity=".18"/><path d="M8 22 L13 15 L17 18 L24 9" fill="none" stroke="url(#bg)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="9" r="2.3" fill="#22d3ee"/></svg>
+        </div>
+        <div>
+          <div class="brand-name">AGI <span>TRADING TERMINAL</span></div>
+          <div class="brand-sub">Web app giao dịch tự động · FCC Council · PAPER mặc định</div>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <label class="select-wrap" title="Chọn symbol">
+          <span class="sr-only">Symbol</span>
+          <select id="symbol-select" aria-label="Symbol"></select>
+        </label>
+        <div id="tf-pills" class="tf-pills" role="group" aria-label="Timeframe"></div>
+      </div>
+
+      <div class="ticker" id="ticker">
+        <div class="ticker-item"><span class="t-label">BID</span><span class="t-val" id="t-bid">—</span></div>
+        <div class="ticker-item"><span class="t-label">ASK</span><span class="t-val" id="t-ask">—</span></div>
+        <div class="ticker-item"><span class="t-label">SPREAD</span><span class="t-val" id="t-spread">—</span></div>
+        <div class="ticker-item"><span class="t-label">THAY ĐỔI</span><span class="t-val" id="t-change">—</span></div>
+      </div>
+
+      <div class="badges" id="badges">
+        <span class="badge" id="badge-fcc"><span class="dot"></span><span class="b-text">FCC …</span></span>
+        <span class="badge" id="badge-source"><span class="dot"></span><span class="b-text">NGUỒN …</span></span>
+        <span class="badge" id="badge-mt5"><span class="dot"></span><span class="b-text">MT5 …</span></span>
+        <span class="badge" id="badge-latency"><span class="dot"></span><span class="b-text">— ms</span></span>
+        <button class="mode-badge" id="mode-badge" data-action="open-mode-modal" title="Đổi chế độ PAPER / LIVE (read-only)">PAPER</button>
+      </div>
+
+      <div class="account-strip" id="account-strip">
+        <div class="acct-item"><span class="t-label">EQUITY</span><span class="acct-val" id="a-equity">—</span></div>
+        <div class="acct-item"><span class="t-label">SỐ DƯ</span><span class="acct-val" id="a-balance">—</span></div>
+        <div class="acct-item"><span class="t-label">FLOATING P&amp;L</span><span class="acct-val" id="a-floating">—</span></div>
+        <div class="acct-live" id="account-live">MT5 live (read-only): —</div>
+      </div>
+    </header>
+
+    <div id="banner-stack" class="banner-stack" aria-live="polite"></div>
+
+    <main class="layout">
+      <section class="panel chart-panel">
+        <div class="panel-head chart-head">
+          <div class="chart-title">
+            <span id="chart-symbol" class="chart-symbol">XAUUSDc</span>
+            <span id="chart-tf" class="chip">M5</span>
+            <span id="chart-source-chip" class="chip chip-demo">DEMO</span>
+            <span id="chart-live-dot" class="live-dot"></span>
+            <span id="chart-updated" class="muted small"></span>
+          </div>
+          <div class="chart-tools">
+            <button class="icon-btn" data-action="chart-zoom-in" title="Zoom in (+)">＋</button>
+            <button class="icon-btn" data-action="chart-zoom-out" title="Zoom out (−)">−</button>
+            <button class="icon-btn" data-action="chart-reset" title="Về mặc định">⟲</button>
+          </div>
+        </div>
+        <div class="indicator-strip" id="indicator-strip">
+          <div class="ind-item"><span class="ind-k ema20">EMA20</span><span class="ind-v" id="ind-ema20">—</span></div>
+          <div class="ind-item"><span class="ind-k ema50">EMA50</span><span class="ind-v" id="ind-ema50">—</span></div>
+          <div class="ind-item"><span class="ind-k">RSI14</span><span class="ind-v" id="ind-rsi">—</span></div>
+          <div class="ind-item"><span class="ind-k">ATR14</span><span class="ind-v" id="ind-atr">—</span></div>
+          <div class="ind-item"><span class="ind-k">ADX14</span><span class="ind-v" id="ind-adx">—</span></div>
+          <div class="ind-item"><span class="ind-k">XU HƯỚNG</span><span class="ind-v" id="ind-trend">—</span></div>
+        </div>
+        <div class="chart-wrap" id="chart-wrap">
+          <canvas id="chart-canvas" aria-label="Biểu đồ nến"></canvas>
+          <div id="chart-fallback" class="chart-fallback hidden">Chưa có dữ liệu nến.</div>
+        </div>
+        <div class="chart-foot">
+          <div class="legend" id="chart-legend">
+            <span><i class="lg lg-bull"></i>Tăng</span>
+            <span><i class="lg lg-bear"></i>Giảm</span>
+            <span><i class="lg lg-ema20"></i>EMA20</span>
+            <span><i class="lg lg-ema50"></i>EMA50</span>
+            <span><i class="lg lg-entry"></i>Entry</span>
+            <span><i class="lg lg-sl"></i>SL</span>
+            <span><i class="lg lg-tp"></i>TP</span>
+          </div>
+          <div class="chart-note" id="chart-note"></div>
+        </div>
+      </section>
+
+      <aside class="panel brain-panel">
+        <div class="panel-head">
+          <div class="panel-title"><span class="spark"></span>AGI BRAIN <span class="muted small">Hội đồng 5 agent</span>
+            <span class="badge sm info" id="council-model-badge">—</span>
+            <span class="badge sm" id="council-status-badge">IDLE</span>
+          </div>
+          <div class="brain-actions">
+            <button class="btn btn-primary" id="btn-run-council" data-action="run-council">
+              <span class="btn-spinner hidden" id="run-spinner"></span><span id="run-label">CHẠY HỘI ĐỒNG NGAY</span>
+            </button>
+          </div>
+        </div>
+        <div id="brain-body" class="brain-body">
+          <div class="empty-state">Đang tải trạng thái hội đồng…</div>
+        </div>
+        <div class="auto-cycle-row">
+          <label class="switch">
+            <input type="checkbox" id="auto-cycle-toggle" aria-label="Tự động chạy hội đồng">
+            <span class="slider"></span>
+          </label>
+          <span class="small">Auto-cycle</span>
+          <select id="auto-interval" class="mini-select" aria-label="Chu kỳ auto (giây)">
+            <option value="30">30s</option>
+            <option value="60">60s</option>
+            <option value="120">120s</option>
+            <option value="300">300s</option>
+            <option value="900">900s</option>
+          </select>
+          <span class="countdown" id="auto-countdown">—</span>
+        </div>
+        <div class="brain-tabs">
+          <button class="tab-btn active" data-action="brain-tab" data-tab="events">Sự kiện</button>
+          <button class="tab-btn" data-action="brain-tab" data-tab="decisions">Lịch sử quyết định</button>
+        </div>
+        <div id="brain-log" class="brain-log"></div>
+      </aside>
+
+      <section class="panel positions-panel">
+        <div class="panel-head">
+          <div class="panel-title">VỊ THẾ &amp; LỆNH <span class="muted small" id="pos-summary"></span>
+            <button class="btn btn-sm btn-ghost" data-action="reset-paper" title="Đặt lại tài khoản PAPER">Đặt lại PAPER</button>
+          </div>
+          <div class="paper-ticket" id="manual-ticket">
+            <span class="ticket-label">PAPER nhanh</span>
+            <input type="number" id="tk-lot" class="mini-input" value="0.01" step="0.01" min="0.01" title="Khối lượng (lot)" aria-label="Lot">
+            <input type="number" id="tk-sl" class="mini-input" placeholder="SL" step="0.001" title="Stop Loss (để trống nếu không đặt)" aria-label="SL">
+            <input type="number" id="tk-tp" class="mini-input" placeholder="TP" step="0.001" title="Take Profit (để trống nếu không đặt)" aria-label="TP">
+            <button class="btn btn-buy btn-sm" data-action="manual-order" data-side="BUY">MUA</button>
+            <button class="btn btn-sell btn-sm" data-action="manual-order" data-side="SELL">BÁN</button>
+            <button class="btn btn-ghost btn-sm" data-action="reset-paper" title="Đặt lại tài khoản PAPER">↺ Reset</button>
+          </div>
+        </div>
+        <div class="tabs">
+          <button class="tab-btn active" data-action="pos-tab" data-tab="positions">Vị thế PAPER <span class="tab-count" id="cnt-positions">0</span></button>
+          <button class="tab-btn" data-action="pos-tab" data-tab="orders">Lệnh <span class="tab-count" id="cnt-orders">0</span></button>
+          <button class="tab-btn" data-action="pos-tab" data-tab="history">Lịch sử đóng <span class="tab-count" id="cnt-history">0</span></button>
+          <button class="tab-btn" data-action="pos-tab" data-tab="live">Live MT5 <span class="tab-count" id="cnt-live">0</span></button>
+        </div>
+        <div class="table-wrap" id="positions-body">
+          <div class="empty-state">Đang tải…</div>
+        </div>
+      </section>
+
+      <aside class="panel risk-panel">
+        <div class="panel-head"><div class="panel-title">RỦI RO &amp; TÀI KHOẢN</div><span class="muted small" id="risk-symbol">—</span></div>
+        <div class="risk-grid" id="risk-gates"></div>
+        <div class="equity-box">
+          <div class="equity-head"><span class="muted small">Đường vốn (PAPER)</span><span class="small" id="equity-stats">—</span></div>
+          <canvas id="equity-canvas" aria-label="Đường vốn"></canvas>
+        </div>
+        <div id="risk-veto" class="risk-veto"></div>
+        <div class="risk-limits" id="risk-limits"></div>
+        <div class="panel-subhead">BÀI HỌC &amp; KÝ ỨC GIAO DỊCH</div>
+        <div id="journal-list" class="journal-list"></div>
+      </aside>
+
+      <section class="panel systems-panel">
+        <div class="panel-head">
+          <div class="panel-title">HỆ THỐNG CÓ SẴN TRÊN MÁY <span class="muted small">(read-only adapters · dca-bot · gold_trading_system · services)</span></div>
+          <span class="muted small" id="systems-time"></span>
+        </div>
+        <div id="systems-grid" class="systems-strip"></div>
+        <div id="systems-feed" class="systems-feed"></div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>AGI Trading Terminal v1.0.0 · cục bộ trên 127.0.0.1 · không lệnh thật</span>
+      <span id="footer-status">—</span>
+    </footer>
+  </div>
+
+  <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
+    <div class="modal-backdrop" data-action="close-modal"></div>
+    <div class="modal-card" id="modal-card"></div>
+  </div>
+
+  <div id="toast-root" class="toast-root" aria-live="assertive"></div>
+
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
