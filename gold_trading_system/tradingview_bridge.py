@@ -388,11 +388,63 @@ class TradingViewCdpReadOnlyClient:
     file / MT5 data.
     """
 
-    def __init__(self, port: int = 9222, host: str = "127.0.0.1", timeout: float = 3.0, opener: Optional[Any] = None) -> None:
+    _MUTATING_TOKENS = (
+        "click(",
+        "dispatch",
+        "keydown",
+        "keyup",
+        "keypress",
+        "submit(",
+        "order",
+        "fetch(",
+        "xmlhttprequest",
+        "window.open",
+        "location.href",
+        "document.write",
+        "innerhtml",
+        "addeventlistener",
+        "removechild",
+        "appendchild",
+        "insertadjacenthtml",
+        "localstorage.set",
+        "sessionstorage.set",
+    )
+
+    # Read-only JS expression used for OHLCV + Pine boxes/labels.  Reads the
+    # chart widget's visible data only; never mutates state.
+    OHLCV_EXPRESSION = (
+        "(() => { const w = window.TradingViewApi || window.tvWidget;"
+        " if (!w) return null;"
+        " try { const chart = w.activeChart ? w.activeChart() : null;"
+        " if (!chart) return null;"
+        " const r = chart.getVisibleRange ? chart.getVisibleRange() : null;"
+        " const bars = chart.getSeries ? chart.getSeries().getBars ? chart.getSeries().getBars() : null : null;"
+        " return { visibleRange: r, bars: bars ? bars.bars : null };"
+        " } catch (e) { return { error: String(e) }; } })()"
+    )
+    PINE_BOXES_EXPRESSION = (
+        "(() => { const w = window.TradingViewApi || window.tvWidget;"
+        " if (!w) return null;"
+        " try { const chart = w.activeChart ? w.activeChart() : null;"
+        " if (!chart) return null;"
+        " const studies = chart.getStudies ? chart.getStudies() : [];"
+        " return { studies: studies.map(s => ({ id: s.id, title: s.title })) };"
+        " } catch (e) { return { error: String(e) }; } })()"
+    )
+
+    def __init__(
+        self,
+        port: int = 9222,
+        host: str = "127.0.0.1",
+        timeout: float = 3.0,
+        opener: Optional[Any] = None,
+        sender: Optional[Any] = None,
+    ) -> None:
         self.port = port
         self.host = host
         self.timeout = timeout
         self._opener = opener
+        self._sender = sender
 
     def _get_json(self, path: str) -> Any:
         url = f"http://{self.host}:{self.port}{path}"
@@ -412,11 +464,89 @@ class TradingViewCdpReadOnlyClient:
             return {"available": False, "reason": "cdp_bad_payload", "targets": []}
         return {"available": True, "reason": "ok", "targets": targets}
 
+    def _pick_page_target(self) -> Optional[Dict[str, Any]]:
+        targets = self.list_targets()
+        if not targets.get("available"):
+            return None
+        for t in targets.get("targets", []):
+            if isinstance(t, dict) and t.get("type") == "page" and t.get("webSocketDebuggerUrl"):
+                return t
+        return None
+
+    def _send_cdp(self, ws_url: str, method: str, params: Dict[str, Any]) -> Dict[str, Any]:
+        if self._sender is not None:
+            return self._sender(ws_url, method, params)
+        # Real transport: minimal RFC6455 text frame over the target's WS URL.
+        import socket
+        import struct
+        import urllib.parse
+
+        parsed = urllib.parse.urlparse(ws_url)
+        host = parsed.hostname or self.host
+        port = parsed.port or self.port
+        path = parsed.path or "/"
+        key = "dGhlIHNhbXBsZSBub25jZQ=="
+        with socket.create_connection((host, port), timeout=self.timeout) as sock:
+            handshake = (
+                f"GET {path} HTTP/1.1\r\nHost: {host}:{port}\r\nUpgrade: websocket\r\n"
+                f"Connection: Upgrade\r\nSec-WebSocket-Key: {key}\r\nSec-WebSocket-Version: 13\r\n\r\n"
+            )
+            sock.sendall(handshake.encode("ascii"))
+            resp = sock.recv(4096)
+            if b" 101 " not in resp.split(b"\r\n", 1)[0]:
+                raise ConnectionError("websocket handshake failed")
+            payload = json.dumps({"id": 1, "method": method, "params": params}).encode("utf-8")
+            mask = b"\x12\x34\x56\x78"
+            header = bytearray([0x81])
+            if len(payload) < 126:
+                header.append(0x80 | len(payload))
+            else:
+                header.append(0x80 | 126)
+                header.extend(struct.pack(">H", len(payload)))
+            header.extend(mask)
+            masked = bytes(b ^ mask[i % 4] for i, b in enumerate(payload))
+            sock.sendall(bytes(header) + masked)
+            raw = sock.recv(65536)
+            if not raw:
+                raise ConnectionError("empty websocket response")
+            ln = raw[1] & 0x7F
+            offset = 2
+            if ln == 126:
+                ln = struct.unpack(">H", raw[2:4])[0]
+                offset = 4
+            elif ln == 127:
+                ln = struct.unpack(">Q", raw[2:10])[0]
+                offset = 10
+            body = raw[offset : offset + ln].decode("utf-8", errors="replace")
+            return json.loads(body)
+
     def evaluate(self, expression: str) -> Dict[str, Any]:
         """Read-only evaluate; `expression` must not mutate page state."""
-        if any(tok in expression.lower() for tok in ("click(", "dispatch", "keydown", "keyup", "submit(", "order")):
+        lowered = expression.lower()
+        if any(tok in lowered for tok in self._MUTATING_TOKENS):
             return {"available": False, "reason": "expression_rejected_mutating", "value": None}
         targets = self.list_targets()
         if not targets.get("available"):
             return {"available": False, "reason": targets.get("reason"), "value": None}
-        return {"available": True, "reason": "cdp_evaluate_not_implemented_in_offline_client", "value": None}
+        target = self._pick_page_target()
+        if target is None:
+            return {"available": False, "reason": "no_page_target", "value": None}
+        try:
+            msg = self._send_cdp(
+                str(target.get("webSocketDebuggerUrl")),
+                "Runtime.evaluate",
+                {"expression": expression, "returnByValue": True, "awaitPromise": False},
+            )
+        except Exception as exc:
+            return {"available": False, "reason": f"cdp_send_failed:{type(exc).__name__}", "value": None}
+        result = (msg or {}).get("result", {}) if isinstance(msg, dict) else {}
+        remote = result.get("result", {}) if isinstance(result, dict) else {}
+        if isinstance(result, dict) and result.get("exceptionDetails"):
+            return {"available": False, "reason": "cdp_js_exception", "value": None}
+        return {"available": True, "reason": "ok", "value": remote.get("value")}
+
+    def read_ohlcv(self) -> Dict[str, Any]:
+        return self.evaluate(self.OHLCV_EXPRESSION)
+
+    def read_pine_boxes(self) -> Dict[str, Any]:
+        return self.evaluate(self.PINE_BOXES_EXPRESSION)

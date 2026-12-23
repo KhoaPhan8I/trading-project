@@ -87,7 +87,13 @@ def test_tradingview_adapter_stale_feed_is_unavailable(tmp_path: Path) -> None:
 
 def test_tradingview_cdp_client_mocked_targets_and_mutating_expression_rejected() -> None:
     fixture = [
-        {"id": "1", "type": "page", "title": "TradingView", "url": "https://www.tradingview.com/chart/"},
+        {
+            "id": "1",
+            "type": "page",
+            "title": "TradingView",
+            "url": "https://www.tradingview.com/chart/",
+            "webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/1",
+        },
     ]
     client = TradingViewCdpReadOnlyClient(opener=lambda url: fixture)
     targets = client.list_targets()
@@ -101,6 +107,63 @@ def test_tradingview_cdp_client_mocked_targets_and_mutating_expression_rejected(
     res = dead.list_targets()
     assert res["available"] is False
     assert res["reason"].startswith("cdp_unreachable")
+
+
+def test_tradingview_cdp_evaluate_returns_fixture_ohlcv_and_boxes() -> None:
+    fixture = [
+        {
+            "id": "1",
+            "type": "page",
+            "title": "TradingView",
+            "url": "https://www.tradingview.com/chart/",
+            "webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/1",
+        },
+    ]
+    calls: list[tuple[str, str, dict]] = []
+
+    def _sender(ws_url: str, method: str, params: dict) -> dict:
+        calls.append((ws_url, method, params))
+        expr = params.get("expression", "")
+        if "getBars" in expr:
+            value = {"visibleRange": {"from": 1, "to": 2}, "bars": [{"time": 1767000000000, "close": 4147.5}]}
+        else:
+            value = {"studies": [{"id": "SMC", "title": "Smart Money Concepts"}]}
+        return {"id": 1, "result": {"result": {"type": "object", "value": value}}}
+
+    client = TradingViewCdpReadOnlyClient(opener=lambda url: fixture, sender=_sender)
+    ohlcv = client.read_ohlcv()
+    assert ohlcv["available"] is True
+    assert ohlcv["value"]["bars"][0]["close"] == 4147.5
+    boxes = client.read_pine_boxes()
+    assert boxes["available"] is True
+    assert boxes["value"]["studies"][0]["id"] == "SMC"
+    assert all(c[1] == "Runtime.evaluate" for c in calls)
+    assert all(c[0] == "ws://127.0.0.1:9222/devtools/page/1" for c in calls)
+    # read-only expressions must not be rejected by the mutating-token guard
+    assert "click(" not in client.OHLCV_EXPRESSION.lower()
+    assert "fetch(" not in client.PINE_BOXES_EXPRESSION.lower()
+
+
+def test_tradingview_cdp_evaluate_handles_js_exception_and_no_page_target() -> None:
+    no_page = TradingViewCdpReadOnlyClient(opener=lambda url: [{"id": "1", "type": "other"}])
+    res = no_page.evaluate("1 + 1")
+    assert res["available"] is False
+    assert res["reason"] == "no_page_target"
+
+    fixture = [
+        {
+            "id": "1",
+            "type": "page",
+            "webSocketDebuggerUrl": "ws://127.0.0.1:9222/devtools/page/1",
+        },
+    ]
+    exc_client = TradingViewCdpReadOnlyClient(
+        opener=lambda url: fixture,
+        sender=lambda ws, m, p: {"id": 1, "result": {"exceptionDetails": {"text": "ReferenceError"}}},
+    )
+    res = exc_client.evaluate("window.TradingViewApi.activeChart()")
+    assert res["available"] is False
+    assert res["reason"] == "cdp_js_exception"
 
 
 def test_data_lake_roundtrip_with_provenance(tmp_path: Path) -> None:
