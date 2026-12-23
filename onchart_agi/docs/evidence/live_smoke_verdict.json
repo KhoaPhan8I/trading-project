@@ -1,0 +1,192 @@
+{
+  "schema_version": "1.0",
+  "id": "dec_1798048931094_93743b",
+  "symbol": "XAUUSDc",
+  "timeframe": "M5",
+  "created_at": "2026-12-23T18:02:11+00:00",
+  "bar_time": 1766535700,
+  "mode": "PAPER",
+  "action": "BUY",
+  "side": "BUY",
+  "entry": 2339.05,
+  "sl": 2335.85,
+  "tp": 2345.45,
+  "lot": 0.03,
+  "risk_pct": 0.5,
+  "confidence": 0.63,
+  "uncertainty": 0.34,
+  "abstain": false,
+  "regime": "TREND_UP",
+  "votes": {
+    "bull": 1.0,
+    "bear": 0.0,
+    "neutral": 0.0,
+    "bull_count": 3,
+    "bear_count": 0,
+    "neutral_count": 0,
+    "agent_alignment": 1.0
+  },
+  "council": [
+    {
+      "role": "structure",
+      "title": "Xu hướng / Cấu trúc",
+      "stance": "BULL",
+      "confidence": 0.67,
+      "uncertainty": 0.33,
+      "rationale": "Giá 2338.85 trên EMA20 2336.4 và EMA50 2331.2, slope +2.04, ADX 66.6, trend UP; nhưng RSI 66.7 gần quá mua, MACD hist -0.004, BOS NONE nên chưa xác nhận.",
+      "key_factors": [
+        "Giá trên EMA20/EMA50, EMA20>EMA50, slope dương +2.04",
+        "ADX 66.58 xác nhận xu hướng mạnh; range_pos 0.7, momentum_10 +0.12%",
+        "RSI 66.7 gần quá mua, MACD hist hơi âm; EMA200 và swing/BOS đều thiếu"
+      ],
+      "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "latency_ms": 11009,
+      "ok": true,
+      "error": null
+    },
+    {
+      "role": "momentum",
+      "title": "Động lượng / Biến động",
+      "stance": "BULL",
+      "confidence": 0.62,
+      "uncertainty": 0.32,
+      "rationale": "ADX14=66.6 rất mạnh, giá trên EMA20/50, momentum 5/10 dương (0.045%,0.12%), RSI14=66.7 chưa quá mua; MACD hist -0.004 và vol_ratio=1.2 chưa xác nhận mạnh.",
+      "key_factors": [
+        "ADX14=66.58 xác nhận xu hướng tăng rất mạnh, giá 2338.85 trên EMA20=2336.4 và EMA50=2331.2, ema20_slope=+2.035",
+        "Momentum 5/10 dương (0.0449%, 0.1199%), RSI14=66.742 tiến gần vùng quá mua 70 nên dư địa tăng còn hẹp",
+        "MACD hist=-0.004373 hơi âm, xung đột nhẹ với momentum dương nên chưa xác nhận đầy đủ theo quy tắc ADX>=25 + cùng dấu",
+        "vol_ratio=1.2 (>1.0 nhưng <1.5) dòng tiền xác nhận vừa phải; range_pos=0.7 gần nửa trên biên độ",
+        "Biến động thấp: atr_pct=0.10436, bb_width_pct=0.42752, realized_vol_pct=0.0384 - chưa có dấu hiệu nở rộng, rủi ro quét SL thấp"
+      ],
+      "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "latency_ms": 22341,
+      "ok": true,
+      "error": null
+    },
+    {
+      "role": "context",
+      "title": "Bối cảnh / Tin tức",
+      "stance": "BULL",
+      "confidence": 0.62,
+      "uncertainty": 0.35,
+      "rationale": "Xu hướng M5 tăng rõ (EMA20>EMA50, ADX 66.6), RSI 66.7 và momentum dương; spread 20 điểm bình thường, không có tin/bài học, nhưng MACD hist hơi âm và giá gần vùng cao nên cần thận trọng.",
+      "key_factors": [
+        "EMA20 2336.4 > EMA50 2331.2, trend TREND_UP",
+        "ADX14 66.58, RSI14 66.74, momentum_5/10 dương",
+        "Spread 20 điểm trong ngưỡng, thanh khoản ổn",
+        "Không có news và memory_lessons; MACD hist hơi âm, range_pos 0.7"
+      ],
+      "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "latency_ms": 14573,
+      "ok": true,
+      "error": null
+    }
+  ],
+  "risk": {
+    "approved": true,
+    "veto": false,
+    "veto_reasons": [],
+    "checks": [
+      {
+        "name": "equity_positive",
+        "passed": true,
+        "detail": "equity=2500.00"
+      },
+      {
+        "name": "daily_loss_stop",
+        "passed": true,
+        "detail": "daily_loss_pct=0.00% limit=3.00%"
+      },
+      {
+        "name": "spread_filter",
+        "passed": true,
+        "detail": "spread=20.0pts limit=60.0pts"
+      },
+      {
+        "name": "max_positions",
+        "passed": true,
+        "detail": "open=0 limit=2"
+      },
+      {
+        "name": "max_daily_trades",
+        "passed": true,
+        "detail": "trades_today=0 limit=10"
+      },
+      {
+        "name": "confidence",
+        "passed": true,
+        "detail": "confidence=0.63 min=0.55"
+      },
+      {
+        "name": "uncertainty",
+        "passed": true,
+        "detail": "uncertainty=0.34 max=0.60"
+      },
+      {
+        "name": "council_conflict",
+        "passed": true,
+        "detail": "bull=1.00 bear=0.00 neutral=0.00"
+      }
+    ],
+    "caps_applied": [],
+    "risk_pct": 0.5,
+    "lot": 0.03,
+    "rr": 2.0,
+    "risk_amount": 9.6,
+    "effective_risk_pct": 0.384,
+    "llm_veto": false,
+    "llm_reasons": [],
+    "llm_notes": "BUY khớp số liệu: xu hướng tăng, ADX 66.6, RSI 66.7 chưa cực đoan, SL 1.31 ATR, RR 2.0, spread 20đ. Rủi ro 0.5% hợp lệ; MACD hist hơi âm chỉ là cảnh báo nhỏ, không đủ veto.",
+    "sl_distance": 3.2,
+    "atr": 2.440742
+  },
+  "proposed": {
+    "action": "BUY",
+    "entry": 2339.05,
+    "sl": 2335.85,
+    "tp": 2345.45
+  },
+  "rationale": "Hội đồng đồng thuận BUY 100% (bull 1.0): giá trên EMA20/50, ADX 66.6, slope +2.04, momentum dương. RSI 66.7, MACD hist hơi âm là rủi ro; SL 1.31 ATR, RR 2.0.",
+  "latency_ms": 44294,
+  "fcc": {
+    "healthy": true,
+    "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+    "latency_ms": 44294,
+    "degraded": false,
+    "error": null,
+    "attempts": [
+      {
+        "stage": "structure",
+        "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+        "ok": true,
+        "latency_ms": 11009
+      },
+      {
+        "stage": "momentum",
+        "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+        "ok": true,
+        "latency_ms": 22341
+      },
+      {
+        "stage": "context",
+        "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+        "ok": true,
+        "latency_ms": 14573
+      },
+      {
+        "stage": "execution",
+        "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+        "ok": true,
+        "latency_ms": 12165
+      },
+      {
+        "stage": "risk",
+        "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+        "ok": true,
+        "latency_ms": 9779
+      }
+    ]
+  },
+  "summary_vi": "BUY 0.03 lot @ 2339.05 | SL 2335.85 | TP 2345.45 | tin cậy 63%",
+  "seq": 1
+}

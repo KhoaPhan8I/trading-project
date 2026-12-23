@@ -1,0 +1,12 @@
+[health] http=200 service=onchart-agi-bridge fcc={'healthy': True, 'latency_ms': 2, 'error': None, 'model': ''}
+[context] http=202 resp={'ok': True, 'accepted': True, 'job_id': 'job_19661b822b', 'running': True, 'dedup': False}
+[verdict] elapsed=44.4s action=BUY side=BUY regime=TREND_UP conf=0.63 unc=0.34 entry=2339.05 sl=2335.85 tp=2345.45 lot=0.03 risk=0.5% veto=False reasons=[]
+[votes] {'bull': 1.0, 'bear': 0.0, 'neutral': 0.0, 'bull_count': 3, 'bear_count': 0, 'neutral_count': 0, 'agent_alignment': 1.0}
+[fcc] model=anthropic/opencode_zen/deepseek-v4.1-flash-free healthy=True degraded=False attempts=[{'stage': 'structure', 'model': 'anthropic/opencode_zen/deepseek-v4.1-flash-free', 'ok': True, 'latency_ms': 11009}, {'stage': 'momentum', 'model': 'anthropic/opencode_zen/deepseek-v4.1-flash-free', 'ok': True, 'latency_ms': 22341}, {'stage': 'context', 'model': 'anthropic/opencode_zen/deepseek-v4.1-flash-free', 'ok': True, 'latency_ms': 14573}, {'stage': 'execution', 'model': 'anthropic/opencode_zen/deepseek-v4.1-flash-free', 'ok': True, 'latency_ms': 12165}, {'stage': 'risk', 'model': 'anthropic/opencode_zen/deepseek-v4.1-flash-free', 'ok': True, 'latency_ms': 9779}]
+  - structure BULL     conf=0.67 unc=0.33 ok=True :: Gi├í 2338.85 tr├¬n EMA20 2336.4 v├á EMA50 2331.2, slope +2.04, ADX 66.6, trend UP; nh╞░ng RSI 66.7 gß║ºn qu├í mua, MA
+  - momentum  BULL     conf=0.62 unc=0.32 ok=True :: ADX14=66.6 rß║Ñt mß║ính, gi├í tr├¬n EMA20/50, momentum 5/10 d╞░╞íng (0.045%,0.12%), RSI14=66.7 ch╞░a qu├í mua; MACD hist
+  - context   BULL     conf=0.62 unc=0.35 ok=True :: Xu h╞░ß╗¢ng M5 t─âng r├╡ (EMA20>EMA50, ADX 66.6), RSI 66.7 v├á momentum d╞░╞íng; spread 20 ─æiß╗âm b├¼nh th╞░ß╗¥ng, kh├┤ng c├│ 
+[rationale] Hß╗Öi ─æß╗ông ─æß╗ông thuß║¡n BUY 100% (bull 1.0): gi├í tr├¬n EMA20/50, ADX 66.6, slope +2.04, momentum d╞░╞íng. RSI 66.7, MACD hist h╞íi ├óm l├á rß╗ºi ro; SL 1.31 ATR, RR 2.0.
+[summary_vi] BUY 0.03 lot @ 2339.05 | SL 2335.85 | TP 2345.45 | tin cß║¡y 63%
+[feed] ['Hß╗ÿI ─Éß╗ÆNG XAUUSDc M5: BUY 0.03 lot @ 2339.05 | SL 2335.85 | TP 2345.45 | tin cß║¡y 63%']
+[saved] C:\Users\khoa phan\orca\workspaces\trading-agents\onchart-agi\onchart_agi\docs\evidence\live_smoke_verdict.json

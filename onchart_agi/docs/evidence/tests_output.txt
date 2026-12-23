@@ -1,0 +1,54 @@
+test_council_all_analysts_fail_fallback_wait (test_bridge.TestCouncil.test_council_all_analysts_fail_fallback_wait) ... ok
+test_council_bearish_sell (test_bridge.TestCouncil.test_council_bearish_sell) ... ok
+test_council_buy_verdict_valid_and_recorded (test_bridge.TestCouncil.test_council_buy_verdict_valid_and_recorded) ... ok
+test_council_close_allowed_despite_daily_loss_stop (test_bridge.TestCouncil.test_council_close_allowed_despite_daily_loss_stop) ... ok
+test_council_fcc_offline_fallback_wait (test_bridge.TestCouncil.test_council_fcc_offline_fallback_wait) ... ok
+test_council_judge_garbage_fallback_wait (test_bridge.TestCouncil.test_council_judge_garbage_fallback_wait) ... ok
+test_council_judge_wait_abstains (test_bridge.TestCouncil.test_council_judge_wait_abstains) ... ok
+test_council_llm_risk_cannot_clear_deterministic_veto (test_bridge.TestCouncil.test_council_llm_risk_cannot_clear_deterministic_veto) ... ok
+test_council_llm_risk_veto (test_bridge.TestCouncil.test_council_llm_risk_veto) ... ok
+test_council_risk_veto_from_spread (test_bridge.TestCouncil.test_council_risk_veto_from_spread) ... ok
+test_memory_lessons_injected_into_analyst_prompt (test_bridge.TestCouncil.test_memory_lessons_injected_into_analyst_prompt) ... ok
+test_circuit_breaker_trips_for_cooldown (test_bridge.TestFCCClient.test_circuit_breaker_trips_for_cooldown) ... ok
+test_extract_json_variants (test_bridge.TestFCCClient.test_extract_json_variants) ... ok
+test_offline_health_fast_false (test_bridge.TestFCCClient.test_offline_health_fast_false) ... ok
+test_downtrend (test_bridge.TestIndicators.test_downtrend) ... ok
+test_features_ready_on_uptrend (test_bridge.TestIndicators.test_features_ready_on_uptrend) ... ok
+test_short_bars_not_ready (test_bridge.TestIndicators.test_short_bars_not_ready) ... ok
+test_day_state_persists_daily_loss (test_bridge.TestMemory.test_day_state_persists_daily_loss) ... ok
+test_derive_lesson (test_bridge.TestMemory.test_derive_lesson) ... ok
+test_events_bounded_and_feed_filtered (test_bridge.TestMemory.test_events_bounded_and_feed_filtered) ... ok
+test_outcomes_bounded_and_recall_ranked (test_bridge.TestMemory.test_outcomes_bounded_and_recall_ranked) ... ok
+test_abstain_vetoes_entry (test_bridge.TestRisk.test_abstain_vetoes_entry) ... ok
+test_approved_buy_has_valid_levels_and_lot (test_bridge.TestRisk.test_approved_buy_has_valid_levels_and_lot) ... ok
+test_close_and_hold_always_allowed_even_when_gates_tripped (test_bridge.TestRisk.test_close_and_hold_always_allowed_even_when_gates_tripped) ... ok
+test_council_conflict_and_opposes (test_bridge.TestRisk.test_council_conflict_and_opposes) ... ok
+test_daily_loss_stop_vetoes_entry (test_bridge.TestRisk.test_daily_loss_stop_vetoes_entry) ... ok
+test_lot_capped_at_max (test_bridge.TestRisk.test_lot_capped_at_max) ... ok
+test_lot_min_fallback_and_hard_cap (test_bridge.TestRisk.test_lot_min_fallback_and_hard_cap) ... ok
+test_lot_sizing_math (test_bridge.TestRisk.test_lot_sizing_math) ... ok
+test_low_confidence_and_high_uncertainty (test_bridge.TestRisk.test_low_confidence_and_high_uncertainty) ... ok
+test_max_positions_vetoes_entry (test_bridge.TestRisk.test_max_positions_vetoes_entry) ... ok
+test_risk_pct_clamped_and_hard_cap_veto (test_bridge.TestRisk.test_risk_pct_clamped_and_hard_cap_veto) ... ok
+test_sl_tp_geometry_fixed (test_bridge.TestRisk.test_sl_tp_geometry_fixed) ... ok
+test_spread_filter_vetoes_entry (test_bridge.TestRisk.test_spread_filter_vetoes_entry) ... ok
+test_judge_invalid_action_raises (test_bridge.TestSchema.test_judge_invalid_action_raises) ... ok
+test_judge_side_derived (test_bridge.TestSchema.test_judge_side_derived) ... ok
+test_unknown_stance_neutral (test_bridge.TestSchema.test_unknown_stance_neutral) ... ok
+test_validate_analyst_clamps_and_normalizes (test_bridge.TestSchema.test_validate_analyst_clamps_and_normalizes) ... ok
+test_verdict_schema_rejects_missing (test_bridge.TestSchema.test_verdict_schema_rejects_missing) ... ok
+test_context_validation_errors (test_bridge.TestServerIntegration.test_context_validation_errors) ... C:\Users\khoa phan\AppData\Local\Python\pythoncore-3.14-64\Lib\tempfile.py:484: ResourceWarning: Implicitly cleaning up <HTTPError 400: 'Bad Request'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+C:\Users\khoa phan\AppData\Local\Python\pythoncore-3.14-64\Lib\tempfile.py:484: ResourceWarning: Implicitly cleaning up <HTTPError 404: 'Not Found'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+ok
+test_full_cycle_context_poll_outcome_feed (test_bridge.TestServerIntegration.test_full_cycle_context_poll_outcome_feed) ... ok
+test_health (test_bridge.TestServerIntegration.test_health) ... ok
+test_offline_fcc_poll_returns_wait (test_bridge.TestServerIntegration.test_offline_fcc_poll_returns_wait) ... ok
+test_config_env_override (test_bridge.TestSkillsAndConfig.test_config_env_override) ... ok
+test_five_skills_load (test_bridge.TestSkillsAndConfig.test_five_skills_load) ... ok
+
+----------------------------------------------------------------------
+Ran 45 tests in 3.645s
+
+OK
