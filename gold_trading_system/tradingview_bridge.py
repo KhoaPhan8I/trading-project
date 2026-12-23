@@ -136,40 +136,76 @@ class TradingViewBridge:
                 errors.append("TV_AUTH_FAILED: Missing or invalid webhook secret.")
 
         # 2. Validate symbol and action
-        raw_sym = str(payload.get("symbol", "XAUUSD")).upper()
-        if "XAU" not in raw_sym and "GOLD" not in raw_sym:
-            errors.append(f"TV_INVALID_SYMBOL: Expected XAUUSD/Gold symbol, got '{raw_sym}'.")
+        raw_sym = str(payload.get("symbol", "XAUUSD")).strip().upper()
+        if not raw_sym:
+            errors.append("TV_INVALID_SYMBOL: Alert symbol is empty.")
+        else:
+            # Check symbol compatibility against live snapshot (allow TradingView generic alias XAUUSD -> XAUUSDc, but reject mismatched suffixes like XAUUSDm)
+            snap_sym = live_snapshot.symbol.upper()
+            if snap_sym.endswith("C") and raw_sym.endswith("M") and raw_sym[:-1] == snap_sym[:-1]:
+                errors.append(
+                    f"TV_SYMBOL_MISMATCH: Alert symbol '{raw_sym}' does not match Cent symbol '{live_snapshot.symbol}'."
+                )
+            else:
+                norm_raw = raw_sym.rstrip("C").rstrip("M")
+                norm_snap = snap_sym.rstrip("C").rstrip("M")
+                if norm_raw != norm_snap and raw_sym != snap_sym and norm_raw not in snap_sym:
+                    errors.append(
+                        f"TV_SYMBOL_MISMATCH: Alert symbol '{raw_sym}' does not match live snapshot '{live_snapshot.symbol}'."
+                    )
 
         action = str(payload.get("action", "")).upper()
         if action not in ("BUY", "SELL"):
             errors.append(f"TV_INVALID_ACTION: Action must be BUY or SELL, got '{action}'.")
 
         # 3. Validate timestamp freshness
-        ts_str = str(payload.get("timestamp", ""))
+        ts_val = payload.get("timestamp")
         now_utc = datetime.now(timezone.utc)
-        if ts_str:
-            try:
-                parsed_ts = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
-                if parsed_ts.tzinfo is None:
-                    parsed_ts = parsed_ts.replace(tzinfo=timezone.utc)
+        if ts_val is not None and str(ts_val).strip() != "":
+            parsed_ts = None
+            if isinstance(ts_val, (int, float)):
+                epoch_sec = ts_val / 1000.0 if ts_val > 1e11 else float(ts_val)
+                parsed_ts = datetime.fromtimestamp(epoch_sec, tz=timezone.utc)
+            else:
+                ts_str = str(ts_val).strip()
+                try:
+                    num_val = float(ts_str)
+                    epoch_sec = num_val / 1000.0 if num_val > 1e11 else num_val
+                    parsed_ts = datetime.fromtimestamp(epoch_sec, tz=timezone.utc)
+                except ValueError:
+                    try:
+                        parsed_ts = datetime.fromisoformat(ts_str.replace("Z", "+00:00"))
+                        if parsed_ts.tzinfo is None:
+                            parsed_ts = parsed_ts.replace(tzinfo=timezone.utc)
+                    except Exception:
+                        errors.append(f"TV_INVALID_TIMESTAMP: Could not parse timestamp '{ts_str}'.")
+            if parsed_ts is not None:
                 age_sec = abs((now_utc - parsed_ts).total_seconds())
                 if age_sec > max_age_sec:
                     errors.append(
                         f"TV_STALE_SIGNAL: Alert age {age_sec:.1f}s exceeds max_age_sec ({max_age_sec}s)."
                     )
-            except Exception:
-                errors.append(f"TV_INVALID_TIMESTAMP: Could not parse timestamp '{ts_str}'.")
 
         # 4. Cross-check TradingView price against live MT5 Bid/Ask
         tv_price = float(payload.get("price", 0.0) or 0.0)
         mt5_ref = live_snapshot.ask if action == "BUY" else live_snapshot.bid
+        snap_sym = live_snapshot.symbol.upper()
+        is_gold = "XAU" in snap_sym or "GOLD" in snap_sym
+        digits = 3 if is_gold else (5 if ("EUR" in snap_sym or "GBP" in snap_sym or "USD" in snap_sym) else 3)
+
         if tv_price <= 0.0:
             tv_price = mt5_ref
         else:
             dev = abs(tv_price - mt5_ref)
-            if dev > max_price_deviation_usd:
+            # Dynamically scale allowed deviation: 4.0 USD for Gold, or proportional for Forex/Crypto
+            effective_max_dev = (
+                max_price_deviation_usd
+                if is_gold
+                else max(mt5_ref * (max_price_deviation_usd / 2350.0), live_snapshot.spread_usd * 3.0, 0.0003)
+            )
+            if dev > effective_max_dev:
                 errors.append(
-                    f"TV_PRICE_DEVIATION: TradingView price ({tv_price:.2f}) deviates from MT5 live {live_snapshot.symbol} ({mt5_ref:.2f}) by {dev:.2f} USD (> {max_price_deviation_usd:.2f} USD)."
+                    f"TV_PRICE_DEVIATION: TradingView price ({tv_price:.{digits}f}) deviates from MT5 live {live_snapshot.symbol} ({mt5_ref:.{digits}f}) by {dev:.{digits}f} (> {effective_max_dev:.{digits}f})."
                 )
 
         # 5. Validate SL / TP / ATR
@@ -177,33 +213,34 @@ class TradingViewBridge:
         sl = float(payload.get("sl", 0.0) or 0.0)
         tp1 = float(payload.get("tp1", payload.get("tp", 0.0)) or 0.0)
         tp2 = float(payload.get("tp2", 0.0) or 0.0)
+        default_min_sl = 2.5 if is_gold else max(mt5_ref * (2.5 / 2350.0), 0.00015)
 
-        # Use MT5 execution price (`mt5_ref`) so broker SL/TP distances are exact on `XAUUSDc`
+        # Use MT5 execution price (`mt5_ref`) so broker SL/TP distances are exact on `XAUUSDc` or multi-asset
         entry = mt5_ref
         if sl <= 0.0:
-            sl_dist = round(max(1.25 * atr, 2.5), 3)
-            sl = round(entry - sl_dist if action == "BUY" else entry + sl_dist, 3)
+            sl_dist = round(max(1.25 * atr, default_min_sl), digits)
+            sl = round(entry - sl_dist if action == "BUY" else entry + sl_dist, digits)
         else:
             # Adjust SL relative to MT5 entry if TV feed has a slight basis offset
             basis_offset = entry - tv_price
-            sl = round(sl + basis_offset, 3)
-            sl_dist = round(abs(entry - sl), 3)
+            sl = round(sl + basis_offset, digits)
+            sl_dist = round(abs(entry - sl), digits)
 
         if tp1 <= 0.0:
-            tp1_dist = round(max(1.8 * atr, sl_dist * 1.5), 3)
-            tp1 = round(entry + tp1_dist if action == "BUY" else entry - tp1_dist, 3)
+            tp1_dist = round(max(1.8 * atr, sl_dist * 1.5), digits)
+            tp1 = round(entry + tp1_dist if action == "BUY" else entry - tp1_dist, digits)
         else:
             basis_offset = entry - tv_price
-            tp1 = round(tp1 + basis_offset, 3)
-            tp1_dist = round(abs(tp1 - entry), 3)
+            tp1 = round(tp1 + basis_offset, digits)
+            tp1_dist = round(abs(tp1 - entry), digits)
 
         if tp2 <= 0.0:
-            tp2 = round(entry + tp1_dist * 1.4 if action == "BUY" else entry - tp1_dist * 1.4, 3)
+            tp2 = round(entry + tp1_dist * 1.4 if action == "BUY" else entry - tp1_dist * 1.4, digits)
 
         if action == "BUY" and (sl >= entry or tp1 <= entry):
-            errors.append(f"TV_INVALID_LEVELS: BUY requires SL ({sl:.2f}) < Entry ({entry:.2f}) < TP1 ({tp1:.2f}).")
+            errors.append(f"TV_INVALID_LEVELS: BUY requires SL ({sl:.{digits}f}) < Entry ({entry:.{digits}f}) < TP1 ({tp1:.{digits}f}).")
         elif action == "SELL" and (sl <= entry or tp1 >= entry):
-            errors.append(f"TV_INVALID_LEVELS: SELL requires TP1 ({tp1:.2f}) < Entry ({entry:.2f}) < SL ({sl:.2f}).")
+            errors.append(f"TV_INVALID_LEVELS: SELL requires TP1 ({tp1:.{digits}f}) < Entry ({entry:.{digits}f}) < SL ({sl:.{digits}f}).")
 
         if errors:
             return False, None, errors
@@ -224,13 +261,13 @@ class TradingViewBridge:
             atr_reference_usd=atr,
             regime=live_snapshot.detected_regime,
             rationale=[
-                f"TradingView Pine v6 alert ({strategy_name}) verified against MT5 {live_snapshot.symbol} @ {entry:.2f}",
-                f"Basis offset TV->MT5: {entry - tv_price:+.2f} USD | R:R = {rr:.2f}",
+                f"TradingView Pine v6 alert ({strategy_name}) verified against MT5 {live_snapshot.symbol} @ {entry:.{digits}f}",
+                f"Basis offset TV->MT5: {entry - tv_price:+.{digits}f} | R:R = {rr:.2f}",
             ],
             metrics={
                 "tv_raw_price": tv_price,
                 "mt5_entry_price": entry,
-                "basis_offset_usd": round(entry - tv_price, 3),
+                "basis_offset_usd": round(entry - tv_price, digits),
                 "atr_usd": atr,
             },
             timestamp=now_utc.isoformat(),

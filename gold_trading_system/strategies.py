@@ -1,11 +1,9 @@
 """Verified Gold Trading Strategies & Multi-Strategy Regime Consensus (`strategies.py`).
 
 Unifies the top empirically validated Gold strategies discovered across the machine:
-1. `GoldSessionBreakoutStrategy`: Ported from `Gold_Session_Breakout_Master_EA_v4_1.mq5` and
-   `orca/dca-bot/ea_port/gold_session_breakout_v4.py` (OOS 2024-2026 PF 1.85, DD 3.39%).
-   - Asian Session Box (`00:00–09:00`), European/NY Breakout (`09:00–20:00`)
-   - H4 EMA200 trend filter + D1 ATR20 exhaustion gate (`0.85 * D1_ATR20`) + H1 RSI14 filter
-   - Volatility-adapted box height for $4,000+ Gold (`3.0..35.0 USD`).
+1. `GoldSessionBreakoutStrategy`: retired from live consensus. The close-cross variant
+   lost the 2024 and 2025 time splits (PF 0.67 and 0.79). The restored v4.1 pending
+   model also failed 2024 (PF 0.99, negative return), so it stays research-only.
 2. `GoldVWAPVolatilityFaderStrategy`: Ported from `Gold_VWAP_Volatility_Fader_EA.mq5`.
    - Session-anchored VWAP + ±1.5σ / ±2.0σ deviation bands
    - M15 RSI(14) oversold/overbought exhaustion (`< 33` or `> 67`) mean reversion to VWAP.
@@ -17,9 +15,10 @@ Unifies the top empirically validated Gold strategies discovered across the mach
 from __future__ import annotations
 
 import hashlib
+import re
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
-from typing import Dict, List, Optional, Tuple
+from datetime import date, datetime, timezone
+from typing import Dict, List, Optional, Sequence, Tuple
 
 from gold_trading_system.data_engine import MultiTimeframeGoldSnapshot
 
@@ -44,6 +43,7 @@ class TradeSignalCandidate:
     metrics: Dict[str, float] = field(default_factory=dict)
     timestamp: str = ""
     signal_id: str = ""
+    suggested_lot: Optional[float] = None
 
     def __post_init__(self) -> None:
         if not self.timestamp:
@@ -92,125 +92,122 @@ class GoldSessionBreakoutStrategy:
         self.d1_exhaustion_ratio = d1_exhaustion_ratio
 
     def evaluate(self, snap: MultiTimeframeGoldSnapshot) -> TradeSignalCandidate:
-        reasons: List[str] = []
-        hour = snap.timestamp.hour
-        in_session_window = 9 <= hour < 21
+        if snap.data_notes.get("breakout_taken_today") == "1":
+            return self._hold(snap, ["Session breakout already taken today."])
 
-        if not snap.asian_box_valid:
-            return self._hold(snap, ["Asian session box not yet formed or invalid."])
+        sym_upper = (snap.symbol or "").upper()
+        if any(c in sym_upper for c in ("BTC", "ETH", "SOL", "XRP")):
+            return self._hold(snap, ["Asian session breakout suppressed on 24/7 crypto asset."])
 
-        if not (self.min_box_usd <= snap.asian_box_range_usd <= self.max_box_usd):
+        ref_price = max(snap.bid, 0.0001)
+        is_gold = "XAU" in sym_upper or "GOLD" in sym_upper
+        digits = 5 if ref_price < 10 else (2 if "BTC" in snap.symbol.upper() else 3)
+        min_atr_floor = 2.5 if is_gold else max(ref_price * 0.0002, 0.00005)
+        atr = max(snap.m15_atr14, min_atr_floor)
+
+        if snap.asian_box_valid <= 0:
+            return self._hold(snap, ["Asian Box is not yet valid or formed."])
+
+        box_range = snap.asian_box_range_usd
+        is_btc = "BTC" in snap.symbol.upper()
+        if is_gold:
+            scaled_min_box = round(self.min_box_usd * (ref_price / 2350.0), 2)
+            scaled_max_box = round(max(self.max_box_usd * (ref_price / 2350.0), 4.2 * atr), 2)
+        elif is_btc:
+            scaled_min_box = round(ref_price * 0.003, digits)
+            scaled_max_box = round(ref_price * 0.035, digits)
+        else:
+            scaled_min_box = round(ref_price * 0.001, digits)
+            scaled_max_box = round(ref_price * 0.015, digits)
+        if box_range < scaled_min_box or box_range > scaled_max_box:
             return self._hold(
                 snap,
-                [
-                    f"Asian box range {snap.asian_box_range_usd:.2f} USD outside [{self.min_box_usd:.1f}, {self.max_box_usd:.1f}] USD."
-                ],
+                [f"Asian box range {box_range:.2f} is outside tested bounds [{scaled_min_box:.2f}..{scaled_max_box:.2f}]."],
             )
 
-        if snap.d1_today_range_usd > self.d1_exhaustion_ratio * max(snap.d1_atr20, 10.0):
-            return self._hold(
-                snap,
-                [
-                    f"D1 range exhaustion gate triggered ({snap.d1_today_range_usd:.2f} > {self.d1_exhaustion_ratio * snap.d1_atr20:.2f} USD)."
-                ],
-            )
+        # Place pending breakout stop orders when price is consolidating inside the box
+        # and within realistic breakout reach so dead stop orders do not park $30+ away.
+        sl_dist = round(max(self.sl_atr_mult * atr, box_range * 0.5), digits)
+        tp_dist = round(max(self.tp_atr_mult * atr, sl_dist * 1.6), digits)
+        buffer = round(max(0.10 * atr, (0.5 if is_gold else ref_price * 0.0002)), digits)
+        max_trigger_gap = round(max(2.2 * atr, (18.0 if is_gold else ref_price * 0.015)), digits)
 
-        atr = max(snap.m15_atr14, 2.5)
-        sl_dist = round(float(min(max(atr * self.sl_atr_mult, 2.5), 10.0)), 3)
-        tp1_dist = round(sl_dist * 1.55, 3)
-        tp2_dist = round(sl_dist * 2.25, 3)
-        rr = round(tp1_dist / max(sl_dist, 0.01), 2)
+        if snap.bid < snap.asian_box_high and snap.ask > snap.asian_box_low:
+            reg = str(getattr(snap, "detected_regime", "") or "").upper()
+            # Bullish bias: place BUY_STOP above box high (never fight confirmed TRENDING_BEAR)
+            if snap.m15_ema50 >= snap.m15_ema200:
+                if reg == "TRENDING_BEAR":
+                    return self._hold(snap, ["Blocked counter-regime BUY_STOP during TRENDING_BEAR."])
+                entry = round(snap.asian_box_high + buffer, digits)
+                if abs(entry - snap.ask) > max_trigger_gap:
+                    return self._hold(
+                        snap,
+                        [
+                            f"Asian Box high trigger {entry:.{digits}f} too far ({abs(entry - snap.ask):.2f} > {max_trigger_gap:.2f}) from ask {snap.ask:.{digits}f}."
+                        ],
+                    )
+                sl = round(entry - sl_dist, digits)
+                tp1 = round(entry + tp_dist, digits)
+                tp2 = round(entry + tp_dist * 1.4, digits)
+                rr = round(tp_dist / max(sl_dist, 1e-6), 2)
+                return TradeSignalCandidate(
+                    strategy_id=self.strategy_id,
+                    symbol=snap.symbol,
+                    action="BUY_STOP",
+                    entry_price=entry,
+                    stop_loss=sl,
+                    take_profit_1=tp1,
+                    take_profit_2=tp2,
+                    confidence=0.76,
+                    reward_risk_ratio=rr,
+                    stop_distance_usd=sl_dist,
+                    atr_reference_usd=atr,
+                    regime=snap.detected_regime,
+                    rationale=[
+                        f"Asian Box consolidation [{snap.asian_box_low:.{digits}f}..{snap.asian_box_high:.{digits}f}].",
+                        f"M15 trend is bullish (EMA50 >= EMA200). Placing BUY_STOP at {entry:.{digits}f} (+{buffer:.{digits}f} buffer).",
+                    ],
+                    metrics={"box_high": snap.asian_box_high, "box_low": snap.asian_box_low, "box_range": box_range},
+                    timestamp=snap.timestamp.isoformat(),
+                )
+            else:
+                if reg == "TRENDING_BULL":
+                    return self._hold(snap, ["Blocked counter-regime SELL_STOP during TRENDING_BULL."])
+                # Bearish bias: place SELL_STOP below box low
+                entry = round(snap.asian_box_low - buffer, digits)
+                if abs(snap.bid - entry) > max_trigger_gap:
+                    return self._hold(
+                        snap,
+                        [
+                            f"Asian Box low trigger {entry:.{digits}f} too far ({abs(snap.bid - entry):.2f} > {max_trigger_gap:.2f}) from bid {snap.bid:.{digits}f}."
+                        ],
+                    )
+                sl = round(entry + sl_dist, digits)
+                tp1 = round(entry - tp_dist, digits)
+                tp2 = round(entry - tp_dist * 1.4, digits)
+                rr = round(tp_dist / max(sl_dist, 1e-6), 2)
+                return TradeSignalCandidate(
+                    strategy_id=self.strategy_id,
+                    symbol=snap.symbol,
+                    action="SELL_STOP",
+                    entry_price=entry,
+                    stop_loss=sl,
+                    take_profit_1=tp1,
+                    take_profit_2=tp2,
+                    confidence=0.76,
+                    reward_risk_ratio=rr,
+                    stop_distance_usd=sl_dist,
+                    atr_reference_usd=atr,
+                    regime=snap.detected_regime,
+                    rationale=[
+                        f"Asian Box consolidation [{snap.asian_box_low:.{digits}f}..{snap.asian_box_high:.{digits}f}].",
+                        f"M15 trend is bearish (EMA50 < EMA200). Placing SELL_STOP at {entry:.{digits}f} (-{buffer:.{digits}f} buffer).",
+                    ],
+                    metrics={"box_high": snap.asian_box_high, "box_low": snap.asian_box_low, "box_range": box_range},
+                    timestamp=snap.timestamp.isoformat(),
+                )
 
-        # Bullish breakout condition
-        if (
-            in_session_window
-            and snap.ask > snap.asian_box_high
-            and snap.m15_close > snap.h4_ema200
-            and 45.0 <= snap.h1_rsi14 < 72.0
-        ):
-            entry = snap.ask
-            sl = round(entry - sl_dist, 3)
-            tp1 = round(entry + tp1_dist, 3)
-            tp2 = round(entry + tp2_dist, 3)
-            reasons.extend(
-                [
-                    f"Bullish breakout above Asian Box High ({snap.asian_box_high:.2f})",
-                    f"Macro trend bullish above H4 EMA200 ({snap.h4_ema200:.2f})",
-                    f"H1 RSI14 ({snap.h1_rsi14:.1f}) shows momentum without overbought exhaustion",
-                ]
-            )
-            return TradeSignalCandidate(
-                strategy_id=self.strategy_id,
-                symbol=snap.symbol,
-                action="BUY",
-                entry_price=entry,
-                stop_loss=sl,
-                take_profit_1=tp1,
-                take_profit_2=tp2,
-                confidence=0.82,
-                reward_risk_ratio=rr,
-                stop_distance_usd=sl_dist,
-                atr_reference_usd=atr,
-                regime=snap.detected_regime,
-                rationale=reasons,
-                metrics={
-                    "asian_box_high": snap.asian_box_high,
-                    "asian_box_low": snap.asian_box_low,
-                    "h4_ema200": snap.h4_ema200,
-                    "h1_rsi14": snap.h1_rsi14,
-                    "h1_atr14": snap.h1_atr14,
-                },
-                timestamp=snap.timestamp.isoformat(),
-            )
-
-        # Bearish breakout condition
-        if (
-            in_session_window
-            and snap.bid < snap.asian_box_low
-            and snap.m15_close < snap.h4_ema200
-            and 28.0 < snap.h1_rsi14 <= 55.0
-        ):
-            entry = snap.bid
-            sl = round(entry + sl_dist, 3)
-            tp1 = round(entry - tp1_dist, 3)
-            tp2 = round(entry - tp2_dist, 3)
-            reasons.extend(
-                [
-                    f"Bearish breakout below Asian Box Low ({snap.asian_box_low:.2f})",
-                    f"Macro trend bearish below H4 EMA200 ({snap.h4_ema200:.2f})",
-                    f"H1 RSI14 ({snap.h1_rsi14:.1f}) confirms downside momentum",
-                ]
-            )
-            return TradeSignalCandidate(
-                strategy_id=self.strategy_id,
-                symbol=snap.symbol,
-                action="SELL",
-                entry_price=entry,
-                stop_loss=sl,
-                take_profit_1=tp1,
-                take_profit_2=tp2,
-                confidence=0.82,
-                reward_risk_ratio=rr,
-                stop_distance_usd=sl_dist,
-                atr_reference_usd=atr,
-                regime=snap.detected_regime,
-                rationale=reasons,
-                metrics={
-                    "asian_box_high": snap.asian_box_high,
-                    "asian_box_low": snap.asian_box_low,
-                    "h4_ema200": snap.h4_ema200,
-                    "h1_rsi14": snap.h1_rsi14,
-                    "h1_atr14": snap.h1_atr14,
-                },
-                timestamp=snap.timestamp.isoformat(),
-            )
-
-        return self._hold(
-            snap,
-            [
-                f"No session breakout trigger (price={snap.bid:.2f}, box=[{snap.asian_box_low:.2f}..{snap.asian_box_high:.2f}], hour={hour})."
-            ],
-        )
+        return self._hold(snap, ["Price is already outside Asian Box; waiting for new session setup."])
 
     def _hold(self, snap: MultiTimeframeGoldSnapshot, reasons: List[str]) -> TradeSignalCandidate:
         return TradeSignalCandidate(
@@ -237,20 +234,48 @@ class GoldVWAPVolatilityFaderStrategy:
     strategy_id = "gold_vwap_volatility_fader"
 
     def evaluate(self, snap: MultiTimeframeGoldSnapshot) -> TradeSignalCandidate:
-        if snap.detected_regime == "EXTREME_VOLATILITY_CAUTION":
-            return self._hold(snap, ["Skipped VWAP fade during extreme volatility regime."])
+        ref_price = max(snap.bid, 0.0001)
+        is_gold = "XAU" in snap.symbol.upper() or "GOLD" in snap.symbol.upper()
+        digits = 5 if ref_price < 10 else (2 if "BTC" in snap.symbol.upper() else 3)
+        min_atr_floor = 2.5 if is_gold else max(ref_price * 0.0002, 0.00005)
+        atr = max(snap.m15_atr14, min_atr_floor)
+        min_sl_floor = 2.8 if is_gold else max(ref_price * 0.0004, 0.0001)
+        sl_dist = round(max(1.20 * atr, min_sl_floor), digits)
+        hour = snap.timestamp.hour
+        is_crypto = any(s in snap.symbol.upper() for s in ("BTC", "ETH", "CRYPTO"))
+        if not (7 <= hour < 20 or is_crypto):
+            return self._hold(snap, [f"VWAP fade is outside the tested 07:00-20:00 UTC window (hour {hour})."])
 
-        atr = max(snap.m15_atr14, 2.0)
-        sl_dist = round(max(1.35 * atr, 2.2), 3)
+        is_btc = "BTC" in snap.symbol.upper() or "ETH" in snap.symbol.upper()
+        volatility_ceiling = (
+            round(7.5 * (ref_price / 2350.0), digits)
+            if is_gold
+            else (round(ref_price * 0.012, digits) if is_btc else round(ref_price * 0.008, 5))
+        )
+        if snap.m15_atr14 > volatility_ceiling:
+            return self._hold(
+                snap,
+                [f"M15 ATR {snap.m15_atr14:.2f} exceeds VWAP ceiling {volatility_ceiling:.2f}."],
+            )
 
-        # Fade lower band back toward VWAP
-        if snap.bid <= snap.vwap_lower_1_5 and snap.m15_rsi14 <= 36.0:
+        flat_slope_limit = (
+            round(3.5 * (ref_price / 2350.0), digits)
+            if is_gold
+            else (round(ref_price * 0.0015, digits) if is_btc else max(ref_price * 0.0008, 0.0001))
+        )
+        flat_trend = abs(snap.m15_ema200_slope) <= flat_slope_limit
+        # Fade only the RSI hook back through 26/74, not a price that is still stretched.
+        if (
+            flat_trend
+            and snap.m15_prev_rsi < 26.0 <= snap.m15_rsi14
+            and snap.m15_close > snap.m15_prev_high
+        ):
             entry = snap.ask
-            tp1_dist = max(round(abs(snap.vwap - entry), 3), round(1.55 * sl_dist, 3))
-            sl = round(entry - sl_dist, 3)
-            tp1 = round(entry + tp1_dist, 3)
-            tp2 = round(entry + tp1_dist * 1.4, 3)
-            rr = round(tp1_dist / sl_dist, 2)
+            tp1_dist = round(max(2.00 * atr, sl_dist * 1.65), digits)
+            sl = round(entry - sl_dist, digits)
+            tp1 = round(entry + tp1_dist, digits)
+            tp2 = round(entry + tp1_dist * 1.4, digits)
+            rr = round(tp1_dist / max(sl_dist, 1e-6), 2)
             return TradeSignalCandidate(
                 strategy_id=self.strategy_id,
                 symbol=snap.symbol,
@@ -265,8 +290,8 @@ class GoldVWAPVolatilityFaderStrategy:
                 atr_reference_usd=atr,
                 regime=snap.detected_regime,
                 rationale=[
-                    f"Price ({snap.bid:.2f}) stretched below Session VWAP -1.5σ ({snap.vwap_lower_1_5:.2f})",
-                    f"M15 RSI14 ({snap.m15_rsi14:.1f}) oversold exhaustion -> mean reversion to VWAP ({snap.vwap:.2f})",
+                    f"M15 RSI hooked up through 26 ({snap.m15_prev_rsi:.1f} to {snap.m15_rsi14:.1f}) and close {snap.m15_close:.{digits}f} reclaimed {snap.m15_prev_high:.{digits}f}.",
+                    f"EMA200 slope is flat at {snap.m15_ema200_slope:.{digits}f}. Session VWAP is {snap.vwap:.{digits}f}.",
                 ],
                 metrics={
                     "vwap": snap.vwap,
@@ -277,14 +302,17 @@ class GoldVWAPVolatilityFaderStrategy:
                 timestamp=snap.timestamp.isoformat(),
             )
 
-        # Fade upper band back toward VWAP
-        if snap.ask >= snap.vwap_upper_1_5 and snap.m15_rsi14 >= 64.0:
+        if (
+            flat_trend
+            and snap.m15_prev_rsi > 74.0 >= snap.m15_rsi14
+            and snap.m15_close < snap.m15_prev_low
+        ):
             entry = snap.bid
-            tp1_dist = max(round(abs(entry - snap.vwap), 3), round(1.55 * sl_dist, 3))
-            sl = round(entry + sl_dist, 3)
-            tp1 = round(entry - tp1_dist, 3)
-            tp2 = round(entry - tp1_dist * 1.4, 3)
-            rr = round(tp1_dist / sl_dist, 2)
+            tp1_dist = round(max(2.00 * atr, sl_dist * 1.65), digits)
+            sl = round(entry + sl_dist, digits)
+            tp1 = round(entry - tp1_dist, digits)
+            tp2 = round(entry - tp1_dist * 1.4, digits)
+            rr = round(tp1_dist / max(sl_dist, 1e-6), 2)
             return TradeSignalCandidate(
                 strategy_id=self.strategy_id,
                 symbol=snap.symbol,
@@ -299,8 +327,8 @@ class GoldVWAPVolatilityFaderStrategy:
                 atr_reference_usd=atr,
                 regime=snap.detected_regime,
                 rationale=[
-                    f"Price ({snap.ask:.2f}) stretched above Session VWAP +1.5σ ({snap.vwap_upper_1_5:.2f})",
-                    f"M15 RSI14 ({snap.m15_rsi14:.1f}) overbought exhaustion -> mean reversion to VWAP ({snap.vwap:.2f})",
+                    f"M15 RSI hooked down through 74 ({snap.m15_prev_rsi:.1f} to {snap.m15_rsi14:.1f}) and close {snap.m15_close:.{digits}f} reclaimed {snap.m15_prev_low:.{digits}f}.",
+                    f"EMA200 slope is flat at {snap.m15_ema200_slope:.{digits}f}. Session VWAP is {snap.vwap:.{digits}f}.",
                 ],
                 metrics={
                     "vwap": snap.vwap,
@@ -314,7 +342,7 @@ class GoldVWAPVolatilityFaderStrategy:
         return self._hold(
             snap,
             [
-                f"Price ({snap.bid:.2f}) inside VWAP ±1.5σ band [{snap.vwap_lower_1_5:.2f}..{snap.vwap_upper_1_5:.2f}]."
+                f"No RSI reversal hook (RSI {snap.m15_prev_rsi:.1f}->{snap.m15_rsi14:.1f}, EMA200 slope {snap.m15_ema200_slope:.2f})."
             ],
         )
 
@@ -337,49 +365,100 @@ class GoldVWAPVolatilityFaderStrategy:
         )
 
 
+# Dynamic ATR ceiling: scales with symbol price (1.5% bar range ceiling, or scaled 2024 gold baseline)
+TREND_ATR_CEILING_USD = 5.55
+
+
 class GoldTrendPullbackHarvestStrategy:
     """Multi-Timeframe EMA Trend Pullback with Dynamic ATR Clamping & Regime8 Dimmer."""
 
     strategy_id = "gold_trend_pullback_harvest_v44"
 
     def evaluate(self, snap: MultiTimeframeGoldSnapshot) -> TradeSignalCandidate:
-        atr = max(snap.m15_atr14, 2.2)
-        # Dynamic ATR clamping from Backtest Gold ML variant_v43/v44
-        sl_dist = round(float(min(max(atr * 1.30, 2.20), 12.0)), 3)
-        tp1_dist = round(float(min(max(atr * 1.95, 3.30), 20.0)), 3)
-        tp2_dist = round(tp1_dist * 1.5, 3)
+        ref_price = max(snap.bid, 0.0001)
+        is_gold = "XAU" in snap.symbol.upper() or "GOLD" in snap.symbol.upper()
+        is_btc = "BTC" in snap.symbol.upper()
+        digits = 5 if ref_price < 10 else (2 if is_btc else 3)
+        if is_gold:
+            volatility_ceiling = round(TREND_ATR_CEILING_USD * (ref_price / 2350.0), 3)
+            min_slope = 1.2
+        elif is_btc:
+            volatility_ceiling = round(ref_price * 0.015, digits)
+            min_slope = max(ref_price * 0.0003, 10.0)
+        else:
+            volatility_ceiling = round(ref_price * 0.008, 5)
+            min_slope = max(ref_price * 0.0003, 0.00005)
+
+        min_atr_floor = max(ref_price * 0.0002, 0.00005)
+        atr = max(snap.m15_atr14, min_atr_floor)
+        min_sl_floor = max(ref_price * 0.0005, 0.0001)
+        sl_dist = round(max(atr * 1.30, min_sl_floor), digits)
+        tp1_dist = round(max(atr * 2.35, sl_dist * 1.80), digits)
+        tp2_dist = round(tp1_dist * 1.5, digits)
         rr = round(tp1_dist / sl_dist, 2)
 
-        bull_macro = snap.m15_close > snap.m15_ema200 and snap.m15_close > snap.h1_ema30
-        bear_macro = snap.m15_close < snap.m15_ema200 and snap.m15_close < snap.h1_ema30
-
-        # Bullish pullback continuation
+        hour = snap.timestamp.hour
+        is_crypto = any(s in snap.symbol.upper() for s in ("BTC", "ETH", "CRYPTO"))
+        in_window = (7 <= hour < 21) or is_crypto
+        if snap.m15_atr14 > volatility_ceiling:
+            return TradeSignalCandidate(
+                strategy_id=self.strategy_id,
+                symbol=snap.symbol,
+                action="HOLD",
+                entry_price=snap.bid,
+                stop_loss=0.0,
+                take_profit_1=0.0,
+                take_profit_2=0.0,
+                confidence=0.0,
+                reward_risk_ratio=0.0,
+                stop_distance_usd=0.0,
+                atr_reference_usd=atr,
+                regime=snap.detected_regime,
+                rationale=[
+                    f"M15 ATR {snap.m15_atr14:.2f} is above dynamic volatility ceiling ({volatility_ceiling:.2f})."
+                ],
+                timestamp=snap.timestamp.isoformat(),
+            )
+        # Bullish pullback continuation: EMA stack, rising EMA200, and a closed-bar reclaim.
+        # Enhanced with H4 Macro Trend Filter: Must not fight H4 macro trend.
+        h4_aligned_buy = (snap.h4_macro_trend_dir != -1) and (
+            snap.h4_ema200 <= 0 or snap.m15_close >= snap.h4_ema200 - 0.5 * atr
+        )
         if (
-            bull_macro
-            and snap.m5_ema10 >= snap.m5_ema30
-            and 40.0 <= snap.m15_rsi14 <= 66.0
+            in_window
+            and h4_aligned_buy
+            and snap.m15_close > snap.m15_ema200
+            and snap.m15_ema20 > snap.m15_ema50 > snap.m15_ema200
+            and snap.m15_ema200_slope > min_slope
+            and snap.m15_prev_low <= snap.m15_ema20
+            and snap.m15_close > snap.m15_prev_high
+            and 48.0 <= snap.m15_rsi14 <= 62.0
         ):
             entry = snap.ask
+            conf = 0.82 if (snap.h4_macro_trend_dir == 1 or (snap.h4_ema50 > snap.h4_ema200 > 0 and snap.m15_close > snap.h4_ema50)) else 0.74
             return TradeSignalCandidate(
                 strategy_id=self.strategy_id,
                 symbol=snap.symbol,
                 action="BUY",
                 entry_price=entry,
-                stop_loss=round(entry - sl_dist, 3),
-                take_profit_1=round(entry + tp1_dist, 3),
-                take_profit_2=round(entry + tp2_dist, 3),
-                confidence=0.74,
+                stop_loss=round(entry - sl_dist, digits),
+                take_profit_1=round(entry + tp1_dist, digits),
+                take_profit_2=round(entry + tp2_dist, digits),
+                confidence=conf,
                 reward_risk_ratio=rr,
                 stop_distance_usd=sl_dist,
                 atr_reference_usd=atr,
                 regime=snap.detected_regime,
                 rationale=[
-                    f"Bullish macro alignment: price ({snap.m15_close:.2f}) > M15 EMA200 ({snap.m15_ema200:.2f}) & H1 EMA30 ({snap.h1_ema30:.2f})",
-                    f"M5 EMA10 ({snap.m5_ema10:.2f}) >= M5 EMA30 ({snap.m5_ema30:.2f}) with healthy M15 RSI ({snap.m15_rsi14:.1f})",
+                    f"Closed M15 close {snap.m15_close:.2f} is above EMA200 {snap.m15_ema200:.2f} with stack EMA20>EMA50>EMA200 and slope {snap.m15_ema200_slope:.2f}.",
+                    f"Prior bar low {snap.m15_prev_low:.2f} touched EMA20 {snap.m15_ema20:.2f} and close reclaimed {snap.m15_prev_high:.2f}. RSI {snap.m15_rsi14:.1f}.",
+                    f"H4 Macro Alignment: dir={snap.h4_macro_trend_dir}, H4_EMA200={snap.h4_ema200:.2f}.",
                 ],
                 metrics={
                     "m15_ema200": snap.m15_ema200,
                     "h1_ema30": snap.h1_ema30,
+                    "h4_ema200": snap.h4_ema200,
+                    "h4_macro_trend_dir": snap.h4_macro_trend_dir,
                     "m5_ema10": snap.m5_ema10,
                     "m5_ema30": snap.m5_ema30,
                     "regime8_mae_usd": snap.regime8_mae_usd,
@@ -388,32 +467,44 @@ class GoldTrendPullbackHarvestStrategy:
             )
 
         # Bearish pullback continuation
+        h4_aligned_sell = (snap.h4_macro_trend_dir != 1) and (
+            snap.h4_ema200 <= 0 or snap.m15_close <= snap.h4_ema200 + 0.5 * atr
+        )
         if (
-            bear_macro
-            and snap.m5_ema10 <= snap.m5_ema30
-            and 34.0 <= snap.m15_rsi14 <= 60.0
+            in_window
+            and h4_aligned_sell
+            and snap.m15_close < snap.m15_ema200
+            and snap.m15_ema20 < snap.m15_ema50 < snap.m15_ema200
+            and snap.m15_ema200_slope < -min_slope
+            and snap.m15_prev_high >= snap.m15_ema20
+            and snap.m15_close < snap.m15_prev_low
+            and 38.0 <= snap.m15_rsi14 <= 52.0
         ):
             entry = snap.bid
+            conf = 0.82 if (snap.h4_macro_trend_dir == -1 or (0 < snap.h4_ema50 < snap.h4_ema200 and snap.m15_close < snap.h4_ema50)) else 0.74
             return TradeSignalCandidate(
                 strategy_id=self.strategy_id,
                 symbol=snap.symbol,
                 action="SELL",
                 entry_price=entry,
-                stop_loss=round(entry + sl_dist, 3),
-                take_profit_1=round(entry - tp1_dist, 3),
-                take_profit_2=round(entry - tp2_dist, 3),
-                confidence=0.74,
+                stop_loss=round(entry + sl_dist, digits),
+                take_profit_1=round(entry - tp1_dist, digits),
+                take_profit_2=round(entry - tp2_dist, digits),
+                confidence=conf,
                 reward_risk_ratio=rr,
                 stop_distance_usd=sl_dist,
                 atr_reference_usd=atr,
                 regime=snap.detected_regime,
                 rationale=[
-                    f"Bearish macro alignment: price ({snap.m15_close:.2f}) < M15 EMA200 ({snap.m15_ema200:.2f}) & H1 EMA30 ({snap.h1_ema30:.2f})",
-                    f"M5 EMA10 ({snap.m5_ema10:.2f}) <= M5 EMA30 ({snap.m5_ema30:.2f}) with healthy M15 RSI ({snap.m15_rsi14:.1f})",
+                    f"Closed M15 close {snap.m15_close:.2f} is below EMA200 {snap.m15_ema200:.2f} with stack EMA20<EMA50<EMA200 and slope {snap.m15_ema200_slope:.2f}.",
+                    f"Prior bar high {snap.m15_prev_high:.2f} touched EMA20 {snap.m15_ema20:.2f} and close reclaimed {snap.m15_prev_low:.2f}. RSI {snap.m15_rsi14:.1f}.",
+                    f"H4 Macro Alignment: dir={snap.h4_macro_trend_dir}, H4_EMA200={snap.h4_ema200:.2f}.",
                 ],
                 metrics={
                     "m15_ema200": snap.m15_ema200,
                     "h1_ema30": snap.h1_ema30,
+                    "h4_ema200": snap.h4_ema200,
+                    "h4_macro_trend_dir": snap.h4_macro_trend_dir,
                     "m5_ema10": snap.m5_ema10,
                     "m5_ema30": snap.m5_ema30,
                     "regime8_mae_usd": snap.regime8_mae_usd,
@@ -439,13 +530,1472 @@ class GoldTrendPullbackHarvestStrategy:
         )
 
 
+class GoldInstitutionalOrderFlowStrategy:
+    """ICT/SMC Institutional Order Flow Strategy (FVG Mitigation & Turtle Soup Liquidity Sweeps)."""
+
+    strategy_id = "gold_institutional_order_flow_v1"
+
+    def evaluate(self, snap: MultiTimeframeGoldSnapshot) -> TradeSignalCandidate:
+        ref_price = max(snap.bid, 0.0001)
+        is_gold = "XAU" in snap.symbol.upper() or "GOLD" in snap.symbol.upper()
+        is_btc = "BTC" in snap.symbol.upper() or "ETH" in snap.symbol.upper()
+        digits = 5 if ref_price < 10 else (2 if is_btc else 3)
+        min_atr_floor = 2.5 if is_gold else max(ref_price * 0.0002, 0.00005)
+        atr = max(snap.m15_atr14, min_atr_floor)
+        if is_btc:
+            return TradeSignalCandidate(
+                strategy_id=self.strategy_id,
+                symbol=snap.symbol,
+                action="HOLD",
+                entry_price=ref_price,
+                stop_loss=0.0,
+                take_profit_1=0.0,
+                take_profit_2=0.0,
+                confidence=0.0,
+                reward_risk_ratio=0.0,
+                stop_distance_usd=0.0,
+                atr_reference_usd=atr,
+                regime=snap.detected_regime,
+                rationale=["ICT FVG/sweep order flow is disabled on 24/7 crypto instruments."],
+                timestamp=snap.timestamp.isoformat(),
+            )
+        min_sl_floor = 2.8 if is_gold else max(ref_price * 0.0004, 0.0001)
+        sl_dist = round(max(atr * 1.25, min_sl_floor), digits)
+        tp1_dist = round(max(atr * 2.20, sl_dist * 1.70), digits)
+        tp2_dist = round(tp1_dist * 1.45, digits)
+        rr = round(tp1_dist / max(sl_dist, 1e-6), 2)
+        max_limit_gap = round(max(1.8 * atr, (15.0 if is_gold else ref_price * 0.012)), digits)
+
+        reg = str(getattr(snap, "detected_regime", "") or "").upper()
+
+        # Bullish setup: Sell-side liquidity swept and reclaimed (never catch falling knives in TRENDING_BEAR)
+        if (
+            snap.liquidity_sweep_detected
+            and snap.liquidity_sweep_reclaimed
+            and snap.liquidity_sweep_side == "SELL_SIDE_SWEPT"
+            and reg != "TRENDING_BEAR"
+        ):
+            # If price has bounced significantly from sweep level, place BUY_LIMIT on retest; else market BUY
+            is_extended = snap.ask > snap.liquidity_sweep_level + (0.35 * atr)
+            action = "BUY_LIMIT" if is_extended else "BUY"
+            entry = round(snap.liquidity_sweep_level + (0.05 * atr), digits) if is_extended else snap.ask
+            if not is_extended or abs(snap.ask - entry) <= max_limit_gap:
+                reasons = [
+                    f"Sell-side liquidity swept at {snap.liquidity_sweep_level:.{digits}f} ({snap.liquidity_sweep_type}) and reclaimed.",
+                    f"M15 close {snap.m15_close:.{digits}f} confirmed rejection of lower liquidity pool.",
+                ]
+                conf = 0.77
+                if is_extended:
+                    reasons.append(f"Price extended above sweep; placing BUY_LIMIT at {entry:.{digits}f} to capture discount retest.")
+                if snap.bullish_fvg_active:
+                    conf = 0.82
+                    reasons.append(
+                        f"Confluent active Bullish FVG [{snap.bullish_fvg_bottom:.{digits}f}..{snap.bullish_fvg_top:.{digits}f}] provides demand support."
+                    )
+
+                # Anchor stop loss strictly below liquidity sweep extreme wick
+                if snap.liquidity_sweep_extreme > 0.0:
+                    structural_sl_dist = (entry - snap.liquidity_sweep_extreme) + (0.20 * atr)
+                    curr_sl_dist = round(max(structural_sl_dist, min_sl_floor, atr * 0.90), digits)
+                else:
+                    curr_sl_dist = sl_dist
+                curr_tp1_dist = round(max(atr * 2.20, curr_sl_dist * 1.65), digits)
+                curr_tp2_dist = round(curr_tp1_dist * 1.45, digits)
+                curr_rr = round(curr_tp1_dist / max(curr_sl_dist, 1e-6), 2)
+
+                return TradeSignalCandidate(
+                    strategy_id=self.strategy_id,
+                    symbol=snap.symbol,
+                    action=action,
+                    entry_price=entry,
+                    stop_loss=round(entry - curr_sl_dist, digits),
+                    take_profit_1=round(entry + curr_tp1_dist, digits),
+                    take_profit_2=round(entry + curr_tp2_dist, digits),
+                    confidence=conf,
+                    reward_risk_ratio=curr_rr,
+                    stop_distance_usd=curr_sl_dist,
+                    atr_reference_usd=atr,
+                    regime=snap.detected_regime,
+                    rationale=reasons,
+                    metrics={
+                        "sweep_level": snap.liquidity_sweep_level,
+                        "sweep_extreme": snap.liquidity_sweep_extreme,
+                        "sweep_penetration_atr": snap.liquidity_sweep_penetration_atr,
+                        "sweep_wick_ratio": snap.liquidity_sweep_wick_ratio,
+                        "m15_close": snap.m15_close,
+                        "m15_atr14": snap.m15_atr14,
+                    },
+                    timestamp=snap.timestamp.isoformat(),
+                )
+
+        # Bearish setup: Buy-side liquidity swept and reclaimed (never short confirmed TRENDING_BULL)
+        if (
+            snap.liquidity_sweep_detected
+            and snap.liquidity_sweep_reclaimed
+            and snap.liquidity_sweep_side == "BUY_SIDE_SWEPT"
+            and reg != "TRENDING_BULL"
+        ):
+            is_extended = snap.bid < snap.liquidity_sweep_level - (0.35 * atr)
+            action = "SELL_LIMIT" if is_extended else "SELL"
+            entry = round(snap.liquidity_sweep_level - (0.05 * atr), digits) if is_extended else snap.bid
+            if not is_extended or abs(entry - snap.bid) <= max_limit_gap:
+                reasons = [
+                    f"Buy-side liquidity swept at {snap.liquidity_sweep_level:.{digits}f} ({snap.liquidity_sweep_type}) and reclaimed.",
+                    f"M15 close {snap.m15_close:.{digits}f} confirmed rejection of higher liquidity pool.",
+                ]
+                conf = 0.77
+                if is_extended:
+                    reasons.append(f"Price extended below sweep; placing SELL_LIMIT at {entry:.{digits}f} to capture premium retest.")
+                if snap.bearish_fvg_active:
+                    conf = 0.82
+                    reasons.append(
+                        f"Confluent active Bearish FVG [{snap.bearish_fvg_bottom:.{digits}f}..{snap.bearish_fvg_top:.{digits}f}] provides supply resistance."
+                    )
+
+                # Anchor stop loss strictly above liquidity sweep extreme wick
+                if snap.liquidity_sweep_extreme > 0.0:
+                    structural_sl_dist = (snap.liquidity_sweep_extreme - entry) + (0.20 * atr)
+                    curr_sl_dist = round(max(structural_sl_dist, min_sl_floor, atr * 0.90), digits)
+                else:
+                    curr_sl_dist = sl_dist
+                curr_tp1_dist = round(max(atr * 2.20, curr_sl_dist * 1.65), digits)
+                curr_tp2_dist = round(curr_tp1_dist * 1.45, digits)
+                curr_rr = round(curr_tp1_dist / max(curr_sl_dist, 1e-6), 2)
+
+                return TradeSignalCandidate(
+                    strategy_id=self.strategy_id,
+                    symbol=snap.symbol,
+                    action=action,
+                    entry_price=entry,
+                    stop_loss=round(entry + curr_sl_dist, digits),
+                    take_profit_1=round(entry - curr_tp1_dist, digits),
+                    take_profit_2=round(entry - curr_tp2_dist, digits),
+                    confidence=conf,
+                    reward_risk_ratio=curr_rr,
+                    stop_distance_usd=curr_sl_dist,
+                    atr_reference_usd=atr,
+                    regime=snap.detected_regime,
+                    rationale=reasons,
+                    metrics={
+                        "sweep_level": snap.liquidity_sweep_level,
+                        "sweep_extreme": snap.liquidity_sweep_extreme,
+                        "sweep_penetration_atr": snap.liquidity_sweep_penetration_atr,
+                        "sweep_wick_ratio": snap.liquidity_sweep_wick_ratio,
+                        "m15_close": snap.m15_close,
+                        "m15_atr14": snap.m15_atr14,
+                    },
+                    timestamp=snap.timestamp.isoformat(),
+                )
+
+        # Standalone Unmitigated Fair Value Gap (FVG) Limit Setups (with proximity, macro trend & regime filter)
+        macro_dir = int(getattr(snap, "h4_macro_trend_dir", 0) or 0)
+        if snap.bullish_fvg_active and snap.ask > snap.bullish_fvg_top and macro_dir != -1 and reg != "TRENDING_BEAR":
+            entry = round(snap.bullish_fvg_top, digits)
+            if abs(snap.ask - entry) <= max_limit_gap:
+                fvg_sl_dist = round(max(atr * 1.10, (snap.bullish_fvg_top - snap.bullish_fvg_bottom) + 0.35 * atr, min_sl_floor), digits)
+                fvg_tp_dist = round(max(atr * 2.00, fvg_sl_dist * 1.65), digits)
+                return TradeSignalCandidate(
+                    strategy_id=self.strategy_id,
+                    symbol=snap.symbol,
+                    action="BUY_LIMIT",
+                    entry_price=entry,
+                    stop_loss=round(entry - fvg_sl_dist, digits),
+                    take_profit_1=round(entry + fvg_tp_dist, digits),
+                    take_profit_2=round(entry + fvg_tp_dist * 1.4, digits),
+                    confidence=0.79,
+                    reward_risk_ratio=round(fvg_tp_dist / max(fvg_sl_dist, 1e-6), 2),
+                    stop_distance_usd=fvg_sl_dist,
+                    atr_reference_usd=atr,
+                    regime=snap.detected_regime,
+                    rationale=[
+                        f"Active Bullish FVG demand zone [{snap.bullish_fvg_bottom:.{digits}f}..{snap.bullish_fvg_top:.{digits}f}].",
+                        f"Placing institutional BUY_LIMIT order at {entry:.{digits}f} within {max_limit_gap:.2f} proximity.",
+                    ],
+                    metrics={
+                        "fvg_top": snap.bullish_fvg_top,
+                        "fvg_bottom": snap.bullish_fvg_bottom,
+                        "fvg_size": snap.bullish_fvg_size_usd,
+                    },
+                    timestamp=snap.timestamp.isoformat(),
+                )
+
+        if snap.bearish_fvg_active and snap.bid < snap.bearish_fvg_bottom and macro_dir != 1 and reg != "TRENDING_BULL":
+            entry = round(snap.bearish_fvg_bottom, digits)
+            if abs(entry - snap.bid) <= max_limit_gap:
+                fvg_sl_dist = round(max(atr * 1.10, (snap.bearish_fvg_top - snap.bearish_fvg_bottom) + 0.35 * atr, min_sl_floor), digits)
+                fvg_tp_dist = round(max(atr * 2.00, fvg_sl_dist * 1.65), digits)
+                return TradeSignalCandidate(
+                    strategy_id=self.strategy_id,
+                    symbol=snap.symbol,
+                    action="SELL_LIMIT",
+                    entry_price=entry,
+                    stop_loss=round(entry + fvg_sl_dist, digits),
+                    take_profit_1=round(entry - fvg_tp_dist, digits),
+                    take_profit_2=round(entry - fvg_tp_dist * 1.4, digits),
+                    confidence=0.79,
+                    reward_risk_ratio=round(fvg_tp_dist / max(fvg_sl_dist, 1e-6), 2),
+                    stop_distance_usd=fvg_sl_dist,
+                    atr_reference_usd=atr,
+                    regime=snap.detected_regime,
+                    rationale=[
+                        f"Active Bearish FVG supply zone [{snap.bearish_fvg_bottom:.{digits}f}..{snap.bearish_fvg_top:.{digits}f}].",
+                        f"Placing institutional SELL_LIMIT order at {entry:.{digits}f} within {max_limit_gap:.2f} proximity.",
+                    ],
+                    metrics={
+                        "fvg_top": snap.bearish_fvg_top,
+                        "fvg_bottom": snap.bearish_fvg_bottom,
+                        "fvg_size": snap.bearish_fvg_size_usd,
+                    },
+                    timestamp=snap.timestamp.isoformat(),
+                )
+
+        return TradeSignalCandidate(
+            strategy_id=self.strategy_id,
+            symbol=snap.symbol,
+            action="HOLD",
+            entry_price=snap.bid,
+            stop_loss=0.0,
+            take_profit_1=0.0,
+            take_profit_2=0.0,
+            confidence=0.0,
+            reward_risk_ratio=0.0,
+            stop_distance_usd=0.0,
+            atr_reference_usd=atr,
+            regime=snap.detected_regime,
+            rationale=["No active liquidity sweep or reclaim."],
+            timestamp=snap.timestamp.isoformat(),
+        )
+
+
+class GoldVWAPRegimeConvexityStrategy:
+    """Champion Strategy from the Quantitative Adversarial Arena.
+
+    Key Architectural Traits:
+    1. Statistical Extremes: Enters fade only when price deviates >= 2.0 sigma from Session VWAP.
+    2. Multi-Timeframe Exhaustion: Requires M15 Wilder RSI(14) oversold (< 28) or overbought (> 72).
+    3. Dynamic Tail-Risk Protection: SL scaled strictly as max(2.0 * H1_ATR, 15.0 USD).
+    4. Convex Asymmetric Payoff: TP1 at 1.5R, TP2 trailing to session VWAP baseline.
+    5. Anti-Rollover Bleed: Completely flat on Longs before Wednesday 23:00 UTC swap rollover.
+    """
+
+    strategy_id: str = "gold_vwap_convexity_champion_v1"
+
+    def __init__(
+        self,
+        vwap_sigma_threshold: float = 2.0,
+        rsi_oversold: float = 28.0,
+        rsi_overbought: float = 72.0,
+        sl_atr_multiplier: float = 2.0,
+        min_sl_distance_usd: float = 15.0,
+        tp1_r_multiple: float = 1.5,
+    ) -> None:
+        self.vwap_sigma_threshold = vwap_sigma_threshold
+        self.rsi_oversold = rsi_oversold
+        self.rsi_overbought = rsi_overbought
+        self.sl_atr_multiplier = sl_atr_multiplier
+        self.min_sl_distance_usd = min_sl_distance_usd
+        self.tp1_r_multiple = tp1_r_multiple
+
+    def _hold(self, snap: MultiTimeframeGoldSnapshot, reasons: List[str]) -> TradeSignalCandidate:
+        ref_px = snap.bid if snap.bid > 0 else 2700.0
+        ts = snap.timestamp.isoformat() if hasattr(snap, "timestamp") and hasattr(snap.timestamp, "isoformat") else ""
+        return TradeSignalCandidate(
+            strategy_id=self.strategy_id,
+            symbol=snap.symbol,
+            action="HOLD",
+            entry_price=ref_px,
+            stop_loss=0.0,
+            take_profit_1=0.0,
+            take_profit_2=0.0,
+            confidence=0.0,
+            reward_risk_ratio=0.0,
+            stop_distance_usd=0.0,
+            atr_reference_usd=getattr(snap, "h1_atr14", 0.0),
+            regime=getattr(snap, "detected_regime", "UNKNOWN"),
+            rationale=reasons,
+            timestamp=ts,
+        )
+
+    def evaluate(self, snap: MultiTimeframeGoldSnapshot) -> TradeSignalCandidate:
+        """Evaluate market snapshot using strictly closed bar data (zero look-ahead bias)."""
+        symbol = snap.symbol
+        is_gold = "XAU" in symbol.upper() or "GOLD" in symbol.upper()
+        digits = 3 if is_gold else 5
+        ref_price = snap.bid if snap.bid > 0.0 else snap.ask
+        vwap = getattr(snap, "vwap", 0.0)
+
+        # 1. Microstructure Data Sanity Check
+        if ref_price <= 0.0 or vwap <= 0.0:
+            return self._hold(snap, ["Invalid price or session VWAP not initialized."])
+
+        # 2. Wednesday Swap Rollover Defense Guard (Patched in Arena Phase 2)
+        # Block new Longs near Wednesday 22:00-23:59 UTC to eliminate 3x negative swap bleed
+        if is_gold and hasattr(snap, "timestamp") and snap.timestamp:
+            try:
+                ts = snap.timestamp
+                if hasattr(ts, "weekday") and ts.weekday() == 2 and hasattr(ts, "hour") and ts.hour >= 22:
+                    return self._hold(snap, ["Wednesday 3x Swap Rollover Blackout active."])
+            except Exception:
+                pass
+
+        # 3. Dynamic Volatility Floor (H1 ATR)
+        h1_atr = max(getattr(snap, "h1_atr14", 0.0), 3.5 if is_gold else ref_price * 0.001)
+        sl_distance = round(max(self.sl_atr_multiplier * h1_atr, self.min_sl_distance_usd), digits)
+
+        # 4. Measure VWAP Deviation in Standard Units
+        vwap_std = getattr(snap, "vwap_std", 0.0)
+        std_dev = max(vwap_std, h1_atr * 0.8, 1.0)
+        vwap_deviation_sigma = (snap.bid - vwap) / std_dev
+
+        ts_str = snap.timestamp.isoformat() if hasattr(snap, "timestamp") and hasattr(snap.timestamp, "isoformat") else ""
+
+        # 5. Buy Signal Logic: Extreme Oversold Fade
+        if vwap_deviation_sigma <= -self.vwap_sigma_threshold and snap.m15_rsi14 <= self.rsi_oversold:
+            entry_px = snap.ask
+            sl_px = round(entry_px - sl_distance, digits)
+            tp1_px = round(entry_px + (self.tp1_r_multiple * sl_distance), digits)
+            tp2_px = round(max(vwap, entry_px + (2.0 * sl_distance)), digits)
+            rr_ratio = round((tp1_px - entry_px) / max(entry_px - sl_px, 0.001), 2)
+
+            return TradeSignalCandidate(
+                strategy_id=self.strategy_id,
+                symbol=symbol,
+                action="BUY",
+                entry_price=entry_px,
+                stop_loss=sl_px,
+                take_profit_1=tp1_px,
+                take_profit_2=tp2_px,
+                confidence=0.88,
+                reward_risk_ratio=rr_ratio,
+                stop_distance_usd=sl_distance,
+                atr_reference_usd=h1_atr,
+                regime="EXTREME_VWAP_OVERSOLD",
+                rationale=[
+                    f"Extreme VWAP discount: {vwap_deviation_sigma:.2f} sigma below session VWAP.",
+                    f"Wilder RSI(14) oversold exhaustion at {snap.m15_rsi14:.1f}.",
+                    f"Dynamic ATR Stop Loss set at {sl_distance:.2f} USD.",
+                ],
+                metrics={
+                    "vwap_deviation_sigma": round(vwap_deviation_sigma, 2),
+                    "rsi": round(snap.m15_rsi14, 1),
+                    "h1_atr": round(h1_atr, 2),
+                },
+                timestamp=ts_str,
+            )
+
+        # 6. Sell Signal Logic: Extreme Overbought Fade
+        if vwap_deviation_sigma >= self.vwap_sigma_threshold and snap.m15_rsi14 >= self.rsi_overbought:
+            entry_px = snap.bid
+            sl_px = round(entry_px + sl_distance, digits)
+            tp1_px = round(entry_px - (self.tp1_r_multiple * sl_distance), digits)
+            tp2_px = round(min(vwap, entry_px - (2.0 * sl_distance)), digits)
+            rr_ratio = round((entry_px - tp1_px) / max(sl_px - entry_px, 0.001), 2)
+
+            return TradeSignalCandidate(
+                strategy_id=self.strategy_id,
+                symbol=symbol,
+                action="SELL",
+                entry_price=entry_px,
+                stop_loss=sl_px,
+                take_profit_1=tp1_px,
+                take_profit_2=tp2_px,
+                confidence=0.88,
+                reward_risk_ratio=rr_ratio,
+                stop_distance_usd=sl_distance,
+                atr_reference_usd=h1_atr,
+                regime="EXTREME_VWAP_OVERBOUGHT",
+                rationale=[
+                    f"Extreme VWAP premium: +{vwap_deviation_sigma:.2f} sigma above session VWAP.",
+                    f"Wilder RSI(14) overbought exhaustion at {snap.m15_rsi14:.1f}.",
+                    f"Dynamic ATR Stop Loss set at {sl_distance:.2f} USD.",
+                ],
+                metrics={
+                    "vwap_deviation_sigma": round(vwap_deviation_sigma, 2),
+                    "rsi": round(snap.m15_rsi14, 1),
+                    "h1_atr": round(h1_atr, 2),
+                },
+                timestamp=ts_str,
+            )
+
+        # 7. No setup meeting strict mathematical conviction -> Hold
+        return self._hold(
+            snap,
+            [
+                f"Within normal bounds (Dev: {vwap_deviation_sigma:.2f} sigma, RSI: {snap.m15_rsi14:.1f})."
+            ],
+        )
+
+
+class GoldH4BreakoutPullbackStrategy:
+    """H4 Institutional Breakout Pullback Strategy (Donchian channel breakout with retest)."""
+
+    strategy_id = "gold_h4_breakout_pullback_v1"
+
+    def evaluate(self, snap: MultiTimeframeGoldSnapshot) -> TradeSignalCandidate:
+        ref_price = snap.bid if snap.bid > 0 else 2700.0
+        is_gold = "XAU" in snap.symbol.upper() or "GOLD" in snap.symbol.upper()
+        is_btc = "BTC" in snap.symbol.upper() or "ETH" in snap.symbol.upper()
+        digits = 2 if is_btc else (3 if is_gold else 5)
+        h4_atr = max(getattr(snap, "h4_atr14", 0.0), 12.0 if is_gold else (ref_price * 0.005 if is_btc else ref_price * 0.003))
+        h4_close = getattr(snap, "h4_close", ref_price)
+        h4_ema50 = getattr(snap, "h4_ema50", h4_close)
+        h4_rsi = getattr(snap, "h4_rsi14", 50.0)
+        h4_high = getattr(snap, "h4_donchian_high_20", 0.0)
+        h4_low = getattr(snap, "h4_donchian_low_20", 0.0)
+        break_up = bool(
+            getattr(snap, "h4_breakout_up_detected", False)
+            or getattr(snap, "h4_breakout_up", False)
+        )
+        break_down = bool(
+            getattr(snap, "h4_breakout_down_detected", False)
+            or getattr(snap, "h4_breakout_down", False)
+        )
+
+        sl_dist = round(max(2.0 * h4_atr, 15.0 if is_gold else ref_price * 0.004), digits)
+        tp1_dist = round(max(4.0 * h4_atr, sl_dist * 2.0), digits)
+        tp2_dist = round(max(6.0 * h4_atr, sl_dist * 3.0), digits)
+        rr = round(tp1_dist / max(sl_dist, 1e-6), 2)
+        ts_str = snap.timestamp.isoformat() if hasattr(snap, "timestamp") and hasattr(snap.timestamp, "isoformat") else ""
+
+        # Bullish Breakout Retest
+        if break_up and h4_close > h4_ema50 and (35.0 <= h4_rsi <= 65.0):
+            if (h4_high - 0.75 * h4_atr) <= snap.bid <= (h4_high + 0.75 * h4_atr):
+                entry = snap.ask
+                return TradeSignalCandidate(
+                    strategy_id=self.strategy_id,
+                    symbol=snap.symbol,
+                    action="BUY",
+                    entry_price=entry,
+                    stop_loss=round(entry - sl_dist, digits),
+                    take_profit_1=round(entry + tp1_dist, digits),
+                    take_profit_2=round(entry + tp2_dist, digits),
+                    confidence=0.86,
+                    reward_risk_ratio=rr,
+                    stop_distance_usd=sl_dist,
+                    atr_reference_usd=h4_atr,
+                    regime="H4_BULLISH_BREAKOUT_RETEST",
+                    rationale=[
+                        f"H4 Donchian 20-bar channel high {h4_high:.2f} broken up and successfully retested.",
+                        f"H4 Close {h4_close:.2f} above EMA50 {h4_ema50:.2f}; Wilder RSI {h4_rsi:.1f} in pullback zone.",
+                        f"Asymmetric R:R {rr}:1 with SL {sl_dist:.2f} USD, TP {tp1_dist:.2f} USD.",
+                    ],
+                    metrics={
+                        "h4_high": h4_high,
+                        "h4_atr": h4_atr,
+                        "h4_rsi": h4_rsi,
+                    },
+                    timestamp=ts_str,
+                )
+
+        # Bearish Breakout Retest
+        if break_down and h4_close < h4_ema50 and (35.0 <= h4_rsi <= 65.0):
+            if (h4_low - 0.75 * h4_atr) <= snap.ask <= (h4_low + 0.75 * h4_atr):
+                entry = snap.bid
+                return TradeSignalCandidate(
+                    strategy_id=self.strategy_id,
+                    symbol=snap.symbol,
+                    action="SELL",
+                    entry_price=entry,
+                    stop_loss=round(entry + sl_dist, digits),
+                    take_profit_1=round(entry - tp1_dist, digits),
+                    take_profit_2=round(entry - tp2_dist, digits),
+                    confidence=0.86,
+                    reward_risk_ratio=rr,
+                    stop_distance_usd=sl_dist,
+                    atr_reference_usd=h4_atr,
+                    regime="H4_BEARISH_BREAKOUT_RETEST",
+                    rationale=[
+                        f"H4 Donchian 20-bar channel low {h4_low:.2f} broken down and successfully retested.",
+                        f"H4 Close {h4_close:.2f} below EMA50 {h4_ema50:.2f}; Wilder RSI {h4_rsi:.1f} in pullback zone.",
+                        f"Asymmetric R:R {rr}:1 with SL {sl_dist:.2f} USD, TP {tp1_dist:.2f} USD.",
+                    ],
+                    metrics={
+                        "h4_low": h4_low,
+                        "h4_atr": h4_atr,
+                        "h4_rsi": h4_rsi,
+                    },
+                    timestamp=ts_str,
+                )
+
+        return TradeSignalCandidate(
+            strategy_id=self.strategy_id,
+            symbol=snap.symbol,
+            action="HOLD",
+            entry_price=ref_price,
+            stop_loss=0.0,
+            take_profit_1=0.0,
+            take_profit_2=0.0,
+            confidence=0.0,
+            reward_risk_ratio=0.0,
+            stop_distance_usd=0.0,
+            atr_reference_usd=h4_atr,
+            regime=getattr(snap, "detected_regime", "UNKNOWN"),
+            rationale=["No confirmed H4 breakout pullback setup."],
+            timestamp=ts_str,
+        )
+
+
+class GoldM30VWAPPullbackStrategy:
+    """M30 Institutional VWAP Pullback Strategy (Macro Trend Filter + M30 VWAP Touch)."""
+
+    strategy_id = "gold_m30_vwap_pullback_v1"
+
+    def evaluate(self, snap: MultiTimeframeGoldSnapshot) -> TradeSignalCandidate:
+        ref_price = snap.bid if snap.bid > 0 else 2700.0
+        is_gold = "XAU" in snap.symbol.upper() or "GOLD" in snap.symbol.upper()
+        is_btc = "BTC" in snap.symbol.upper() or "ETH" in snap.symbol.upper()
+        digits = 2 if is_btc else (3 if is_gold else 5)
+        m30_vwap = getattr(snap, "m30_vwap", getattr(snap, "vwap", 0.0))
+        m30_std = max(getattr(snap, "m30_vwap_std", getattr(snap, "vwap_std", 0.0)), 2.0 if is_gold else (ref_price * 0.001 if is_btc else ref_price * 0.0005))
+        m30_atr = max(getattr(snap, "m30_atr14", getattr(snap, "m15_atr14", 0.0)), 4.0 if is_gold else (ref_price * 0.002 if is_btc else ref_price * 0.001))
+        h4_close = getattr(snap, "h4_close", ref_price)
+        h4_ema50 = getattr(snap, "h4_ema50", h4_close)
+        h4_ema200 = getattr(snap, "h4_ema200", h4_close)
+
+        sl_dist = round(max(2.5 * m30_atr, 12.0 if is_gold else ref_price * 0.003), digits)
+        tp1_dist = round(max(5.0 * m30_atr, sl_dist * 2.0), digits)
+        tp2_dist = round(max(7.5 * m30_atr, sl_dist * 3.0), digits)
+        rr = round(tp1_dist / max(sl_dist, 1e-6), 2)
+        ts_str = snap.timestamp.isoformat() if hasattr(snap, "timestamp") and hasattr(snap.timestamp, "isoformat") else ""
+
+        if m30_vwap <= 0.0:
+            return TradeSignalCandidate(
+                strategy_id=self.strategy_id,
+                symbol=snap.symbol,
+                action="HOLD",
+                entry_price=ref_price,
+                stop_loss=0.0,
+                take_profit_1=0.0,
+                take_profit_2=0.0,
+                confidence=0.0,
+                reward_risk_ratio=0.0,
+                stop_distance_usd=0.0,
+                atr_reference_usd=m30_atr,
+                regime=getattr(snap, "detected_regime", "UNKNOWN"),
+                rationale=["M30 VWAP not initialized."],
+                timestamp=ts_str,
+            )
+
+        # Macro Bullish Alignment: H4 Close > H4 EMA50 > H4 EMA200
+        if h4_close > h4_ema50 > h4_ema200:
+            if (m30_vwap - 0.75 * m30_std) <= snap.bid <= (m30_vwap + 0.5 * m30_std):
+                entry = snap.ask
+                return TradeSignalCandidate(
+                    strategy_id=self.strategy_id,
+                    symbol=snap.symbol,
+                    action="BUY",
+                    entry_price=entry,
+                    stop_loss=round(entry - sl_dist, digits),
+                    take_profit_1=round(entry + tp1_dist, digits),
+                    take_profit_2=round(entry + tp2_dist, digits),
+                    confidence=0.85,
+                    reward_risk_ratio=rr,
+                    stop_distance_usd=sl_dist,
+                    atr_reference_usd=m30_atr,
+                    regime="M30_VWAP_BULL_PULLBACK",
+                    rationale=[
+                        f"Macro H4 Bull Trend: H4 Close {h4_close:.2f} > EMA50 {h4_ema50:.2f} > EMA200 {h4_ema200:.2f}.",
+                        f"M30 Price pulled back to Institutional VWAP {m30_vwap:.2f} zone.",
+                        f"Asymmetric R:R {rr}:1 with SL {sl_dist:.2f} USD, TP {tp1_dist:.2f} USD.",
+                    ],
+                    metrics={
+                        "m30_vwap": m30_vwap,
+                        "m30_std": m30_std,
+                        "h4_ema50": h4_ema50,
+                    },
+                    timestamp=ts_str,
+                )
+
+        # Macro Bearish Alignment: H4 Close < H4 EMA50 < H4 EMA200
+        if h4_close < h4_ema50 < h4_ema200:
+            if (m30_vwap - 0.5 * m30_std) <= snap.ask <= (m30_vwap + 0.75 * m30_std):
+                entry = snap.bid
+                return TradeSignalCandidate(
+                    strategy_id=self.strategy_id,
+                    symbol=snap.symbol,
+                    action="SELL",
+                    entry_price=entry,
+                    stop_loss=round(entry + sl_dist, digits),
+                    take_profit_1=round(entry - tp1_dist, digits),
+                    take_profit_2=round(entry - tp2_dist, digits),
+                    confidence=0.85,
+                    reward_risk_ratio=rr,
+                    stop_distance_usd=sl_dist,
+                    atr_reference_usd=m30_atr,
+                    regime="M30_VWAP_BEAR_PULLBACK",
+                    rationale=[
+                        f"Macro H4 Bear Trend: H4 Close {h4_close:.2f} < EMA50 {h4_ema50:.2f} < EMA200 {h4_ema200:.2f}.",
+                        f"M30 Price rallied to Institutional VWAP {m30_vwap:.2f} zone for premium short entry.",
+                        f"Asymmetric R:R {rr}:1 with SL {sl_dist:.2f} USD, TP {tp1_dist:.2f} USD.",
+                    ],
+                    metrics={
+                        "m30_vwap": m30_vwap,
+                        "m30_std": m30_std,
+                        "h4_ema50": h4_ema50,
+                    },
+                    timestamp=ts_str,
+                )
+
+        return TradeSignalCandidate(
+            strategy_id=self.strategy_id,
+            symbol=snap.symbol,
+            action="HOLD",
+            entry_price=ref_price,
+            stop_loss=0.0,
+            take_profit_1=0.0,
+            take_profit_2=0.0,
+            confidence=0.0,
+            reward_risk_ratio=0.0,
+            stop_distance_usd=0.0,
+            atr_reference_usd=m30_atr,
+            regime=getattr(snap, "detected_regime", "UNKNOWN"),
+            rationale=["No aligned M30 VWAP pullback setup."],
+            timestamp=ts_str,
+        )
+
+
+class GoldSessionLiquiditySweepStrategy:
+    """Asian Session Liquidity Sweep & Reversal Alpha (ICT / Smart Money Concepts).
+
+    Identifies Asian range high/low liquidity pools swept during London/NY open,
+    followed by an institutional reclaim back inside the range with high reward-to-risk.
+    """
+
+    strategy_id: str = "gold_session_liquidity_sweep"
+
+    def __init__(self, min_rr_ratio: float = 2.0, max_stop_usd: float = 12.0) -> None:
+        self.min_rr_ratio = min_rr_ratio
+        self.max_stop_usd = max_stop_usd
+
+    def evaluate(self, snap: MultiTimeframeGoldSnapshot) -> TradeSignalCandidate:
+        ref_price = getattr(snap, "current_price", None) or (snap.bid if snap.bid > 0.0 else snap.m15_close)
+        sym = getattr(snap, "symbol", "XAUUSDc") or "XAUUSDc"
+        is_gold = "XAU" in sym.upper() or "GOLD" in sym.upper()
+        is_btc = "BTC" in sym.upper() or "ETH" in sym.upper()
+        digits = 2 if is_btc else (3 if is_gold else 5)
+        ts_str = snap.timestamp.isoformat() if hasattr(snap.timestamp, "isoformat") else str(snap.timestamp)
+        atr = getattr(snap, "m15_atr14", 0.0) or getattr(snap, "m15_atr", 0.0) or (3.5 if is_gold else ref_price * 0.002)
+        if is_btc:
+            return TradeSignalCandidate(
+                strategy_id=self.strategy_id,
+                symbol=sym,
+                action="HOLD",
+                entry_price=ref_price,
+                stop_loss=0.0,
+                take_profit_1=0.0,
+                take_profit_2=0.0,
+                confidence=0.0,
+                reward_risk_ratio=0.0,
+                stop_distance_usd=0.0,
+                atr_reference_usd=atr,
+                regime=getattr(snap, "detected_regime", "UNKNOWN"),
+                rationale=["Asian session liquidity sweep is disabled for 24/7 crypto symbols."],
+                timestamp=ts_str,
+            )
+        min_stop = round(max(1.0 if is_gold else ref_price * 0.0005, 0.25 * atr), digits)
+        max_stop = round(
+            max(self.max_stop_usd * max(1.0, ref_price / 2350.0), 2.0 * atr)
+            if is_gold
+            else (max(ref_price * 0.015, 2.2 * atr) if is_btc else max(ref_price * 0.008, 2.0 * atr)),
+            digits,
+        )
+        macro_dir = int(getattr(snap, "h4_macro_trend_dir", 0) or 0)
+        m15_rsi = float(getattr(snap, "m15_rsi14", 50.0) or 50.0)
+
+        if snap.liquidity_sweep_detected and snap.liquidity_sweep_reclaimed:
+            sweep_level = snap.liquidity_sweep_level
+            if snap.liquidity_sweep_side == "SELL_SIDE_SWEPT":
+                bull_momentum = snap.m15_close > getattr(snap, "m15_prev_close", snap.m15_close) or snap.m15_close > getattr(snap, "m15_ema20", 0.0)
+                macro_ok = macro_dir != -1 or m15_rsi <= 38.0
+                if bull_momentum and macro_ok:
+                    entry_px = snap.ask if snap.ask > 0 else ref_price
+                    stop_anchor = snap.liquidity_sweep_extreme if getattr(snap, "liquidity_sweep_extreme", 0.0) > 0 else sweep_level
+                    stop_loss = round(min(sweep_level, stop_anchor) - max(1.5 if is_gold else ref_price * 0.0005, 0.35 * atr), digits)
+                    stop_dist = round(entry_px - stop_loss, digits)
+                    if min_stop <= stop_dist <= max_stop:
+                        target_1 = round(entry_px + (self.min_rr_ratio * stop_dist), digits)
+                        target_2 = round(entry_px + (max(2.6, self.min_rr_ratio + 0.6) * stop_dist), digits)
+                        rr = round((target_1 - entry_px) / max(1e-6, stop_dist), 2)
+                        if rr >= self.min_rr_ratio:
+                            return TradeSignalCandidate(
+                                strategy_id=self.strategy_id,
+                                symbol=sym,
+                                action="BUY",
+                                entry_price=entry_px,
+                                stop_loss=stop_loss,
+                                take_profit_1=target_1,
+                                take_profit_2=target_2,
+                                confidence=0.84,
+                                reward_risk_ratio=rr,
+                                stop_distance_usd=stop_dist,
+                                atr_reference_usd=atr,
+                                regime=snap.detected_regime,
+                                rationale=[
+                                    f"Asian sell-side liquidity swept and reclaimed at {sweep_level:.{digits}f}.",
+                                    f"Bullish institutional reclaim close {snap.m15_close:.{digits}f}; R:R = {rr:.2f}.",
+                                ],
+                                metrics={"sweep_level": sweep_level, "sweep_side": "SELL_SIDE_SWEPT"},
+                                timestamp=ts_str,
+                            )
+
+            elif snap.liquidity_sweep_side == "BUY_SIDE_SWEPT":
+                bear_momentum = snap.m15_close < getattr(snap, "m15_prev_close", snap.m15_close) or snap.m15_close < getattr(snap, "m15_ema20", float("inf"))
+                macro_ok = macro_dir != 1 or m15_rsi >= 62.0
+                if bear_momentum and macro_ok:
+                    entry_px = snap.bid if snap.bid > 0 else ref_price
+                    stop_anchor = snap.liquidity_sweep_extreme if getattr(snap, "liquidity_sweep_extreme", 0.0) > 0 else sweep_level
+                    stop_loss = round(max(sweep_level, stop_anchor) + max(1.5 if is_gold else ref_price * 0.0005, 0.35 * atr), digits)
+                    stop_dist = round(stop_loss - entry_px, digits)
+                    if min_stop <= stop_dist <= max_stop:
+                        target_1 = round(entry_px - (self.min_rr_ratio * stop_dist), digits)
+                        target_2 = round(entry_px - (max(2.6, self.min_rr_ratio + 0.6) * stop_dist), digits)
+                        rr = round((entry_px - target_1) / max(1e-6, stop_dist), 2)
+                        if rr >= self.min_rr_ratio:
+                            return TradeSignalCandidate(
+                                strategy_id=self.strategy_id,
+                                symbol=sym,
+                                action="SELL",
+                                entry_price=entry_px,
+                                stop_loss=stop_loss,
+                                take_profit_1=target_1,
+                                take_profit_2=target_2,
+                                confidence=0.84,
+                                reward_risk_ratio=rr,
+                                stop_distance_usd=stop_dist,
+                                atr_reference_usd=atr,
+                                regime=snap.detected_regime,
+                                rationale=[
+                                    f"Asian buy-side liquidity swept and reclaimed at {sweep_level:.{digits}f}.",
+                                    f"Bearish institutional distribution close {snap.m15_close:.{digits}f}; R:R = {rr:.2f}.",
+                                ],
+                                metrics={"sweep_level": sweep_level, "sweep_side": "BUY_SIDE_SWEPT"},
+                                timestamp=ts_str,
+                            )
+
+        return TradeSignalCandidate(
+            strategy_id=self.strategy_id,
+            symbol=sym,
+            action="HOLD",
+            entry_price=ref_price,
+            stop_loss=0.0,
+            take_profit_1=0.0,
+            take_profit_2=0.0,
+            confidence=0.0,
+            reward_risk_ratio=0.0,
+            stop_distance_usd=0.0,
+            atr_reference_usd=atr,
+            regime=getattr(snap, "detected_regime", "UNKNOWN"),
+            rationale=["No Asian liquidity sweep and reclaim pattern active."],
+            timestamp=ts_str,
+        )
+
+
+class GraduatedCandidateStrategyAdapter:
+    """Adapts an incubated or graduated StrategyCandidate into an active consensus strategy."""
+
+    def __init__(self, candidate: Any) -> None:
+        self.candidate = candidate
+        self.strategy_id = str(getattr(candidate, "id", "graduated_candidate"))
+        self.name = str(getattr(candidate, "name", self.strategy_id))
+        self.preferred_regimes = list(getattr(candidate, "preferred_regimes", []))
+        self.parameters = dict(getattr(candidate, "parameters", {}))
+
+    def evaluate(self, snap: MultiTimeframeGoldSnapshot) -> TradeSignalCandidate:
+        close_px = float(getattr(snap, "m15_close", getattr(snap, "bid", 0.0)))
+        current_regime = getattr(snap, "detected_regime", "ranging")
+        atr = float(getattr(snap, "m15_atr14", 2.0))
+
+        neutral = TradeSignalCandidate(
+            strategy_id=self.strategy_id,
+            symbol=getattr(snap, "symbol", "XAUUSDc"),
+            action="HOLD",
+            entry_price=close_px,
+            stop_loss=0.0,
+            take_profit_1=0.0,
+            take_profit_2=0.0,
+            confidence=0.0,
+            reward_risk_ratio=0.0,
+            stop_distance_usd=0.0,
+            atr_reference_usd=atr,
+            regime=current_regime,
+            rationale=[f"Graduated candidate {self.name} inactive."],
+            metrics={"candidate_id": self.strategy_id},
+        )
+
+        if self.preferred_regimes:
+            def _norm_reg(reg: str) -> str:
+                u = str(reg or "").strip().upper()
+                if "RANGE" in u or "RANGING" in u or "MEAN_REVERT" in u:
+                    return "RANGING"
+                if "BULL" in u or "TRENDING_UP" in u or u == "UP":
+                    return "TRENDING_BULL"
+                if "BEAR" in u or "TRENDING_DOWN" in u or u == "DOWN":
+                    return "TRENDING_BEAR"
+                if "VOLATIL" in u or "EXTREME" in u or "SPIKE" in u or "CRASH" in u:
+                    return "EXTREME_VOLATILITY"
+                return u
+
+            norm_cur = _norm_reg(current_regime)
+            norm_prefs = {_norm_reg(r) for r in self.preferred_regimes}
+            if norm_cur not in norm_prefs and "ALL" not in norm_prefs and "GENERAL" not in norm_prefs:
+                return neutral
+
+        cid = self.strategy_id.lower()
+        rsi = float(getattr(snap, "m15_rsi14", 50.0))
+        vwap = float(getattr(snap, "vwap", close_px))
+        stdev = float(getattr(snap, "vwap_std", 1.0))
+
+        # Check if custom sl / tp are defined in parameters or exit_logic
+        sl_param = self.parameters.get("sl_points") or self.parameters.get("stop_loss")
+        tp_param = self.parameters.get("tp_points") or self.parameters.get("take_profit")
+        exit_logic = str(self.parameters.get("exit_logic", ""))
+        if not sl_param and "SL:" in exit_logic:
+            m = re.search(r"SL:\s*([\d\.]+)", exit_logic)
+            if m:
+                sl_param = float(m.group(1))
+        if not tp_param and "TP:" in exit_logic:
+            m = re.search(r"TP:\s*([\d\.]+)", exit_logic)
+            if m:
+                tp_param = float(m.group(1))
+
+        stop_atr_mult = float(self.parameters.get("stop_atr_mult", 1.35))
+        stop_dist = float(sl_param) if sl_param is not None else max(3.5, round(atr * stop_atr_mult, 3))
+        tp_mult = float(self.parameters.get("take_profit_rr", 1.65))
+        tp_dist = float(tp_param) if tp_param is not None else round(stop_dist * tp_mult, 3)
+        rr_ratio = round(tp_dist / stop_dist, 2) if stop_dist > 0 else 1.65
+        sym = str(getattr(snap, "symbol", "XAUUSDc") or "XAUUSDc")
+        px_digits = 3 if ("XAU" in sym.upper() or "GOLD" in sym.upper() or "JPY" in sym.upper()) else 2
+
+        # Check entry thresholds
+        entry_logic = str(self.parameters.get("entry_logic", "")).upper()
+        oversold = float(self.parameters.get("rsi_oversold", 30.0 if "RSI < 30" in entry_logic else 28.0))
+        overbought = float(self.parameters.get("rsi_overbought", 70.0 if "RSI > 70" in entry_logic else 72.0))
+        if "RSI <" in entry_logic:
+            m_rsi = re.search(r"RSI\s*<\s*([\d\.]+)", entry_logic)
+            if m_rsi:
+                oversold = float(m_rsi.group(1))
+        if "RSI >" in entry_logic:
+            m_rsi = re.search(r"RSI\s*>\s*([\d\.]+)", entry_logic)
+            if m_rsi:
+                overbought = float(m_rsi.group(1))
+
+        # 0. Institutional FVG / SMC Order Block / BOS Pullback rules (XAUUSDc GitHub Alphas)
+        if any(k in cid for k in ("fvg", "smc", "ob_", "order_flow", "ofi", "bos", "pullback")):
+            ema50 = float(getattr(snap, "m15_ema50", close_px) or close_px)
+            ema200 = float(getattr(snap, "m15_ema200", close_px) or close_px)
+            macro_dir = int(getattr(snap, "h4_macro_trend_dir", 0) or 0)
+            ts = getattr(snap, "timestamp", None)
+            hour_utc = int(ts.hour) if ts is not None and hasattr(ts, "hour") else 12
+            in_liquid_session = 6 <= hour_utc <= 20
+
+            bull_fvg_active = bool(getattr(snap, "bullish_fvg_active", False))
+            bull_fvg_top = float(getattr(snap, "bullish_fvg_top", 0.0) or 0.0)
+            bull_fvg_bot = float(getattr(snap, "bullish_fvg_bottom", 0.0) or 0.0)
+            bull_fvg_dict = getattr(snap, "nearest_bullish_fvg", None)
+            if not bull_fvg_active and isinstance(bull_fvg_dict, dict) and float(bull_fvg_dict.get("top", 0.0)) > 0:
+                bull_fvg_active = True
+                bull_fvg_top = float(bull_fvg_dict["top"])
+                bull_fvg_bot = float(bull_fvg_dict.get("bottom", bull_fvg_top - atr * 0.4))
+
+            bear_fvg_active = bool(getattr(snap, "bearish_fvg_active", False))
+            bear_fvg_top = float(getattr(snap, "bearish_fvg_top", 0.0) or 0.0)
+            bear_fvg_bot = float(getattr(snap, "bearish_fvg_bottom", 0.0) or 0.0)
+            bear_fvg_dict = getattr(snap, "nearest_bearish_fvg", None)
+            if not bear_fvg_active and isinstance(bear_fvg_dict, dict) and float(bear_fvg_dict.get("bottom", 0.0)) > 0:
+                bear_fvg_active = True
+                bear_fvg_bot = float(bear_fvg_dict["bottom"])
+                bear_fvg_top = float(bear_fvg_dict.get("top", bear_fvg_bot + atr * 0.4))
+
+            sweep_det = bool(getattr(snap, "liquidity_sweep_detected", False))
+            sweep_side = str(getattr(snap, "liquidity_sweep_side", "NONE") or "NONE").upper()
+
+            bull_zone_hit = False
+            bull_entry_px = close_px
+            bull_action = "BUY"
+            if bull_fvg_active and bull_fvg_top > bull_fvg_bot > 0:
+                mid_px = 0.5 * (bull_fvg_top + bull_fvg_bot)
+                fvg_sz = bull_fvg_top - bull_fvg_bot
+                # FvgGold-EA quality filter: gap >= 0.15 ATR, midpoint unviolated, price within pullback window
+                if fvg_sz >= atr * 0.15 and mid_px <= close_px <= bull_fvg_top + atr * 0.85:
+                    bull_zone_hit = True
+                    if close_px > bull_fvg_top + atr * 0.05:
+                        bull_action = "BUY_LIMIT"
+                        bull_entry_px = bull_fvg_top
+            if not bull_zone_hit and sweep_det and sweep_side == "SELL_SIDE_SWEPT":
+                bull_zone_hit = True
+            if not bull_zone_hit and "bos" in cid and ema50 > ema200 and abs(close_px - ema50) <= atr * 0.40 and rsi <= 52.0:
+                bull_zone_hit = True
+
+            bear_zone_hit = False
+            bear_entry_px = close_px
+            bear_action = "SELL"
+            if bear_fvg_active and bear_fvg_top > bear_fvg_bot > 0:
+                mid_px = 0.5 * (bear_fvg_top + bear_fvg_bot)
+                fvg_sz = bear_fvg_top - bear_fvg_bot
+                if fvg_sz >= atr * 0.15 and bear_fvg_bot - atr * 0.85 <= close_px <= mid_px:
+                    bear_zone_hit = True
+                    if close_px < bear_fvg_bot - atr * 0.05:
+                        bear_action = "SELL_LIMIT"
+                        bear_entry_px = bear_fvg_bot
+            if not bear_zone_hit and sweep_det and sweep_side == "BUY_SIDE_SWEPT":
+                bear_zone_hit = True
+            if not bear_zone_hit and "bos" in cid and ema50 < ema200 and abs(close_px - ema50) <= atr * 0.40 and rsi >= 48.0:
+                bear_zone_hit = True
+
+            if in_liquid_session and bull_zone_hit and macro_dir >= 0 and ema50 >= ema200 * 0.999 and 30.0 <= rsi <= 63.0:
+                return TradeSignalCandidate(
+                    strategy_id=self.strategy_id,
+                    symbol=sym,
+                    action=bull_action,
+                    entry_price=round(bull_entry_px, px_digits),
+                    stop_loss=round(bull_entry_px - stop_dist, px_digits),
+                    take_profit_1=round(bull_entry_px + tp_dist, px_digits),
+                    take_profit_2=round(bull_entry_px + tp_dist * 1.5, px_digits),
+                    confidence=0.78,
+                    reward_risk_ratio=rr_ratio,
+                    stop_distance_usd=stop_dist,
+                    atr_reference_usd=atr,
+                    regime=current_regime,
+                    rationale=[f"GitHub SMC/FVG bullish confluence ({bull_action}) at {bull_entry_px:.{px_digits}f}."],
+                    metrics={"candidate_id": self.strategy_id},
+                )
+            if in_liquid_session and bear_zone_hit and macro_dir <= 0 and ema50 <= ema200 * 1.001 and 37.0 <= rsi <= 70.0:
+                return TradeSignalCandidate(
+                    strategy_id=self.strategy_id,
+                    symbol=sym,
+                    action=bear_action,
+                    entry_price=round(bear_entry_px, px_digits),
+                    stop_loss=round(bear_entry_px + stop_dist, px_digits),
+                    take_profit_1=round(bear_entry_px - tp_dist, px_digits),
+                    take_profit_2=round(bear_entry_px - tp_dist * 1.5, px_digits),
+                    confidence=0.78,
+                    reward_risk_ratio=rr_ratio,
+                    stop_distance_usd=stop_dist,
+                    atr_reference_usd=atr,
+                    regime=current_regime,
+                    rationale=[f"GitHub SMC/FVG bearish confluence ({bear_action}) at {bear_entry_px:.{px_digits}f}."],
+                    metrics={"candidate_id": self.strategy_id},
+                )
+
+        # 1. Mean reversion / VWAP / RSI rules
+        if any(k in cid for k in ("vwap", "fader", "rsi", "reversion", "vpin", "frac_diff")):
+            v_stdev = float(self.parameters.get("vwap_stdev", 2.0))
+
+            if rsi <= oversold or close_px <= (vwap - v_stdev * stdev):
+                return TradeSignalCandidate(
+                    strategy_id=self.strategy_id,
+                    symbol=sym,
+                    action="BUY",
+                    entry_price=round(close_px, px_digits),
+                    stop_loss=round(close_px - stop_dist, px_digits),
+                    take_profit_1=round(close_px + tp_dist, px_digits),
+                    take_profit_2=round(close_px + tp_dist * 1.5, px_digits),
+                    confidence=0.72,
+                    reward_risk_ratio=rr_ratio,
+                    stop_distance_usd=stop_dist,
+                    atr_reference_usd=atr,
+                    regime=current_regime,
+                    rationale=[f"Graduated VWAP/RSI reversion buy trigger at {close_px}."],
+                    metrics={"candidate_id": self.strategy_id, "vwap_deviation": round(close_px - vwap, 2)},
+                )
+            elif rsi >= overbought or close_px >= (vwap + v_stdev * stdev):
+                return TradeSignalCandidate(
+                    strategy_id=self.strategy_id,
+                    symbol=sym,
+                    action="SELL",
+                    entry_price=round(close_px, px_digits),
+                    stop_loss=round(close_px + stop_dist, px_digits),
+                    take_profit_1=round(close_px - tp_dist, px_digits),
+                    take_profit_2=round(close_px - tp_dist * 1.5, px_digits),
+                    confidence=0.72,
+                    reward_risk_ratio=rr_ratio,
+                    stop_distance_usd=stop_dist,
+                    atr_reference_usd=atr,
+                    regime=current_regime,
+                    rationale=[f"Graduated VWAP/RSI reversion sell trigger at {close_px}."],
+                    metrics={"candidate_id": self.strategy_id, "vwap_deviation": round(close_px - vwap, 2)},
+                )
+
+        # 2. Breakout / Volatility expansion / Liquidity Sweep
+        if any(k in cid for k in ("breakout", "asian", "squeeze", "expansion", "hawkes", "momentum", "sweep", "auction", "real_yield")):
+            box_valid = bool(getattr(snap, "asian_box_valid", False))
+            box_high = float(getattr(snap, "asian_box_high", 0.0) or 0.0)
+            box_low = float(getattr(snap, "asian_box_low", 0.0) or 0.0)
+            if not box_valid or box_high <= box_low:
+                box_high = float(getattr(snap, "d1_high", close_px + atr * 1.5))
+                box_low = float(getattr(snap, "d1_low", close_px - atr * 1.5))
+            b_tp_dist = float(tp_param) if tp_param is not None else round(stop_dist * 1.8, px_digits)
+            b_rr = round(b_tp_dist / stop_dist, 2) if stop_dist > 0 else 1.8
+            ema50 = float(getattr(snap, "m15_ema50", close_px) or close_px)
+            ema200 = float(getattr(snap, "m15_ema200", close_px) or close_px)
+            sweep_det = bool(getattr(snap, "liquidity_sweep_detected", False))
+            sweep_reclaimed = bool(getattr(snap, "liquidity_sweep_reclaimed", False))
+            sweep_side = str(getattr(snap, "liquidity_sweep_side", "") or "").upper()
+            bull_break = (close_px >= box_high and ema50 >= ema200) or (
+                sweep_det and sweep_reclaimed and sweep_side == "SELL_SIDE_SWEPT"
+            )
+            bear_break = (close_px <= box_low and ema50 <= ema200) or (
+                sweep_det and sweep_reclaimed and sweep_side == "BUY_SIDE_SWEPT"
+            )
+            if bull_break:
+                return TradeSignalCandidate(
+                    strategy_id=self.strategy_id,
+                    symbol=sym,
+                    action="BUY",
+                    entry_price=round(close_px, px_digits),
+                    stop_loss=round(close_px - stop_dist, px_digits),
+                    take_profit_1=round(close_px + b_tp_dist, px_digits),
+                    take_profit_2=round(close_px + b_tp_dist * 1.6, px_digits),
+                    confidence=0.74,
+                    reward_risk_ratio=b_rr,
+                    stop_distance_usd=stop_dist,
+                    atr_reference_usd=atr,
+                    regime=current_regime,
+                    rationale=[f"Graduated breakout/sweep buy trigger above {box_high:.{px_digits}f}."],
+                    metrics={"candidate_id": self.strategy_id},
+                )
+            elif bear_break:
+                return TradeSignalCandidate(
+                    strategy_id=self.strategy_id,
+                    symbol=sym,
+                    action="SELL",
+                    entry_price=round(close_px, px_digits),
+                    stop_loss=round(close_px + stop_dist, px_digits),
+                    take_profit_1=round(close_px - b_tp_dist, px_digits),
+                    take_profit_2=round(close_px - b_tp_dist * 1.6, px_digits),
+                    confidence=0.74,
+                    reward_risk_ratio=b_rr,
+                    stop_distance_usd=stop_dist,
+                    atr_reference_usd=atr,
+                    regime=current_regime,
+                    rationale=[f"Graduated breakout/sweep sell trigger below {box_low:.{px_digits}f}."],
+                    metrics={"candidate_id": self.strategy_id},
+                )
+
+        return neutral
+
+
+def _extract_utc_hour(ts: Any) -> Optional[int]:
+    """Return UTC hour [0..23] from datetime/Timestamp/ISO string, or None."""
+    if ts is None or ts == "":
+        return None
+    try:
+        parsed = ts if isinstance(ts, datetime) else datetime.fromisoformat(str(ts).replace("Z", "+00:00"))
+        if parsed.tzinfo is not None:
+            parsed = parsed.astimezone(timezone.utc)
+        return int(parsed.hour)
+    except Exception:
+        return None
+
+
+def _build_hold_candidate(
+    strategy_id: str,
+    snap: MultiTimeframeGoldSnapshot,
+    atr_ref: float,
+    reasons: List[str],
+) -> TradeSignalCandidate:
+    ts_str = (
+        snap.timestamp.isoformat()
+        if hasattr(snap, "timestamp") and hasattr(snap.timestamp, "isoformat")
+        else str(getattr(snap, "timestamp", "") or "")
+    )
+    entry = float(snap.m15_close or snap.bid or 0.0)
+    return TradeSignalCandidate(
+        strategy_id=strategy_id,
+        symbol=snap.symbol,
+        action="HOLD",
+        entry_price=entry,
+        stop_loss=0.0,
+        take_profit_1=0.0,
+        take_profit_2=0.0,
+        confidence=0.0,
+        reward_risk_ratio=0.0,
+        stop_distance_usd=0.0,
+        atr_reference_usd=atr_ref,
+        regime=getattr(snap, "detected_regime", "UNKNOWN"),
+        rationale=reasons,
+        timestamp=ts_str,
+    )
+
+
+class GoldNYVWAPPullbackStrategy:
+    """Institutional NY/London VWAP Pullback & Reclaim under aligned H1+H4 macro trends."""
+
+    strategy_id = "gold_ny_vwap_pullback_v1"
+
+    def evaluate(self, snap: MultiTimeframeGoldSnapshot) -> TradeSignalCandidate:
+        m15_atr = max(float(getattr(snap, "m15_atr14", 0.0) or 0.0), 0.0)
+        ts_str = (
+            snap.timestamp.isoformat()
+            if hasattr(snap, "timestamp") and hasattr(snap.timestamp, "isoformat")
+            else str(getattr(snap, "timestamp", "") or "")
+        )
+        utc_hr = _extract_utc_hour(getattr(snap, "timestamp", None))
+        h1_c = float(getattr(snap, "h1_close", 0.0) or 0.0)
+        h1_e20 = float(getattr(snap, "h1_ema20", 0.0) or 0.0)
+        h1_e50 = float(getattr(snap, "h1_ema50", 0.0) or 0.0)
+        h1_e200 = float(getattr(snap, "h1_ema200", 0.0) or 0.0)
+        h1_slp = float(getattr(snap, "h1_ema20_slope5", 0.0) or 0.0)
+        h1_adx = float(getattr(snap, "h1_adx14", 0.0) or 0.0)
+        h4_c = float(getattr(snap, "h4_close", 0.0) or 0.0)
+        h4_e20 = float(getattr(snap, "h4_ema20", 0.0) or 0.0)
+        h4_e50 = float(getattr(snap, "h4_ema50", 0.0) or 0.0)
+        vwap = float(getattr(snap, "vwap", 0.0) or 0.0)
+        m15_c = float(getattr(snap, "m15_close", 0.0) or 0.0)
+        m15_o = float(getattr(snap, "m15_open", 0.0) or 0.0)
+        m15_h = float(getattr(snap, "m15_high", 0.0) or 0.0)
+        m15_l = float(getattr(snap, "m15_low", 0.0) or 0.0)
+        m15_e20 = float(getattr(snap, "m15_ema20", 0.0) or 0.0)
+        m15_e50 = float(getattr(snap, "m15_ema50", 0.0) or 0.0)
+        m15_rsi = float(getattr(snap, "m15_rsi14", 50.0) or 50.0)
+
+        if (
+            utc_hr is None
+            or not (11 <= utc_hr <= 18)
+            or h1_c <= 0.0
+            or h4_c <= 0.0
+            or vwap <= 0.0
+            or m15_c <= 0.0
+            or m15_o <= 0.0
+            or m15_atr <= 0.0
+            or h1_adx < 18.0
+        ):
+            return _build_hold_candidate(
+                self.strategy_id, snap, m15_atr, ["Outside NY/London VWAP session or missing MTF data."]
+            )
+
+        is_gold = "XAU" in snap.symbol.upper() or "GOLD" in snap.symbol.upper()
+        digits = 3 if is_gold else 5
+        h1_bull = (h1_c > h1_e20) and (h1_e20 > h1_e50) and (h1_slp > 0.0) and (h1_c > h1_e200)
+        h1_bear = (h1_c < h1_e20) and (h1_e20 < h1_e50) and (h1_slp < 0.0) and (h1_c < h1_e200)
+        h4_bull = (h4_c > h4_e20) and (h4_e20 > h4_e50)
+        h4_bear = (h4_c < h4_e20) and (h4_e20 < h4_e50)
+
+        sw_lo4 = float(getattr(snap, "m15_swing_low_4", 0.0) or 0.0) or m15_l
+        sw_hi4 = float(getattr(snap, "m15_swing_high_4", 0.0) or 0.0) or m15_h
+
+        buy_ok = (
+            h1_bull
+            and h4_bull
+            and (m15_c > m15_e50)
+            and (m15_l <= vwap)
+            and (m15_c > vwap)
+            and (m15_c > m15_e20)
+            and (m15_c > snap.m15_prev_high)
+            and (m15_c > m15_o)
+            and (45.0 <= m15_rsi <= 66.0)
+        )
+        if buy_ok:
+            entry = float(snap.ask if snap.ask > 0 else m15_c)
+            sl_dist = round(max(entry - sw_lo4 + 0.35 * m15_atr, 1.3 * m15_atr, entry * 0.0018), digits)
+            return TradeSignalCandidate(
+                strategy_id=self.strategy_id,
+                symbol=snap.symbol,
+                action="BUY",
+                entry_price=entry,
+                stop_loss=round(entry - sl_dist, digits),
+                take_profit_1=round(entry + 4.2 * sl_dist, digits),
+                take_profit_2=round(entry + 5.0 * sl_dist, digits),
+                confidence=0.88,
+                reward_risk_ratio=4.2,
+                stop_distance_usd=sl_dist,
+                atr_reference_usd=m15_atr,
+                regime=snap.detected_regime,
+                rationale=[
+                    f"NY VWAP Bullish Reclaim @ {vwap:.2f} under H1+H4 uptrend (H1 ADX={h1_adx:.1f}).",
+                    f"M15 swing SL dist={sl_dist:.2f} USD.",
+                ],
+                metrics={"h1_adx14": h1_adx, "be_trigger_r": 1.6, "trail_trigger_r": 2.0, "trailing_atr_mult": 2.8},
+                timestamp=ts_str,
+            )
+
+        sell_ok = (
+            h1_bear
+            and h4_bear
+            and (m15_c < m15_e50)
+            and (m15_h >= vwap)
+            and (m15_c < vwap)
+            and (m15_c < m15_e20)
+            and (m15_c < snap.m15_prev_low)
+            and (m15_c < m15_o)
+            and (34.0 <= m15_rsi <= 55.0)
+        )
+        if sell_ok:
+            entry = float(snap.bid if snap.bid > 0 else m15_c)
+            sl_dist = round(max(sw_hi4 - entry + 0.35 * m15_atr, 1.3 * m15_atr, entry * 0.0018), digits)
+            return TradeSignalCandidate(
+                strategy_id=self.strategy_id,
+                symbol=snap.symbol,
+                action="SELL",
+                entry_price=entry,
+                stop_loss=round(entry + sl_dist, digits),
+                take_profit_1=round(entry - 4.2 * sl_dist, digits),
+                take_profit_2=round(entry - 5.0 * sl_dist, digits),
+                confidence=0.88,
+                reward_risk_ratio=4.2,
+                stop_distance_usd=sl_dist,
+                atr_reference_usd=m15_atr,
+                regime=snap.detected_regime,
+                rationale=[
+                    f"NY VWAP Bearish Reject @ {vwap:.2f} under H1+H4 downtrend (H1 ADX={h1_adx:.1f}).",
+                    f"M15 swing SL dist={sl_dist:.2f} USD.",
+                ],
+                metrics={"h1_adx14": h1_adx, "be_trigger_r": 1.6, "trail_trigger_r": 2.0, "trailing_atr_mult": 2.8},
+                timestamp=ts_str,
+            )
+
+        return _build_hold_candidate(
+            self.strategy_id, snap, m15_atr, ["No qualified NY VWAP reclaim setup."]
+        )
+
+
+class GoldH1DonchianMomentumStrategy:
+    """Closed-H1 40-Bar Donchian Impulse Breakout aligned with H4 macro structure."""
+
+    strategy_id = "gold_h1_donchian_momentum_v1"
+
+    def evaluate(self, snap: MultiTimeframeGoldSnapshot) -> TradeSignalCandidate:
+        m15_atr = max(float(getattr(snap, "m15_atr14", 0.0) or 0.0), 0.0)
+        h1_atr = max(float(getattr(snap, "h1_atr14", 0.0) or 0.0), 0.0)
+        ts_str = (
+            snap.timestamp.isoformat()
+            if hasattr(snap, "timestamp") and hasattr(snap.timestamp, "isoformat")
+            else str(getattr(snap, "timestamp", "") or "")
+        )
+        utc_hr = _extract_utc_hour(getattr(snap, "timestamp", None))
+        is_h1_open = bool(getattr(snap, "h1_new_bar_open", False))
+        h1_c = float(getattr(snap, "h1_close", 0.0) or 0.0)
+        h1_o = float(getattr(snap, "h1_open", 0.0) or 0.0)
+        h1_pc = float(getattr(snap, "h1_prev_close", 0.0) or 0.0)
+        h1_e20 = float(getattr(snap, "h1_ema20", 0.0) or 0.0)
+        h1_e50 = float(getattr(snap, "h1_ema50", 0.0) or 0.0)
+        h1_adx = float(getattr(snap, "h1_adx14", 0.0) or 0.0)
+        d40_hi = float(getattr(snap, "h1_donchian_high_40", 0.0) or 0.0)
+        d40_lo = float(getattr(snap, "h1_donchian_low_40", 0.0) or 0.0)
+        h4_c = float(getattr(snap, "h4_close", 0.0) or 0.0)
+        h4_e20 = float(getattr(snap, "h4_ema20", 0.0) or 0.0)
+        h4_e50 = float(getattr(snap, "h4_ema50", 0.0) or 0.0)
+
+        if (
+            not is_h1_open
+            or utc_hr is None
+            or not (6 <= utc_hr <= 20)
+            or h1_atr <= 0.0
+            or h1_c <= 0.0
+            or h1_o <= 0.0
+            or d40_hi <= 0.0
+            or d40_lo <= 0.0
+            or h4_c <= 0.0
+            or h1_adx < 22.0
+        ):
+            return _build_hold_candidate(
+                self.strategy_id, snap, m15_atr or h1_atr, ["Awaiting closed-H1 Donchian-40 impulse breakout."]
+            )
+
+        is_gold = "XAU" in snap.symbol.upper() or "GOLD" in snap.symbol.upper()
+        digits = 3 if is_gold else 5
+        h4_bull = (h4_c > h4_e20) and (h4_e20 > h4_e50)
+        h4_bear = (h4_c < h4_e20) and (h4_e20 < h4_e50)
+
+        if (
+            h4_bull
+            and (h1_e20 > h1_e50)
+            and (h1_c > d40_hi)
+            and (h1_pc <= d40_hi)
+            and ((h1_c - h1_o) >= 0.25 * h1_atr)
+        ):
+            entry = float(snap.ask if snap.ask > 0 else h1_c)
+            sl_dist = round(max(1.50 * h1_atr, entry * 0.0018), digits)
+            return TradeSignalCandidate(
+                strategy_id=self.strategy_id,
+                symbol=snap.symbol,
+                action="BUY",
+                entry_price=entry,
+                stop_loss=round(entry - sl_dist, digits),
+                take_profit_1=round(entry + 5.0 * sl_dist, digits),
+                take_profit_2=round(entry + 6.0 * sl_dist, digits),
+                confidence=0.87,
+                reward_risk_ratio=5.0,
+                stop_distance_usd=sl_dist,
+                atr_reference_usd=m15_atr or round(h1_atr * 0.5, digits),
+                regime=snap.detected_regime,
+                rationale=[
+                    f"H1 Donchian-40 bull breakout ({h1_c:.2f} > {d40_hi:.2f}), ADX={h1_adx:.1f}, H4 aligned.",
+                    f"H1 ATR SL={sl_dist:.2f} USD.",
+                ],
+                metrics={"h1_adx14": h1_adx, "h1_atr14": h1_atr, "is_h1_strategy": 1.0, "be_trigger_r": 1.5, "trail_trigger_r": 1.8, "trailing_atr_mult": 2.4},
+                timestamp=ts_str,
+            )
+
+        if (
+            h4_bear
+            and (h1_e20 < h1_e50)
+            and (h1_c < d40_lo)
+            and (h1_pc >= d40_lo)
+            and ((h1_o - h1_c) >= 0.25 * h1_atr)
+        ):
+            entry = float(snap.bid if snap.bid > 0 else h1_c)
+            sl_dist = round(max(1.50 * h1_atr, entry * 0.0018), digits)
+            return TradeSignalCandidate(
+                strategy_id=self.strategy_id,
+                symbol=snap.symbol,
+                action="SELL",
+                entry_price=entry,
+                stop_loss=round(entry + sl_dist, digits),
+                take_profit_1=round(entry - 5.0 * sl_dist, digits),
+                take_profit_2=round(entry - 6.0 * sl_dist, digits),
+                confidence=0.87,
+                reward_risk_ratio=5.0,
+                stop_distance_usd=sl_dist,
+                atr_reference_usd=m15_atr or round(h1_atr * 0.5, digits),
+                regime=snap.detected_regime,
+                rationale=[
+                    f"H1 Donchian-40 bear breakdown ({h1_c:.2f} < {d40_lo:.2f}), ADX={h1_adx:.1f}, H4 aligned.",
+                    f"H1 ATR SL={sl_dist:.2f} USD.",
+                ],
+                metrics={"h1_adx14": h1_adx, "h1_atr14": h1_atr, "is_h1_strategy": 1.0, "be_trigger_r": 1.5, "trail_trigger_r": 1.8, "trailing_atr_mult": 2.4},
+                timestamp=ts_str,
+            )
+
+        return _build_hold_candidate(
+            self.strategy_id, snap, m15_atr or h1_atr, ["No H1 Donchian-40 breakout trigger."]
+        )
+
+
+class GoldH1SqueezeExpansionStrategy:
+    """Closed-H1 BB-inside-KC Volatility Squeeze Expansion aligned with H4 macro structure."""
+
+    strategy_id = "gold_h1_squeeze_expansion_v1"
+
+    def evaluate(self, snap: MultiTimeframeGoldSnapshot) -> TradeSignalCandidate:
+        m15_atr = max(float(getattr(snap, "m15_atr14", 0.0) or 0.0), 0.0)
+        h1_atr = max(float(getattr(snap, "h1_atr14", 0.0) or 0.0), 0.0)
+        ts_str = (
+            snap.timestamp.isoformat()
+            if hasattr(snap, "timestamp") and hasattr(snap.timestamp, "isoformat")
+            else str(getattr(snap, "timestamp", "") or "")
+        )
+        utc_hr = _extract_utc_hour(getattr(snap, "timestamp", None))
+        is_h1_open = bool(getattr(snap, "h1_new_bar_open", False))
+        sq_up = bool(getattr(snap, "h1_squeeze_up_break", False))
+        sq_dn = bool(getattr(snap, "h1_squeeze_down_break", False))
+        h4_c = float(getattr(snap, "h4_close", 0.0) or 0.0)
+        h4_e20 = float(getattr(snap, "h4_ema20", 0.0) or 0.0)
+        h4_e50 = float(getattr(snap, "h4_ema50", 0.0) or 0.0)
+
+        if (
+            not is_h1_open
+            or utc_hr is None
+            or not (6 <= utc_hr <= 20)
+            or h1_atr <= 0.0
+            or h4_c <= 0.0
+            or not (sq_up or sq_dn)
+        ):
+            return _build_hold_candidate(
+                self.strategy_id, snap, m15_atr or h1_atr, ["No H1 BB/KC squeeze expansion."]
+            )
+
+        is_gold = "XAU" in snap.symbol.upper() or "GOLD" in snap.symbol.upper()
+        digits = 3 if is_gold else 5
+        h4_bull = (h4_c > h4_e20) and (h4_e20 > h4_e50)
+        h4_bear = (h4_c < h4_e20) and (h4_e20 < h4_e50)
+
+        if sq_up and h4_bull:
+            entry = float(snap.ask if snap.ask > 0 else snap.h1_close)
+            sl_dist = round(max(1.50 * h1_atr, entry * 0.0018), digits)
+            return TradeSignalCandidate(
+                strategy_id=self.strategy_id,
+                symbol=snap.symbol,
+                action="BUY",
+                entry_price=entry,
+                stop_loss=round(entry - sl_dist, digits),
+                take_profit_1=round(entry + 5.0 * sl_dist, digits),
+                take_profit_2=round(entry + 6.0 * sl_dist, digits),
+                confidence=0.84,
+                reward_risk_ratio=5.0,
+                stop_distance_usd=sl_dist,
+                atr_reference_usd=m15_atr or round(h1_atr * 0.5, digits),
+                regime=snap.detected_regime,
+                rationale=[
+                    f"H1 BB/KC squeeze bull release under H4 uptrend (H1 ATR={h1_atr:.2f}).",
+                ],
+                metrics={"h1_atr14": h1_atr, "is_h1_strategy": 1.0, "be_trigger_r": 1.5, "trail_trigger_r": 1.8, "trailing_atr_mult": 2.4},
+                timestamp=ts_str,
+            )
+
+        if sq_dn and h4_bear:
+            entry = float(snap.bid if snap.bid > 0 else snap.h1_close)
+            sl_dist = round(max(1.50 * h1_atr, entry * 0.0018), digits)
+            return TradeSignalCandidate(
+                strategy_id=self.strategy_id,
+                symbol=snap.symbol,
+                action="SELL",
+                entry_price=entry,
+                stop_loss=round(entry + sl_dist, digits),
+                take_profit_1=round(entry - 5.0 * sl_dist, digits),
+                take_profit_2=round(entry - 6.0 * sl_dist, digits),
+                confidence=0.84,
+                reward_risk_ratio=5.0,
+                stop_distance_usd=sl_dist,
+                atr_reference_usd=m15_atr or round(h1_atr * 0.5, digits),
+                regime=snap.detected_regime,
+                rationale=[
+                    f"H1 BB/KC squeeze bear breakdown under H4 downtrend (H1 ATR={h1_atr:.2f}).",
+                ],
+                metrics={"h1_atr14": h1_atr, "is_h1_strategy": 1.0, "be_trigger_r": 1.5, "trail_trigger_r": 1.8, "trailing_atr_mult": 2.4},
+                timestamp=ts_str,
+            )
+
+        return _build_hold_candidate(
+            self.strategy_id, snap, m15_atr or h1_atr, ["H1 squeeze breakout misaligned with H4 trend."]
+        )
+
+
 class GoldConsensusCoordinator:
     """Evaluates all Gold strategies and selects the highest-conviction regime-matched candidate."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        bayesian_persistence_path: Optional[str] = None,
+        disabled_strategies: Optional[Sequence[str]] = None,
+        strategy_weights: Optional[Dict[str, float]] = None,
+    ) -> None:
         self.breakout = GoldSessionBreakoutStrategy()
         self.vwap_fader = GoldVWAPVolatilityFaderStrategy()
         self.trend_pullback = GoldTrendPullbackHarvestStrategy()
+        self.order_flow = GoldInstitutionalOrderFlowStrategy()
+        self.convexity = GoldVWAPRegimeConvexityStrategy()
+        self.h4_breakout = GoldH4BreakoutPullbackStrategy()
+        self.m30_vwap = GoldM30VWAPPullbackStrategy()
+        self.liquidity_sweep = GoldSessionLiquiditySweepStrategy()
+        self.ny_vwap_pullback = GoldNYVWAPPullbackStrategy()
+        self.h1_donchian = GoldH1DonchianMomentumStrategy()
+        self.h1_squeeze = GoldH1SqueezeExpansionStrategy()
+        self.disabled_strategies = set(disabled_strategies) if disabled_strategies else set()
+        self.strategy_weights = dict(strategy_weights) if strategy_weights else {}
+        self.dynamic_strategies: List[Any] = []
+
+        # Optional Bayesian ensemble tracker
+        self.bayesian_tracker = None
+        try:
+            from gold_trading_system.bayesian_ensemble import BayesianStrategyWeightTracker
+            self.bayesian_tracker = BayesianStrategyWeightTracker(
+                persistence_path=bayesian_persistence_path
+            )
+        except Exception:
+            pass
+
+    def register_strategy(self, strategy: Any) -> None:
+        """Registers a dynamic or graduated quantitative strategy into consensus evaluation."""
+        if strategy not in self.dynamic_strategies:
+            self.dynamic_strategies.append(strategy)
+
+    def register_graduated_candidate(self, candidate: Any) -> None:
+        """Adapts and registers a graduated StrategyCandidate into consensus evaluation."""
+        adapter = GraduatedCandidateStrategyAdapter(candidate)
+        existing_ids = {getattr(s, "strategy_id", None) for s in self.dynamic_strategies}
+        if adapter.strategy_id not in existing_ids:
+            self.register_strategy(adapter)
 
     def evaluate_all(
         self, snap: MultiTimeframeGoldSnapshot
@@ -453,54 +2003,121 @@ class GoldConsensusCoordinator:
         c_break = self.breakout.evaluate(snap)
         c_vwap = self.vwap_fader.evaluate(snap)
         c_trend = self.trend_pullback.evaluate(snap)
-        all_candidates = [c_break, c_vwap, c_trend]
+        c_flow = self.order_flow.evaluate(snap)
+        c_convexity = self.convexity.evaluate(snap)
+        c_h4 = self.h4_breakout.evaluate(snap)
+        c_m30 = self.m30_vwap.evaluate(snap)
+        c_sweep = self.liquidity_sweep.evaluate(snap)
+        c_ny_vwap = self.ny_vwap_pullback.evaluate(snap)
+        c_h1_don = self.h1_donchian.evaluate(snap)
+        c_h1_sqz = self.h1_squeeze.evaluate(snap)
+        all_candidates = [
+            c_break,
+            c_vwap,
+            c_trend,
+            c_flow,
+            c_convexity,
+            c_h4,
+            c_m30,
+            c_sweep,
+            c_ny_vwap,
+            c_h1_don,
+            c_h1_sqz,
+        ]
 
-        active = [c for c in all_candidates if c.action in ("BUY", "SELL")]
-        if not active:
-            return c_break, all_candidates
+        for dyn in self.dynamic_strategies:
+            try:
+                c_dyn = dyn.evaluate(snap)
+                if c_dyn is not None:
+                    all_candidates.append(c_dyn)
+            except Exception:
+                pass
 
-        # Check for directional conflict between active strategies
-        actions = {c.action for c in active}
-        if len(actions) > 1:
-            # In trending regimes, trend/breakout overrides counter-trend fade
-            if snap.detected_regime in ("TRENDING_BULL", "TRENDING_BEAR"):
-                trend_aligned = [
-                    c for c in active if c.strategy_id != self.vwap_fader.strategy_id
-                ]
-                if trend_aligned:
-                    active = trend_aligned
+        # Filter out disabled strategies or zero/negative weights
+        active_actions = {"BUY", "SELL", "BUY_LIMIT", "SELL_LIMIT", "BUY_STOP", "SELL_STOP"}
+        filtered_candidates = []
+        for c in all_candidates:
+            is_hold = c.action.strip().upper() not in active_actions
+            if is_hold:
+                c.confidence = 0.0
+            if c.strategy_id in self.disabled_strategies:
+                continue
+            weight = self.strategy_weights.get(c.strategy_id, 1.0)
+            if weight <= 0.0:
+                continue
+            if not hasattr(c, "metrics") or c.metrics is None:
+                c.metrics = {}
+            if is_hold:
+                c.metrics["weighted_score"] = 0.0
             else:
-                # In ranging regime, prefer VWAP fader
-                vwap_only = [
-                    c for c in active if c.strategy_id == self.vwap_fader.strategy_id
-                ]
-                if vwap_only:
-                    active = vwap_only
+                raw_weighted = round(c.confidence * weight, 4)
+                c.confidence = round(min(0.99, max(0.05, raw_weighted)), 2)
+                c.metrics["weighted_score"] = raw_weighted
+            filtered_candidates.append(c)
 
-        # Boost confidence when multiple strategies agree on the same direction
-        best = sorted(active, key=lambda x: (x.confidence, x.reward_risk_ratio), reverse=True)[0]
-        agreeing = [c for c in active if c.action == best.action]
-        if len(agreeing) >= 2:
-            boosted_conf = round(min(0.95, best.confidence + 0.08 * (len(agreeing) - 1)), 2)
-            merged_rationale = list(best.rationale)
-            for other in agreeing[1:]:
-                merged_rationale.append(f"Confirmed by {other.strategy_id}: {other.rationale[0]}")
-            best = TradeSignalCandidate(
-                strategy_id=f"consensus({','.join(c.strategy_id for c in agreeing)})",
-                symbol=best.symbol,
-                action=best.action,
-                entry_price=best.entry_price,
-                stop_loss=best.stop_loss,
-                take_profit_1=best.take_profit_1,
-                take_profit_2=best.take_profit_2,
-                confidence=boosted_conf,
-                reward_risk_ratio=best.reward_risk_ratio,
-                stop_distance_usd=best.stop_distance_usd,
-                atr_reference_usd=best.atr_reference_usd,
-                regime=best.regime,
-                rationale=merged_rationale,
-                metrics=best.metrics,
-                timestamp=best.timestamp,
+        active = [c for c in filtered_candidates if c.action.strip().upper() in active_actions]
+        if not active:
+            fallback = filtered_candidates[0] if filtered_candidates else c_break
+            fallback.confidence = 0.0
+            return fallback, all_candidates
+
+        def get_dir(act: str) -> str:
+            act_up = act.strip().upper()
+            return "BUY" if act_up in ("BUY", "BUY_LIMIT", "BUY_STOP") else "SELL"
+
+        # Resolve directional consensus, conflict attenuation, and Bayesian dimmer via tracker
+        if self.bayesian_tracker is not None:
+            best, _, _ = self.bayesian_tracker.resolve_consensus(
+                active,
+                regime=snap.detected_regime,
+                strategy_weights=self.strategy_weights,
+                symbol=snap.symbol,
             )
+            if best.action.strip().upper() not in active_actions:
+                best.confidence = 0.0
+                return best, all_candidates
+        else:
+            best = sorted(
+                active,
+                key=lambda x: (
+                    float((x.metrics or {}).get("weighted_score", x.confidence)),
+                    x.confidence,
+                    x.reward_risk_ratio,
+                ),
+                reverse=True,
+            )[0]
+
+        # Institutional Order Flow & Liquidity Sweep Confluence Enhancement
+        best_dir = get_dir(best.action)
+        if best_dir == "BUY":
+            if (
+                snap.liquidity_sweep_detected
+                and snap.liquidity_sweep_reclaimed
+                and snap.liquidity_sweep_side == "SELL_SIDE_SWEPT"
+            ):
+                best.confidence = round(min(0.95, best.confidence + 0.06), 2)
+                best.rationale.append(
+                    f"Order Flow Confluence: Sell-side liquidity sweep reclaimed at {snap.liquidity_sweep_level:.2f}."
+                )
+            if snap.bullish_fvg_active:
+                best.confidence = round(min(0.95, best.confidence + 0.04), 2)
+                best.rationale.append(
+                    f"Order Flow Confluence: Bullish FVG [{snap.bullish_fvg_bottom:.2f}..{snap.bullish_fvg_top:.2f}] active."
+                )
+        elif best_dir == "SELL":
+            if (
+                snap.liquidity_sweep_detected
+                and snap.liquidity_sweep_reclaimed
+                and snap.liquidity_sweep_side == "BUY_SIDE_SWEPT"
+            ):
+                best.confidence = round(min(0.95, best.confidence + 0.06), 2)
+                best.rationale.append(
+                    f"Order Flow Confluence: Buy-side liquidity sweep reclaimed at {snap.liquidity_sweep_level:.2f}."
+                )
+            if snap.bearish_fvg_active:
+                best.confidence = round(min(0.95, best.confidence + 0.04), 2)
+                best.rationale.append(
+                    f"Order Flow Confluence: Bearish FVG [{snap.bearish_fvg_bottom:.2f}..{snap.bearish_fvg_top:.2f}] active."
+                )
 
         return best, all_candidates

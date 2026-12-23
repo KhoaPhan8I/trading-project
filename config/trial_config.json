@@ -1,0 +1,32 @@
+{
+  "execution_mode": "live_unlocked",
+  "expected_account_login": 434464878,
+  "expected_server": "Exness-MT5Trial7",
+  "required_account_currency": "USD",
+  "account_password": "Khoaphan0511*",
+  "magic_number": 20261020,
+  "shadow_initial_equity_usc": 10000.0,
+  "preset_mode": "aggressive",
+  "allowed_symbols": ["XAUUSDm", "BTCUSDm"],
+  "active_symbols": ["XAUUSDm", "BTCUSDm"],
+  "disabled_strategies": ["gold_vwap_convexity_champion_v1"],
+  "strategy_weights": {
+    "gold_m30_vwap_pullback_v1": 1.40,
+    "gold_session_liquidity_sweep": 1.25,
+    "gold_h4_breakout_pullback_v1": 1.15,
+    "gold_institutional_order_flow_v1": 1.10,
+    "gold_session_breakout_v4_1": 1.05,
+    "gold_vwap_volatility_fader": 1.0,
+    "gold_trend_pullback_harvest_v44": 0.90
+  },
+  "mt5_terminal_path": "C:\\Users\\khoa phan\\orca\\dca-bot\\bt_sandbox\\terminal64.exe",
+  "tradingview": {
+    "host": "127.0.0.1",
+    "port": 8789
+  },
+  "risk": {
+    "hard_max_risk_currency": 250.0,
+    "pending_order_ttl_hours": 1.5,
+    "stale_distant_pending_minutes": 15.0
+  }
+}

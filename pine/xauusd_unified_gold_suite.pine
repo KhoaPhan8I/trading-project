@@ -2,6 +2,15 @@
 indicator("Unified Gold Agent Suite v6 (Session Box + VWAP Fader + Regime)", shorttitle="XAU_Unified_v6", overlay=true, max_boxes_count=200, max_lines_count=200)
 
 // ============================================================================
+// TRADINGVIEW ALERT CONFIGURATION INSTRUCTIONS:
+// 1. Chart: XAUUSD (or XAUUSDc Exness feed), Timeframe: M15.
+// 2. Create Alert: Condition -> "Unified Gold Agent Suite v6" -> "Any alert() function call".
+// 3. Webhook URL: Check "Webhook URL" and enter: http://127.0.0.1:8788/webhook
+// 4. Message: Replace default message body with exactly: {{message}}
+// 5. Frequency: Managed by script (alert.freq_once_per_bar_close).
+// ============================================================================
+
+// ============================================================================
 // 1. INPUTS — Synchronized with gold_trading_system/strategies.py & risk_governor.py
 // ============================================================================
 grp_sess = "1. Asian Session Liquidity Box (00:00 - 09:00 UTC)"
@@ -20,6 +29,12 @@ vwap_mult_2     = input.float(2.0, "VWAP Outer Band StDev", step=0.1, group=grp_
 grp_risk = "3. Risk & Webhook Bridge Settings"
 sl_atr_mult     = input.float(1.20, "Stop-Loss ATR Multiplier", step=0.05, group=grp_risk)
 tp_atr_mult     = input.float(1.80, "Take-Profit 1 ATR Multiplier", step=0.05, group=grp_risk)
+enable_be       = input.bool(true, "Enable Dynamic Breakeven (+1.0R)", group=grp_risk)
+be_trigger_r    = input.float(1.0, "Breakeven Trigger (R)", step=0.1, group=grp_risk)
+be_offset_r     = input.float(0.05, "Breakeven Offset (R)", step=0.01, group=grp_risk)
+enable_ptp      = input.bool(true, "Enable Partial TP (+1.5R)", group=grp_risk)
+ptp_trigger_r   = input.float(1.5, "Partial TP Trigger (R)", step=0.1, group=grp_risk)
+ptp_ratio       = input.float(0.50, "Partial TP Close Volume (50%)", step=0.05, group=grp_risk)
 webhook_secret  = input.string("xauusd-local-bridge-2026", "Local Bridge Secret", group=grp_risk)
 
 // ============================================================================
@@ -81,18 +96,23 @@ box_range = nz(box_high - box_low, 0.0)
 box_valid = not na(box_high) and not na(box_low) and box_range >= min_box_usd and box_range <= max_box_usd
 
 // ============================================================================
-// 5. SIGNAL LOGIC (Breakout v4.1 + VWAP Fader)
+// 5. SIGNAL LOGIC (Breakout v4.1 + Trend Pullback v2.2 + VWAP Fader)
 // ============================================================================
 breakout_buy  = in_london and box_valid and ta.crossover(close, box_high) and close > h4_ema200 and h1_rsi14 >= 45 and h1_rsi14 < 72
 breakout_sell = in_london and box_valid and ta.crossunder(close, box_low) and close < h4_ema200 and h1_rsi14 <= 55 and h1_rsi14 > 28
 
+m15_ema21 = ta.ema(close, 21)
+m15_ema55 = ta.ema(close, 55)
+trend_pb_buy  = close > h4_ema200 and m15_ema21 > m15_ema55 and close <= m15_ema21 and close >= m15_ema55 and ta.crossover(m15_rsi14, 45.0)
+trend_pb_sell = close < h4_ema200 and m15_ema21 < m15_ema55 and close >= m15_ema21 and close <= m15_ema55 and ta.crossunder(m15_rsi14, 55.0)
+
 vwap_fade_buy  = close <= vwap_l15 and m15_rsi14 <= 34.0 and ta.crossover(m15_rsi14, 30.0)
 vwap_fade_sell = close >= vwap_u15 and m15_rsi14 >= 66.0 and ta.crossunder(m15_rsi14, 70.0)
 
-any_buy  = breakout_buy or vwap_fade_buy
-any_sell = breakout_sell or vwap_fade_sell
+any_buy  = breakout_buy or trend_pb_buy or vwap_fade_buy
+any_sell = breakout_sell or trend_pb_sell or vwap_fade_sell
 
-strat_tag = breakout_buy or breakout_sell ? "gold_session_breakout_v4_1" : "gold_vwap_volatility_fader"
+strat_tag = breakout_buy or breakout_sell ? "gold_session_breakout_v4_1" : (trend_pb_buy or trend_pb_sell ? "gold_trend_pullback_v2_2" : "gold_vwap_volatility_fader")
 ref_atr   = math.max(h1_atr14, m15_atr14)
 sl_dist   = math.max(ref_atr * sl_atr_mult, 2.0)
 tp1_dist  = math.max(ref_atr * tp_atr_mult, sl_dist * 1.4)
@@ -115,5 +135,5 @@ if (any_buy or any_sell) and barstate.isconfirmed
     sl_px  = any_buy ? (close - sl_dist) : (close + sl_dist)
     tp1_px = any_buy ? (close + tp1_dist) : (close - tp1_dist)
     tp2_px = any_buy ? (close + tp1_dist * 1.5) : (close - tp1_dist * 1.5)
-    payload = '{"secret":"' + webhook_secret + '","symbol":"' + syminfo.ticker + '","action":"' + act + '","strategy":"' + strat_tag + '","price":' + str.tostring(close, "#.###") + ',"sl":' + str.tostring(sl_px, "#.###") + ',"tp1":' + str.tostring(tp1_px, "#.###") + ',"tp2":' + str.tostring(tp2_px, "#.###") + ',"atr":' + str.tostring(ref_atr, "#.###") + ',"rsi":' + str.tostring(m15_rsi14, "#.##") + '}'
+    payload = '{"secret":"' + webhook_secret + '","symbol":"' + syminfo.ticker + '","action":"' + act + '","strategy":"' + strat_tag + '","price":' + str.tostring(close, "#.###") + ',"sl":' + str.tostring(sl_px, "#.###") + ',"tp1":' + str.tostring(tp1_px, "#.###") + ',"tp2":' + str.tostring(tp2_px, "#.###") + ',"be_r":' + str.tostring(be_trigger_r, "#.#") + ',"partial_tp_r":' + str.tostring(ptp_trigger_r, "#.#") + ',"partial_tp_ratio":' + str.tostring(ptp_ratio, "#.##") + ',"atr":' + str.tostring(ref_atr, "#.###") + ',"rsi":' + str.tostring(m15_rsi14, "#.##") + ',"timestamp":' + str.tostring(timenow) + '}'
     alert(payload, alert.freq_once_per_bar_close)
