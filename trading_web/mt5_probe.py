@@ -166,6 +166,7 @@ def main():
                         "sl": float(d.get("sl") or 0.0),
                         "tp": float(d.get("tp") or 0.0),
                         "profit": float(d.get("profit") or 0.0),
+                        "swap": float(d.get("swap") or 0.0),
                         "time": int(d.get("time") or 0),
                         "magic": d.get("magic"),
                         "comment": str(d.get("comment") or "")[:60],
@@ -173,6 +174,28 @@ def main():
             except Exception as exc:  # noqa: BLE001
                 result["positions_error"] = f"{type(exc).__name__}: {exc}"[:160]
             result["positions"] = positions
+            # Pending orders (read-only) so the UI can show the live order book.
+            orders = []
+            try:
+                for o in (mt5.orders_get() or []):
+                    d = o._asdict()
+                    orders.append({
+                        "ticket": d.get("ticket"),
+                        "symbol": d.get("symbol"),
+                        "side": "BUY" if int(d.get("type") or 0) in (0, 2, 4) else "SELL",
+                        "type": int(d.get("type") or 0),
+                        "volume_current": float(d.get("volume_current") or 0.0),
+                        "volume_initial": float(d.get("volume_initial") or 0.0),
+                        "price_open": float(d.get("price_open") or 0.0),
+                        "sl": float(d.get("sl") or 0.0),
+                        "tp": float(d.get("tp") or 0.0),
+                        "time_setup": int(d.get("time_setup") or 0),
+                        "magic": d.get("magic"),
+                        "comment": str(d.get("comment") or "")[:60],
+                    })
+            except Exception as exc:  # noqa: BLE001
+                result["orders_error"] = f"{type(exc).__name__}: {exc}"[:160]
+            result["orders"] = orders
 
         result["ok"] = True
     except Exception as exc:  # noqa: BLE001

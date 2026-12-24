@@ -275,7 +275,8 @@ class MarketService:
             meta={**meta, **{k: v for k, v in scfg.items() if k in ("tick_size", "tick_value", "contract_size", "lot_min", "lot_step", "lot_max")}},
             live_account=acct, live_positions=res.get("positions") or [],
             latency_ms=self._last_probe_ms, forming_last=True,
-            extra={"terminal": res.get("terminal"), "account_server": server, "other_quotes": other_quotes},
+            extra={"terminal": res.get("terminal"), "account_server": server, "other_quotes": other_quotes,
+                   "live_orders": res.get("orders") or []},
         )
         return data, None
 
@@ -331,7 +332,7 @@ class MarketService:
             as_of_epoch=as_of, age_sec=age, stale=age > 120,
             note=note, meta=meta, live_account=None, live_positions=[],
             latency_ms=0, forming_last=False,
-            extra={"feed_detail": feed_detail, "anchor_price": anchor_price},
+            extra={"feed_detail": feed_detail, "anchor_price": anchor_price, "live_orders": []},
         )
 
     @staticmethod
@@ -424,12 +425,13 @@ def extract_feed_quote(snap: Dict[str, Any], symbol: str) -> Optional[Dict[str, 
         }
     dca = ((snap.get("dca_bot") or {}).get("symbols") or {}).get(symbol) if isinstance(snap.get("dca_bot"), dict) else None
     if dca:
-        tel = dca.get("telemetry") or {}
-        sig = tel.get("signal") or {}
+        # Adapter output shape (existing_systems._collect_dca_bot) OR raw telemetry fixture shape.
+        tel = dca.get("telemetry") if isinstance(dca.get("telemetry"), dict) else dca
+        sig = (tel.get("signal") or {}) if isinstance(tel, dict) else {}
         close = sig.get("m5_close") or sig.get("m15_close")
         if close:
             ts = _parse_iso_ts(tel.get("ts"))
             if best is None or (ts and (best.get("ts") or 0) < ts):
                 best = {"last": float(close), "bid": None, "ask": None, "spread_points": None,
-                        "ts": ts, "detail": f"dca_bot.{symbol}.telemetry.signal.m5_close"}
+                        "ts": ts, "detail": f"dca_bot.{symbol}.signal.m5_close"}
     return best

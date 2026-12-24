@@ -183,11 +183,36 @@ class TradingWebHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/council/history":
                 try:
-                    limit = int(query.get("limit") or 20)
+                    limit = int(query.get("limit") or 50)
                 except ValueError:
-                    limit = 20
+                    limit = 50
                 rows = list(reversed(self.app.memory.recent_decisions(max(1, min(limit, 100)))))
-                self._json(200, {"ok": True, "decisions": rows})
+                self._json(200, {"ok": True, "decisions": rows, "count": len(rows)})
+                return
+            if path == "/api/auto":
+                view = self.app._auto_view(self.app.clock())
+                self._json(200, {"ok": True, "auto": view, "auto_cycle": view})
+                return
+            if path == "/api/live/status":
+                self._json(200, self.app.live_status())
+                return
+            if path == "/api/live/positions":
+                self._json(200, self.app.live_readonly_positions())
+                return
+            if path == "/api/live/audit":
+                try:
+                    limit = int(query.get("limit") or 30)
+                except ValueError:
+                    limit = 30
+                self._json(200, {"ok": True, "events": self.app.live_audit.tail(max(1, min(limit, 200)))})
+                return
+            if path.startswith("/api/decisions/"):
+                did = path[len("/api/decisions/"):]
+                row = self.app.memory.decision_by_id(did) if hasattr(self.app.memory, "decision_by_id") else None
+                if row is None:
+                    self._error(404, f"không tìm thấy quyết định: {did}")
+                    return
+                self._json(200, {"ok": True, "decision": row})
                 return
             if path == "/api/journal":
                 self._json(200, self.app.get_journal())
@@ -219,8 +244,34 @@ class TradingWebHandler(BaseHTTPRequestHandler):
                     source=(body or {}).get("source") or "auto")
                 self._json(code, res)
                 return
+            if path == "/api/auto":
+                code, res = self.app.set_auto(body or {})
+                self._json(code, res)
+                return
             if path == "/api/mode":
                 code, res = self.app.set_mode(body or {})
+                self._json(code, res)
+                return
+            if path == "/api/live/arm":
+                code, res = self.app.arm_live_execution(body or {})
+                self._json(code, res)
+                return
+            if path == "/api/live/disarm":
+                code, res = self.app.disarm_live_execution(body or {})
+                self._json(code, res)
+                return
+            if path in ("/api/live/order", "/api/live/close", "/api/live/close_all"):
+                payload = dict(body or {})
+                if not payload.get("token"):
+                    hdr = self.headers.get("X-Live-Token")
+                    if hdr:
+                        payload["token"] = hdr
+                if path == "/api/live/order":
+                    code, res = self.app.live_order(payload)
+                elif path == "/api/live/close":
+                    code, res = self.app.live_close(payload)
+                else:
+                    code, res = self.app.live_close_all(payload)
                 self._json(code, res)
                 return
             if path == "/api/config":

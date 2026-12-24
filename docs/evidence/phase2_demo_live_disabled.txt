@@ -1,0 +1,2 @@
+HTTP 403
+{"ok": false, "error": "LIVE EXECUTION đang tắt để an toàn (live_execution_enabled=false). Bật trong config.json safety.live_execution_enabled hoặc env TRADING_WEB_LIVE_EXECUTION_ENABLED=1.", "live_execution_enabled": false, "live_execution_active": false}

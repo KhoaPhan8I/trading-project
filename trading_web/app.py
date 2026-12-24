@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from .existing_systems import ExistingSystems
+from .live_broker import LiveAuditLog, LiveBroker, evaluate_live_order
 from .market import MarketService, TF_SECONDS
 from .onchart_bridge import council, schema
 from .onchart_bridge.fcc_client import FCCClient
@@ -21,12 +22,32 @@ from .onchart_bridge.skills_loader import SkillLoader
 from .paper import PaperBroker
 
 APP_NAME = "AGI Trading Terminal"
-APP_VERSION = "1.0.0"
+APP_VERSION = "2.0.0"
 _MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
+AUTO_MIN_INTERVAL = 30
+AUTO_MAX_INTERVAL = 600
+HISTORY_LIMIT = 50
 
 
 def _iso(ts: float) -> str:
     return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat(timespec="seconds")
+
+
+def _atomic_write_json(path: str, obj: Any) -> None:
+    try:
+        os.makedirs(os.path.dirname(path) or ".", exist_ok=True)
+        tmp = path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(obj, fh, ensure_ascii=False, indent=1, default=str)
+        os.replace(tmp, path)
+    except OSError:
+        pass
+
+
+def _truthy(v: Any) -> bool:
+    if isinstance(v, bool):
+        return v
+    return str(v or "").strip().lower() in ("1", "true", "yes", "on")
 
 
 def _deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any]:
@@ -58,6 +79,10 @@ def load_config(path: Optional[str] = None, overrides: Optional[Dict[str, Any]] 
                 cfg[cfg_key] = caster(val)
             except ValueError:
                 pass
+    # LIVE execution is off unless explicitly enabled in config OR this env var.
+    live_env = os.environ.get("TRADING_WEB_LIVE_EXECUTION_ENABLED")
+    if live_env is not None:
+        cfg.setdefault("safety", {})["live_execution_enabled"] = _truthy(live_env)
     if overrides:
         cfg = _deep_merge(cfg, overrides)
     cfg["_config_path"] = cfg_path
@@ -69,12 +94,15 @@ class TradingWebApp:
                  market: Optional[Any] = None, existing: Optional[Any] = None,
                  client: Optional[Any] = None, memory: Optional[MemoryStore] = None,
                  skills: Optional[SkillLoader] = None, clock=time.time,
-                 start_scheduler: bool = True):
+                 start_scheduler: bool = True, broker: Optional[Any] = None):
         self.cfg = cfg
         self.clock = clock
         self.state_dir = state_dir or os.environ.get("TRADING_WEB_STATE_DIR") or os.path.join(
             os.path.dirname(_MODULE_DIR), "data", "trading_web")
         os.makedirs(self.state_dir, exist_ok=True)
+        self._log_dir = os.path.join(self.state_dir, "logs")
+        os.makedirs(self._log_dir, exist_ok=True)
+        self._log_lock = threading.Lock()
         self._started_at = time.time()
         self._stop = threading.Event()
 
@@ -104,14 +132,33 @@ class TradingWebApp:
         safety = cfg.get("safety") or {}
         self.live_execution_enabled = bool(safety.get("live_execution_enabled", False))
         self.live_confirm_phrase = str(safety.get("live_confirm_phrase", "LIVE READ-ONLY"))
-        self.mode = "PAPER"  # PAPER is always the default; LIVE is read-only and requires double confirm.
+        self.live_execution_phrase = str(safety.get("live_execution_confirm_phrase", "XAC NHAN LIVE"))
+        self.live_cfg = dict(cfg.get("live") or {})
+        self.mode = "PAPER"  # PAPER is always the default; LIVE requires double confirm.
+        self.live_broker = broker if broker is not None else LiveBroker(
+            cfg, python_finder=(self.market.find_mt5_python if hasattr(self.market, "find_mt5_python") else None),
+            clock=clock)
+        self.live_audit = LiveAuditLog(os.path.join(self.state_dir, "live_audit.jsonl"))
+        self._live_token: Optional[str] = None
+        self._live_token_expires = 0.0
+        self._live_armed_at = 0.0
+        self._live_day_path = os.path.join(self.state_dir, "live_day_state.json")
 
         acfg = cfg.get("auto_cycle") or {}
         self.auto_cycle = {
             "enabled": bool(acfg.get("enabled", False)),
-            "interval_sec": max(15, min(3600, int(acfg.get("interval_sec", 60) or 60))),
+            "interval_sec": max(AUTO_MIN_INTERVAL, min(AUTO_MAX_INTERVAL, int(acfg.get("interval_sec", 60) or 60))),
+            "symbols": [str(s) for s in (acfg.get("symbols") or []) if str(s) in self.symbols],
+            "auto_execute": bool(acfg.get("auto_execute", True)),
             "next_cycle_at": None,
+            "last_cycle_at": None,
+            "last_cycle_symbols": [],
+            "consecutive_failures": 0,
+            "cooldown_until": None,
+            "last_error": None,
         }
+        self._auto_config_path = os.path.join(self.state_dir, "auto_config.json")
+        self._restore_auto_config()
         if self.auto_cycle["enabled"]:
             self.auto_cycle["next_cycle_at"] = self.clock() + self.auto_cycle["interval_sec"]
 
@@ -119,10 +166,14 @@ class TradingWebApp:
         self._jobs: Dict[str, Dict[str, Any]] = {}
         self._job_order: List[str] = []
         self._latest: Dict[str, Dict[str, Any]] = {}
+        self._latest_path = os.path.join(self.state_dir, "latest_verdicts.json")
+        self._restore_latest()
         self._seq = 0
         self._fcc_health: Dict[str, Any] = {"healthy": False, "latency_ms": 0, "error": "not checked", "model": ""}
         self._fcc_health_at = 0.0
         self._offline_events: Dict[str, float] = {}
+        self._fcc_fail_streak = int(self.auto_cycle.get("consecutive_failures") or 0)
+        self._fcc_cooldown_until = float(self.auto_cycle.get("cooldown_until") or 0.0)
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="tw-council")
         self._scheduler: Optional[threading.Thread] = None
         if start_scheduler:
@@ -130,6 +181,98 @@ class TradingWebApp:
             self._scheduler.start()
 
     # ---------------------------------------------------------------- helpers
+    def _log(self, level: str, text: str) -> None:
+        """Append a line to <state_dir>/logs/app.log (best effort, never raises)."""
+        try:
+            line = f"{_iso(time.time())} [{level}] {text}\n"
+            with self._log_lock:
+                with open(os.path.join(self._log_dir, "app.log"), "a", encoding="utf-8") as fh:
+                    fh.write(line)
+        except OSError:
+            pass
+
+    def _restore_auto_config(self) -> None:
+        try:
+            with open(self._auto_config_path, "r", encoding="utf-8") as fh:
+                obj = json.load(fh)
+            if not isinstance(obj, dict):
+                return
+            if "enabled" in obj:
+                self.auto_cycle["enabled"] = bool(obj.get("enabled"))
+            if "interval_sec" in obj:
+                try:
+                    self.auto_cycle["interval_sec"] = max(AUTO_MIN_INTERVAL, min(AUTO_MAX_INTERVAL, int(obj["interval_sec"])))
+                except (TypeError, ValueError):
+                    pass
+            if "symbols" in obj and isinstance(obj["symbols"], list):
+                self.auto_cycle["symbols"] = [str(s) for s in obj["symbols"] if str(s) in self.symbols]
+            if "auto_execute" in obj:
+                self.auto_cycle["auto_execute"] = bool(obj.get("auto_execute"))
+            for k in ("last_cycle_at", "cooldown_until", "consecutive_failures", "last_error"):
+                if k in obj:
+                    self.auto_cycle[k] = obj.get(k)
+        except (OSError, ValueError):
+            pass
+
+    def _save_auto_config(self) -> None:
+        with self._lock:
+            data = {
+                "enabled": bool(self.auto_cycle.get("enabled")),
+                "interval_sec": int(self.auto_cycle.get("interval_sec") or 60),
+                "symbols": list(self.auto_cycle.get("symbols") or []),
+                "auto_execute": bool(self.auto_cycle.get("auto_execute", True)),
+                "last_cycle_at": self.auto_cycle.get("last_cycle_at"),
+                "cooldown_until": self.auto_cycle.get("cooldown_until"),
+                "consecutive_failures": int(self.auto_cycle.get("consecutive_failures") or 0),
+                "last_error": self.auto_cycle.get("last_error"),
+            }
+        _atomic_write_json(self._auto_config_path, data)
+
+    def _restore_latest(self) -> None:
+        try:
+            with open(self._latest_path, "r", encoding="utf-8") as fh:
+                obj = json.load(fh)
+            if isinstance(obj, dict):
+                for k, v in obj.items():
+                    if isinstance(v, dict) and "|" in str(k):
+                        self._latest[str(k)] = v
+        except (OSError, ValueError):
+            pass
+
+    def _save_latest(self) -> None:
+        with self._lock:
+            data = {k: v for k, v in self._latest.items()}
+        _atomic_write_json(self._latest_path, data)
+
+    def _auto_symbols(self) -> List[str]:
+        syms = [s for s in (self.auto_cycle.get("symbols") or []) if s in self.symbols]
+        if not syms:
+            syms = [self.watched["symbol"]]
+        return syms
+
+    def _auto_view(self, now: float) -> Dict[str, Any]:
+        with self._lock:
+            ac = dict(self.auto_cycle)
+        nxt = ac.get("next_cycle_at")
+        cool = ac.get("cooldown_until")
+        return {
+            "enabled": bool(ac["enabled"]), "interval_sec": int(ac["interval_sec"]),
+            "symbols": list(ac.get("symbols") or []), "effective_symbols": self._auto_symbols(),
+            "auto_execute": bool(ac.get("auto_execute", True)),
+            "next_cycle_at": nxt,
+            "next_cycle_at_iso": _iso(nxt) if nxt else None,
+            "remaining_sec": max(0, int(round(nxt - now))) if (ac["enabled"] and nxt) else None,
+            "last_cycle_at": ac.get("last_cycle_at"),
+            "last_cycle_at_iso": _iso(ac["last_cycle_at"]) if ac.get("last_cycle_at") else None,
+            "last_cycle_symbols": list(ac.get("last_cycle_symbols") or []),
+            "consecutive_failures": int(ac.get("consecutive_failures") or 0),
+            "cooldown_until": cool,
+            "cooldown_remaining_sec": max(0, int(round(cool - now))) if cool and cool > now else 0,
+            "backing_off": bool(cool and cool > now),
+            "last_error": ac.get("last_error"),
+            "min_interval_sec": AUTO_MIN_INTERVAL, "max_interval_sec": AUTO_MAX_INTERVAL,
+        }
+
     @staticmethod
     def _resolve_skills_dir(cfg: Dict[str, Any]) -> str:
         raw = str(cfg.get("skills_dir") or "skills")
@@ -176,6 +319,14 @@ class TradingWebApp:
             "error": h.get("error"),
             "model": str(h.get("model") or ""),
         }
+        if not h["model"]:
+            # FCC /health on this machine does not report the active model; use the last council's model.
+            with self._lock:
+                for v in reversed(list(self._latest.values())):
+                    m = (v.get("fcc") or {}).get("model_used")
+                    if m:
+                        h["model"] = str(m)
+                        break
         with self._lock:
             self._fcc_health = h
             self._fcc_health_at = self.clock()
@@ -202,10 +353,19 @@ class TradingWebApp:
                 "regime": trade.get("regime") or "",
                 "outcome": trade.get("outcome"), "pnl": trade.get("pnl"),
                 "pnl_r": trade.get("pnl_r"), "exit_reason": trade.get("exit_reason"),
+                "decision_id": trade.get("decision_id"),
                 "note": f"PAPER {trade.get('id')} entry={trade.get('entry')} exit={trade.get('exit')} lot={trade.get('lot')}",
             })
         except Exception:  # noqa: BLE001
             pass
+        did = trade.get("decision_id")
+        if did and hasattr(self.memory, "update_decision_outcome"):
+            try:
+                self.memory.update_decision_outcome(str(did), trade)
+            except Exception:  # noqa: BLE001
+                pass
+        self._log("outcome", f"PAPER {trade.get('symbol')} {trade.get('side')} {trade.get('outcome')} "
+                             f"pnl={trade.get('pnl')} R={trade.get('pnl_r')} reason={trade.get('exit_reason')}")
 
     # --------------------------------------------------------------- health
     def health(self) -> Dict[str, Any]:
@@ -224,13 +384,16 @@ class TradingWebApp:
             "ok": True, "status": "healthy", "service": "trading-web", "app": APP_NAME,
             "version": APP_VERSION, "uptime_sec": int(time.time() - self._started_at),
             "port": int(self.cfg.get("port", 8788)),
-            "mode": self.mode, "paper_only": True,
-            "live_execution_enabled": self.live_execution_enabled, "live_execution_active": False,
+            "mode": self.mode, "paper_only": not self.live_execution_enabled,
+            "live_execution_enabled": self.live_execution_enabled,
+            "live_execution_active": self._live_session_armed(),
             "fcc": fcc, "market": market_info,
             "mt5_python": self.market.find_mt5_python() if hasattr(self.market, "find_mt5_python") else None,
             "pending_jobs": len(running), "last_seq": last_seq,
             "skills": self.skills.names() if hasattr(self.skills, "names") else [],
             "memory": self.memory.stats() if hasattr(self.memory, "stats") else {},
+            "auto": self._auto_view(self.clock()),
+            "live_session_armed": self._live_session_armed(),
             "server_time": _iso(time.time()),
         }
 
@@ -373,7 +536,7 @@ class TradingWebApp:
         return v
 
     def run_council_async(self, symbol: Optional[str] = None, timeframe: Optional[str] = None,
-                          source: str = "auto") -> Tuple[int, Dict[str, Any]]:
+                          source: str = "auto", auto_run: bool = False) -> Tuple[int, Dict[str, Any]]:
         symbol = symbol or self.watched["symbol"]
         tf = timeframe or self.watched["timeframe"]
         err = self._validate_symbol_tf(symbol, tf)
@@ -391,7 +554,8 @@ class TradingWebApp:
                 "job_id": job_id, "symbol": symbol, "timeframe": tf, "status": "running",
                 "started_at": _iso(now), "started_ts": now, "finished_at": None, "finished_ts": None,
                 "error": None, "result": None, "seq": self._seq, "requested_source": source or "auto",
-                "market_source": None, "dedup": False,
+                "market_source": None, "dedup": False, "trigger": "auto" if auto_run else "manual",
+                "auto_run": bool(auto_run),
             }
             self._jobs[job_id] = job
             self._job_order.append(job_id)
@@ -401,18 +565,18 @@ class TradingWebApp:
                     break
                 self._job_order.pop(0)
                 self._jobs.pop(old, None)
-        self.memory.record_event("info", f"Bắt đầu chạy hội đồng AGI {symbol} {tf}", symbol)
+        self.memory.record_event("info", f"Bắt đầu chạy hội đồng AGI {symbol} {tf}" + (" (AUTO)" if auto_run else ""), symbol)
         try:
-            self._executor.submit(self._run_council_job, job_id, symbol, tf, source or "auto")
+            self._executor.submit(self._run_council_job, job_id, symbol, tf, source or "auto", auto_run)
         except RuntimeError as exc:
             with self._lock:
                 job.update({"status": "error", "error": str(exc), "finished_at": _iso(self.clock()), "finished_ts": self.clock()})
             return 503, {"ok": False, "error": f"executor unavailable: {exc}"}
         return 202, {"ok": True, "accepted": True, "job_id": job_id, "status": "running",
-                     "running": True, "dedup": False, "symbol": symbol, "timeframe": tf, "seq": self._seq}
+                     "running": True, "dedup": False, "symbol": symbol, "timeframe": tf, "seq": self._seq,
+                     "trigger": "auto" if auto_run else "manual"}
 
-    def _run_council_job(self, job_id: str, symbol: str, tf: str, source: str) -> None:
-        now = self.clock()
+    def _run_council_job(self, job_id: str, symbol: str, tf: str, source: str, auto_run: bool = False) -> None:
         verdict: Optional[Dict[str, Any]] = None
         try:
             md = self.market.get_market(symbol, tf, 300, source="auto" if source in ("", "auto") else source, force=True)
@@ -425,21 +589,40 @@ class TradingWebApp:
             verdict["market_source_label"] = md.get("source_label")
             verdict["is_demo_data"] = bool(md.get("is_demo"))
             verdict["is_live_data"] = bool(md.get("is_live"))
-            verdict["auto_cycle"] = False
+            verdict["auto_cycle"] = bool(auto_run)
+            verdict["job_id"] = job_id
+            with self._lock:
+                job = self._jobs.get(job_id)
+                verdict["seq"] = job.get("seq") if job else None
+            # Phase 2: AUTO cycles execute the verdict on the PAPER broker.
+            execution = self._process_verdict(verdict, auto_run=auto_run, md=md)
+            verdict["execution"] = execution
+            if hasattr(self.memory, "update_decision"):
+                self.memory.update_decision(str(verdict.get("id")), {
+                    "execution": execution, "auto_cycle": bool(auto_run),
+                    "summary_vi": verdict.get("summary_vi"), "proposed": verdict.get("proposed"),
+                    "votes": verdict.get("votes"),
+                })
             with self._lock:
                 job = self._jobs.get(job_id)
                 if job is not None:
                     job.update({"status": "done", "finished_at": _iso(self.clock()), "finished_ts": self.clock(),
                                 "result": verdict, "market_source": md.get("source"), "error": None})
-                verdict["job_id"] = job_id
-                verdict["seq"] = job.get("seq") if job else None
                 self._latest[self._key(symbol, tf)] = verdict
-            self.memory.record_event("info", f"Hội đồng xong {symbol} {tf}: {verdict.get('summary_vi', '')[:140]}", symbol)
+            self._save_latest()
+            self.memory.record_event("info", f"Hội đồng xong {symbol} {tf}: {verdict.get('summary_vi', '')[:140]}"
+                                             + (f" · AUTO: {execution.get('note', '')}" if auto_run else ""), symbol)
+            self._log("info", f"council done {symbol} {tf} action={verdict.get('action')} auto={auto_run} exec={execution.get('note')}")
+            if auto_run:
+                fcc_ok = bool((verdict.get("fcc") or {}).get("healthy"))
+                self._note_fcc_result(ok=fcc_ok, error=None if fcc_ok else str((verdict.get("fcc") or {}).get("error") or "FCC OFFLINE"))
         except Exception as exc:  # noqa: BLE001
             err = f"{type(exc).__name__}: {exc}"[:240]
             traceback.print_exc()
             verdict = self._safe_wait_verdict(symbol, tf, f"LỖI HỆ THỐNG — fallback WAIT ({err})")
             verdict["job_id"] = job_id
+            verdict["auto_cycle"] = bool(auto_run)
+            verdict["execution"] = {"opened": False, "closed": [], "note": "LỖI HỆ THỐNG — fail-closed WAIT"}
             try:
                 schema.validate_verdict(verdict)
             except Exception:  # noqa: BLE001
@@ -451,11 +634,108 @@ class TradingWebApp:
                                 "error": err, "result": verdict})
                 verdict["seq"] = job.get("seq") if job else None
                 self._latest[self._key(symbol, tf)] = verdict
+            self._save_latest()
             try:
                 self.memory.record_decision(verdict)
                 self.memory.record_event("error", f"Hội đồng lỗi {symbol} {tf}: {err}", symbol)
             except Exception:  # noqa: BLE001
                 pass
+            self._log("error", f"council error {symbol} {tf}: {err}")
+            if auto_run:
+                self._note_fcc_result(ok=False, error=err)
+
+    def _process_verdict(self, verdict: Dict[str, Any], auto_run: bool, md: Dict[str, Any]) -> Dict[str, Any]:
+        """Execute an AUTO verdict on the PAPER broker (open on BUY/SELL, close on CLOSE/HOLD)."""
+        action = str(verdict.get("action") or "WAIT").upper()
+        symbol = str(verdict.get("symbol") or "")
+        out: Dict[str, Any] = {"auto": bool(auto_run), "opened": False, "closed": [], "note": ""}
+        if not auto_run:
+            out["note"] = "thủ công — không tự động vào lệnh"
+            return out
+        if not bool(self.auto_cycle.get("auto_execute", True)):
+            out["note"] = "auto_execute đang tắt"
+            return out
+        if self.mode != "PAPER":
+            out["note"] = "không ở chế độ PAPER — bỏ qua thực thi"
+            return out
+        quotes = self._paper_quotes(md)
+        if md and md.get("symbol"):
+            quotes.setdefault(md["symbol"], md)
+        # Mark to market + process SL/TP before deciding on new actions.
+        for t in self.paper.mark(quotes):
+            self._record_paper_trade(t)
+            self.memory.record_event("outcome", f"PAPER tự động đóng {t['symbol']} {t['exit_reason']}: {t['outcome']} {t['pnl']:+.2f} ({t['pnl_r']:+.2f}R)", t["symbol"])
+        risk = verdict.get("risk") or {}
+        if action in ("BUY", "SELL"):
+            if risk.get("veto") or not risk.get("approved", False):
+                out["note"] = "RISK VETO — không vào lệnh"
+                return out
+            lot = float(verdict.get("lot") or 0.0)
+            entry = float(verdict.get("entry") or 0.0)
+            sl = float(verdict.get("sl") or 0.0)
+            tp = float(verdict.get("tp") or 0.0)
+            if lot <= 0 or entry <= 0 or sl <= 0 or tp <= 0:
+                out["note"] = "kế hoạch vào lệnh không hợp lệ (lot/entry/sl/tp)"
+                return out
+            limits = self.risk_limits(symbol)
+            pv = self.paper.view(quotes)
+            max_pos = int(limits.get("max_positions", 2))
+            if len(pv["positions"]) >= max_pos:
+                out["note"] = f"đã đủ max_positions ({len(pv['positions'])}/{max_pos}) — bỏ qua vào lệnh"
+                return out
+            res, perr = self.paper.open_position({
+                "symbol": symbol, "side": action, "lot": lot, "entry": entry, "sl": sl, "tp": tp,
+                "source": "AUTO", "decision_id": verdict.get("id"),
+                "note": f"AUTO {verdict.get('id')}",
+            }, quotes, decision=verdict)
+            if perr:
+                out["note"] = f"không mở được lệnh PAPER: {perr}"
+                return out
+            pos = res["position"]
+            out.update({"opened": True, "position_id": pos.get("id"), "order_id": res["order"].get("id"),
+                        "side": action, "lot": pos.get("lot"), "entry": pos.get("entry"),
+                        "sl": pos.get("sl"), "tp": pos.get("tp"),
+                        "note": f"đã tự động mở PAPER {action} {pos.get('lot')} lot {symbol} @ {pos.get('entry')}"})
+            self.memory.record_event("info", f"AUTO mở lệnh PAPER {action} {pos['lot']} {symbol} @ {pos['entry']} (SL {pos['sl']}, TP {pos['tp']})", symbol)
+            self._log("trade", f"AUTO OPEN {symbol} {action} lot={pos['lot']} entry={pos['entry']} sl={pos['sl']} tp={pos['tp']} decision={verdict.get('id')}")
+            return out
+        if action in ("CLOSE", "HOLD"):
+            reason = "COUNCIL_CLOSE" if action == "CLOSE" else "COUNCIL_HOLD"
+            trades = self.paper.close_symbol(symbol, quotes, reason=reason)
+            for t in trades:
+                self._record_paper_trade(t)
+                self.memory.record_event("outcome", f"Hội đồng {action} → đóng PAPER {t['symbol']} {t['outcome']} {t['pnl']:+.2f} ({t['pnl_r']:+.2f}R)", t["symbol"])
+            out["closed"] = [t.get("id") for t in trades]
+            if trades:
+                out["note"] = f"hội đồng {action} — đã đóng {len(trades)} vị thế PAPER"
+                self._log("trade", f"AUTO CLOSE {symbol} reason={reason} trades={out['closed']}")
+            else:
+                out["note"] = f"hội đồng {action} — không có vị thế PAPER nào để đóng"
+            return out
+        out["note"] = f"{action} — không có hành động PAPER"
+        return out
+
+    def _note_fcc_result(self, ok: bool, error: Optional[str], now: Optional[float] = None) -> None:
+        now = self.clock() if now is None else float(now)
+        with self._lock:
+            if ok:
+                changed = self._fcc_fail_streak > 0
+                self._fcc_fail_streak = 0
+                self._fcc_cooldown_until = 0.0
+                self.auto_cycle["consecutive_failures"] = 0
+                self.auto_cycle["cooldown_until"] = None
+                if changed:
+                    self.auto_cycle["last_error"] = None
+            else:
+                self._fcc_fail_streak += 1
+                base = float(self.live_cfg.get("backoff_base_sec", 15.0) or 15.0)
+                cap = float(self.live_cfg.get("backoff_max_sec", 300.0) or 300.0)
+                delay = min(cap, base * (2 ** max(0, self._fcc_fail_streak - 1)))
+                self._fcc_cooldown_until = now + delay
+                self.auto_cycle["consecutive_failures"] = self._fcc_fail_streak
+                self.auto_cycle["cooldown_until"] = self._fcc_cooldown_until
+                self.auto_cycle["last_error"] = (error or "FCC lỗi")[:200]
+        self._save_auto_config()
 
     def council_status(self, job_id: str) -> Tuple[int, Dict[str, Any]]:
         with self._lock:
@@ -490,14 +770,235 @@ class TradingWebApp:
                 }
         prev = self.mode
         self.mode = mode
+        if mode != "LIVE":
+            self._live_token = None
+            self._live_token_expires = 0.0
+            self._live_armed_at = 0.0
         if mode != prev:
             self.memory.record_event("warn" if mode == "LIVE" else "info",
-                                     f"Chuyển chế độ {prev} → {mode}" + (" (LIVE READ-ONLY, không gửi lệnh thật)" if mode == "LIVE" else ""))
+                                     f"Chuyển chế độ {prev} → {mode}" + (" (LIVE — mọi lệnh thật cần arm + risk gate)" if mode == "LIVE" else ""))
+            self._log("warn" if mode == "LIVE" else "info", f"mode {prev} -> {mode}")
         return 200, {"ok": True, "mode": self.mode, "live_execution_enabled": self.live_execution_enabled,
-                     "live_execution_active": False, "live_read_only": True}
+                     "live_execution_active": self._live_session_armed(), "live_read_only": not self._live_session_armed(),
+                     "live_session_armed": self._live_session_armed()}
+
+    # ------------------------------------------------------ LIVE execution
+    def _live_session_armed(self) -> bool:
+        return bool(self.live_execution_enabled and self._live_token and self.clock() < self._live_token_expires)
+
+    def _live_ttl(self) -> int:
+        try:
+            return max(30, min(3600, int(self.live_cfg.get("token_ttl_sec", 600) or 600)))
+        except (TypeError, ValueError):
+            return 600
+
+    def _live_disabled_error(self) -> Dict[str, Any]:
+        return {
+            "ok": False, "error": "LIVE EXECUTION đang tắt để an toàn (live_execution_enabled=false). "
+                                  "Bật trong config.json safety.live_execution_enabled hoặc env TRADING_WEB_LIVE_EXECUTION_ENABLED=1.",
+            "live_execution_enabled": False, "live_execution_active": False,
+        }
+
+    def live_status(self) -> Dict[str, Any]:
+        armed = self._live_session_armed()
+        return {
+            "ok": True,
+            "live_execution_enabled": self.live_execution_enabled,
+            "armed": armed,
+            "armed_until": _iso(self._live_token_expires) if armed else None,
+            "armed_remaining_sec": max(0, int(self._live_token_expires - self.clock())) if armed else 0,
+            "mode": self.mode,
+            "confirm_phrase_required": self.live_execution_phrase,
+            "risk_gates": {
+                "symbol_whitelist": list(self.live_cfg.get("symbol_whitelist") or []),
+                "max_risk_pct": float(self.live_cfg.get("max_risk_pct", 0.5)),
+                "daily_loss_stop_pct": float(self.live_cfg.get("daily_loss_stop_pct", 3.0)),
+                "max_positions": int(self.live_cfg.get("max_positions", 2)),
+                "max_spread_points": float(self.live_cfg.get("max_spread_points", 350.0)),
+                "max_volume": float(self.live_cfg.get("max_volume", 1.0)),
+            },
+            "audit_tail": self.live_audit.tail(12),
+        }
+
+    def arm_live_execution(self, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        payload = payload or {}
+        if not self.live_execution_enabled:
+            self.live_audit.append("arm_rejected_disabled", {"reason": "live_execution_enabled=false"})
+            return 403, self._live_disabled_error()
+        phrase = str(payload.get("confirm_phrase") or "").strip().upper()
+        if not (payload.get("confirm_live") is True and payload.get("confirm_risk") is True
+                and phrase == self.live_execution_phrase.strip().upper()):
+            self.live_audit.append("arm_rejected_confirm", {"confirm_live": bool(payload.get("confirm_live")),
+                                                            "confirm_risk": bool(payload.get("confirm_risk")),
+                                                            "phrase_ok": phrase == self.live_execution_phrase.strip().upper()})
+            return 400, {"ok": False, "error": "Cần xác nhận 2 lớp: confirm_live=true, confirm_risk=true và nhập đúng cụm từ xác nhận.",
+                         "required_phrase": self.live_execution_phrase}
+        if self.mode != "LIVE":
+            return 403, {"ok": False, "error": "Phải chuyển sang chế độ LIVE (xác nhận 2 lớp) trước khi arm LIVE execution."}
+        now = self.clock()
+        ttl = self._live_ttl()
+        self._live_token = "lv_" + uuid.uuid4().hex
+        self._live_token_expires = now + ttl
+        self._live_armed_at = now
+        row = self.live_audit.append("session_armed", {"ttl_sec": ttl, "expires_at": _iso(self._live_token_expires)})
+        self.memory.record_event("warn", f"LIVE EXECUTION đã arm trong {ttl}s — mọi lệnh thật phải qua risk gate")
+        self._log("warn", f"live session armed ttl={ttl}s audit={row.get('id')}")
+        return 200, {"ok": True, "token": self._live_token, "expires_at": _iso(self._live_token_expires),
+                     "ttl_sec": ttl, "audit_id": row.get("id"), "live_execution_enabled": True, "armed": True}
+
+    def disarm_live_execution(self, payload: Optional[Dict[str, Any]] = None) -> Tuple[int, Dict[str, Any]]:
+        was = self._live_session_armed()
+        self._live_token = None
+        self._live_token_expires = 0.0
+        self._live_armed_at = 0.0
+        if was:
+            self.live_audit.append("session_disarmed", {"reason": str((payload or {}).get("reason") or "user")})
+            self.memory.record_event("info", "LIVE EXECUTION đã disarm")
+            self._log("info", "live session disarmed")
+        return 200, {"ok": True, "armed": False, "live_execution_enabled": self.live_execution_enabled}
+
+    def _check_live_token(self, token: Any) -> Tuple[bool, int, str]:
+        if not self._live_token or not self._live_token_expires or self.clock() >= self._live_token_expires:
+            return False, 403, "live session chưa được xác nhận (arm) hoặc đã hết hạn — gọi /api/live/arm trước."
+        if not isinstance(token, str) or token != self._live_token:
+            return False, 403, "live session token không hợp lệ."
+        if self.mode != "LIVE":
+            return False, 403, "phải ở chế độ LIVE (xác nhận 2 lớp) trước khi giao dịch thật."
+        return True, 200, ""
+
+    def _live_day_state(self, account: Dict[str, Any]) -> Dict[str, Any]:
+        today = datetime.fromtimestamp(self.clock()).strftime("%Y-%m-%d")
+        equity = float(account.get("equity") or account.get("balance") or 0.0)
+        state: Dict[str, Any] = {}
+        try:
+            with open(self._live_day_path, "r", encoding="utf-8") as fh:
+                obj = json.load(fh)
+            if isinstance(obj, dict):
+                state = obj
+        except (OSError, ValueError):
+            state = {}
+        if state.get("date") != today:
+            state = {"date": today, "start_equity": equity, "peak_equity": equity}
+        else:
+            if not state.get("start_equity"):
+                state["start_equity"] = equity
+            state["peak_equity"] = max(float(state.get("peak_equity") or equity), equity)
+        state["last_equity"] = equity
+        _atomic_write_json(self._live_day_path, state)
+        return state
+
+    def live_order(self, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        payload = payload or {}
+        if not self.live_execution_enabled:
+            self.live_audit.append("order_rejected_disabled", {"symbol": payload.get("symbol")})
+            return 403, self._live_disabled_error()
+        ok, code, err = self._check_live_token(payload.get("token"))
+        if not ok:
+            self.live_audit.append("order_rejected_token", {"symbol": payload.get("symbol"), "reason": err})
+            return code, {"ok": False, "error": err}
+        symbol = str(payload.get("symbol") or "").strip()
+        side = str(payload.get("side") or "").strip().upper()
+        try:
+            volume = float(payload.get("volume") if payload.get("volume") is not None else payload.get("lot") or 0.0)
+            sl = float(payload.get("sl") or 0.0)
+            tp = float(payload.get("tp") or 0.0)
+        except (TypeError, ValueError):
+            return 400, {"ok": False, "error": "volume/sl/tp không hợp lệ"}
+        snap = self.live_broker.snapshot(force=True)
+        if not snap.get("ok") or not isinstance(snap.get("account"), dict):
+            self.live_audit.append("order_rejected_broker", {"symbol": symbol, "error": snap.get("error")})
+            return 502, {"ok": False, "error": f"Không đọc được tài khoản MT5: {snap.get('error') or 'unknown'}"}
+        account = snap["account"]
+        positions = snap.get("positions") or []
+        quote = (snap.get("quotes") or {}).get(symbol) or {}
+        day_state = self._live_day_state(account)
+        order = {"symbol": symbol, "side": side, "volume": volume, "sl": sl, "tp": tp}
+        gates = evaluate_live_order(order, account=account, positions=positions, quote=quote,
+                                    day_state=day_state, live_cfg=self.live_cfg,
+                                    symbol_cfg=self.symbols.get(symbol))
+        if not gates["approved"]:
+            self.live_audit.append("order_rejected_gates", {"order": order, "reasons": gates["reasons"], "checks": gates["checks"]})
+            self._log("warn", f"LIVE order rejected gates: {gates['reasons']}")
+            return 400, {"ok": False, "error": "BỊ CHẶN BỞI RISK GATE: " + "; ".join(gates["reasons"]),
+                         "gates": gates, "live_execution_enabled": True}
+        magic = int(self.live_cfg.get("magic", 0) or 0)
+        comment = str(payload.get("comment") or "agi-webapp")[:30]
+        self.live_audit.append("order_approved", {"order": order, "gates": gates, "magic": magic})
+        res = self.live_broker.place_order(symbol, side, volume, sl, tp, comment=comment, magic=magic)
+        audit_row = self.live_audit.append("order_result", {"order": order, "result": res})
+        self._log("warn" if res.get("ok") else "error", f"LIVE order {symbol} {side} {volume} -> ok={res.get('ok')} {res.get('error') or ''}")
+        if not res.get("ok"):
+            return 502, {"ok": False, "error": f"Broker từ chối lệnh: {res.get('error') or 'unknown'}", "result": res, "gates": gates}
+        return 200, {"ok": True, "result": res, "gates": gates, "audit_id": audit_row.get("id"), "mode": "LIVE"}
+
+    def live_close(self, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        payload = payload or {}
+        if not self.live_execution_enabled:
+            self.live_audit.append("close_rejected_disabled", {"ticket": payload.get("ticket")})
+            return 403, self._live_disabled_error()
+        ok, code, err = self._check_live_token(payload.get("token"))
+        if not ok:
+            self.live_audit.append("close_rejected_token", {"ticket": payload.get("ticket"), "reason": err})
+            return code, {"ok": False, "error": err}
+        try:
+            ticket = int(payload.get("ticket") or 0)
+        except (TypeError, ValueError):
+            ticket = 0
+        if ticket <= 0:
+            return 400, {"ok": False, "error": "ticket không hợp lệ"}
+        magic = int(self.live_cfg.get("magic", 0) or 0)
+        self.live_audit.append("close_attempt", {"ticket": ticket})
+        res = self.live_broker.close_position(ticket, magic=magic)
+        audit_row = self.live_audit.append("close_result", {"ticket": ticket, "result": res})
+        self._log("warn" if res.get("ok") else "error", f"LIVE close ticket={ticket} -> ok={res.get('ok')} {res.get('error') or ''}")
+        if not res.get("ok"):
+            return 502, {"ok": False, "error": f"Không đóng được vị thế {ticket}: {res.get('error') or 'unknown'}", "result": res}
+        return 200, {"ok": True, "result": res, "audit_id": audit_row.get("id")}
+
+    def live_close_all(self, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        payload = payload or {}
+        if not self.live_execution_enabled:
+            self.live_audit.append("close_all_rejected_disabled", {})
+            return 403, self._live_disabled_error()
+        ok, code, err = self._check_live_token(payload.get("token"))
+        if not ok:
+            self.live_audit.append("close_all_rejected_token", {"reason": err})
+            return code, {"ok": False, "error": err}
+        if payload.get("confirm") is not True:
+            return 400, {"ok": False, "error": "close_all yêu cầu confirm=true"}
+        symbol = str(payload.get("symbol") or "").strip()
+        whitelist = [str(s) for s in (self.live_cfg.get("symbol_whitelist") or [])]
+        if symbol and whitelist and symbol not in whitelist:
+            return 400, {"ok": False, "error": f"symbol ngoài whitelist: {symbol}"}
+        magic = int(self.live_cfg.get("magic", 0) or 0) if payload.get("only_magic", True) else 0
+        self.live_audit.append("close_all_attempt", {"symbol": symbol, "magic": magic})
+        res = self.live_broker.close_all(symbol, magic=magic)
+        audit_row = self.live_audit.append("close_all_result", {"symbol": symbol, "result": res})
+        self._log("warn", f"LIVE close_all symbol={symbol or '*'} -> closed={len(res.get('closed') or [])} errors={len(res.get('errors') or [])}")
+        if not res.get("ok"):
+            return 502, {"ok": False, "error": f"close_all có lỗi: {res.get('errors')}", "result": res}
+        return 200, {"ok": True, "result": res, "audit_id": audit_row.get("id")}
+
+    def live_readonly_positions(self) -> Dict[str, Any]:
+        """Read-only MT5 account/positions/orders snapshot (works even when execution is disabled)."""
+        snap = self.live_broker.read_snapshot()
+        return {**snap, "live_execution_enabled": self.live_execution_enabled}
 
     def update_config(self, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
         now = self.clock()
+        ac = payload.get("auto_cycle")
+        interval = payload.get("interval_sec")
+        if isinstance(ac, dict):
+            if "interval_sec" in ac:
+                interval = ac["interval_sec"]
+        # Validate auto interval before mutating anything.
+        if interval is not None:
+            try:
+                iv = int(interval)
+            except (TypeError, ValueError):
+                return 400, {"ok": False, "error": "interval_sec không hợp lệ"}
+            if iv < AUTO_MIN_INTERVAL or iv > AUTO_MAX_INTERVAL:
+                return 400, {"ok": False, "error": f"interval_sec phải trong khoảng {AUTO_MIN_INTERVAL}..{AUTO_MAX_INTERVAL}"}
         with self._lock:
             symbol = str(payload.get("symbol") or self.watched["symbol"]).strip()
             tf = str(payload.get("timeframe") or self.watched["timeframe"]).strip().upper()
@@ -506,67 +1007,124 @@ class TradingWebApp:
                 return 400, {"ok": False, "error": err}
             self.watched["symbol"] = symbol
             self.watched["timeframe"] = tf
-            ac = payload.get("auto_cycle")
-            interval = payload.get("interval_sec")
+            auto_changed = False
             if isinstance(ac, dict):
                 if "enabled" in ac:
                     self.auto_cycle["enabled"] = bool(ac["enabled"])
-                if "interval_sec" in ac:
-                    interval = ac["interval_sec"]
+                    auto_changed = True
+                if "symbols" in ac and isinstance(ac["symbols"], list):
+                    syms = [str(s) for s in ac["symbols"] if str(s) in self.symbols]
+                    if len(syms) != len(ac["symbols"]):
+                        return 400, {"ok": False, "error": "auto symbols chứa symbol không hợp lệ"}
+                    self.auto_cycle["symbols"] = syms
+                    auto_changed = True
+                if "auto_execute" in ac:
+                    self.auto_cycle["auto_execute"] = bool(ac["auto_execute"])
+                    auto_changed = True
             elif ac is not None:
                 self.auto_cycle["enabled"] = bool(ac)
+                auto_changed = True
             if interval is not None:
-                try:
-                    iv = int(interval)
-                except (TypeError, ValueError):
-                    return 400, {"ok": False, "error": "interval_sec không hợp lệ"}
-                if iv < 15 or iv > 3600:
-                    return 400, {"ok": False, "error": "interval_sec phải trong khoảng 15..3600"}
-                self.auto_cycle["interval_sec"] = iv
+                if int(interval) != self.auto_cycle["interval_sec"]:
+                    self.auto_cycle["interval_sec"] = int(interval)
+                    auto_changed = True
             if self.auto_cycle["enabled"]:
-                if not self.auto_cycle.get("next_cycle_at"):
+                if auto_changed or not self.auto_cycle.get("next_cycle_at"):
                     self.auto_cycle["next_cycle_at"] = now + self.auto_cycle["interval_sec"]
             else:
                 self.auto_cycle["next_cycle_at"] = None
             ac_state = dict(self.auto_cycle)
-        if ac is not None or interval is not None:
+        if auto_changed:
+            self._save_auto_config()
             self.memory.record_event("info", f"Cấu hình auto-cycle: {'BẬT' if ac_state['enabled'] else 'TẮT'} mỗi {ac_state['interval_sec']}s")
-        return 200, {"ok": True, "symbol": symbol, "timeframe": tf,
-                     "auto_cycle": {**ac_state, "remaining_sec": max(0, int(ac_state["next_cycle_at"] - now)) if ac_state.get("next_cycle_at") else None}}
+            self._log("info", f"auto config enabled={ac_state['enabled']} interval={ac_state['interval_sec']} symbols={ac_state.get('symbols')}")
+        auto_view = self._auto_view(now)
+        return 200, {"ok": True, "symbol": symbol, "timeframe": tf, "auto": auto_view, "auto_cycle": auto_view}
+
+    def set_auto(self, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        """POST /api/auto — {enabled, interval_sec?, symbols?, auto_execute?}."""
+        payload = payload or {}
+        if "enabled" not in payload and "interval_sec" not in payload and "symbols" not in payload:
+            return 400, {"ok": False, "error": "cần ít nhất enabled hoặc interval_sec"}
+        ac: Dict[str, Any] = {}
+        if "enabled" in payload:
+            ac["enabled"] = bool(payload["enabled"])
+        if "symbols" in payload:
+            if not isinstance(payload["symbols"], list):
+                return 400, {"ok": False, "error": "symbols phải là mảng"}
+            ac["symbols"] = payload["symbols"]
+        if "auto_execute" in payload:
+            ac["auto_execute"] = bool(payload["auto_execute"])
+        body: Dict[str, Any] = {"auto_cycle": ac}
+        if payload.get("interval_sec") is not None:
+            body["interval_sec"] = payload["interval_sec"]
+        code, res = self.update_config(body)
+        if code != 200:
+            return code, res
+        return 200, {"ok": True, "auto": res["auto"], "auto_cycle": res["auto"]}
+
+    def _auto_tick(self, now: Optional[float] = None) -> Dict[str, Any]:
+        """One scheduler step (pure-ish, testable with an injected clock)."""
+        now = self.clock() if now is None else float(now)
+        with self._lock:
+            enabled = bool(self.auto_cycle["enabled"])
+            due = self.auto_cycle.get("next_cycle_at")
+            interval = int(self.auto_cycle["interval_sec"])
+            watcher_tf = self.watched["timeframe"]
+            cool = float(self._fcc_cooldown_until or 0.0)
+            symbols = self._auto_symbols()
+            auto_execute = bool(self.auto_cycle.get("auto_execute", True))
+        result: Dict[str, Any] = {"ran": False, "launched": [], "skipped": None, "now": now}
+        if not enabled or not due:
+            return result
+        if cool and now < cool:
+            result["skipped"] = f"cooldown {int(cool - now)}s"
+            return result
+        if now < due:
+            return result
+        # No overlapping runs: if any auto job is still running, retry in 2s.
+        running = [j for j in list(self._jobs.values()) if j.get("status") == "running"]
+        if running:
+            with self._lock:
+                self.auto_cycle["next_cycle_at"] = now + 2
+            result["skipped"] = "council đang chạy — chờ xong"
+            return result
+        fcc = self._refresh_fcc_health(force=False)
+        if not fcc.get("healthy"):
+            self._note_fcc_result(ok=False, error=f"FCC OFFLINE: {fcc.get('error')}", now=now)
+            wait = max(10, int(self._fcc_cooldown_until - now))
+            with self._lock:
+                self.auto_cycle["next_cycle_at"] = self._fcc_cooldown_until
+            result["skipped"] = f"FCC offline — backoff {wait}s"
+            self.memory.record_event("warn", f"Auto-cycle: FCC OFFLINE — bỏ qua chu kỳ, backoff {wait}s", symbols[0] if symbols else "")
+            self._log("warn", f"auto tick skipped: FCC offline, backoff={wait}s")
+            self._save_auto_config()
+            return result
+        launched: List[str] = []
+        for sym in symbols:
+            if sym not in self.symbols:
+                continue
+            code, res = self.run_council_async(sym, watcher_tf, source="auto", auto_run=True)
+            if code == 202 and not res.get("dedup"):
+                launched.append(sym)
+            elif code == 202 and res.get("dedup"):
+                result.setdefault("dedup", []).append(sym)
+        with self._lock:
+            self.auto_cycle["next_cycle_at"] = now + interval
+            self.auto_cycle["last_cycle_at"] = now
+            self.auto_cycle["last_cycle_symbols"] = launched or symbols
+        self._save_auto_config()
+        result.update({"ran": True, "launched": launched})
+        self._log("info", f"auto tick launched={launched} interval={interval}s")
+        return result
 
     def _scheduler_loop(self) -> None:
-        offline_noted_at = 0.0
         while not self._stop.wait(0.3):
             try:
-                now = self.clock()
-                with self._lock:
-                    enabled = self.auto_cycle["enabled"]
-                    due = self.auto_cycle.get("next_cycle_at")
-                    symbol = self.watched["symbol"]
-                    tf = self.watched["timeframe"]
-                if not enabled or not due:
-                    continue
-                if now < due:
-                    continue
-                running = any(j.get("status") == "running" and j.get("symbol") == symbol and j.get("timeframe") == tf
-                              for j in list(self._jobs.values()))
-                if running:
-                    with self._lock:
-                        self.auto_cycle["next_cycle_at"] = now + 2
-                    continue
-                fcc = self._refresh_fcc_health(force=False)
-                if not fcc.get("healthy"):
-                    if now - offline_noted_at > 30:
-                        offline_noted_at = now
-                        self.memory.record_event("warn", "Auto-cycle: FCC OFFLINE — bỏ qua chu kỳ, chờ FCC trở lại", symbol)
-                    with self._lock:
-                        self.auto_cycle["next_cycle_at"] = now + min(10, self.auto_cycle["interval_sec"])
-                    continue
-                with self._lock:
-                    self.auto_cycle["next_cycle_at"] = now + self.auto_cycle["interval_sec"]
-                self.run_council_async(symbol, tf, source="auto")
+                self._auto_tick(self.clock())
             except Exception:  # noqa: BLE001
                 traceback.print_exc()
+                self._log("error", "scheduler loop exception: " + traceback.format_exc()[-400:])
                 time.sleep(0.5)
 
     # ---------------------------------------------------------------- paper
@@ -653,17 +1211,31 @@ class TradingWebApp:
 
     # ---------------------------------------------------------------- state
     def _journal(self, pv: Dict[str, Any], existing: Dict[str, Any]) -> Dict[str, Any]:
-        memory_outcomes = list(reversed(self.memory.recent_outcomes(15)))
+        memory_outcomes = list(reversed(self.memory.recent_outcomes(20)))
+        memory_lessons = self.memory.lessons(20) if hasattr(self.memory, "lessons") else []
         dca_lessons = []
+        dca_memory_count = None
+        council_feed_lines = None
         try:
-            dca_lessons = ((existing.get("dca_bot") or {}).get("memory") or {}).get("recent") or []
+            dca = existing.get("dca_bot") or {}
+            dca_lessons = (dca.get("memory") or {}).get("recent") or []
+            dca_memory_count = (dca.get("memory") or {}).get("count") or dca.get("memory_count")
+            council_feed_lines = dca.get("council_feed_lines")
         except Exception:  # noqa: BLE001
             dca_lessons = []
         return {
             "paper_trades": pv.get("closed", [])[:20],
             "memory_outcomes": memory_outcomes,
+            "memory_lessons": memory_lessons,
             "lessons": dca_lessons[:10],
             "stats": self.memory.stats(),
+            "paper_stats": {
+                "wins": pv["stats"].get("wins"), "losses": pv["stats"].get("losses"),
+                "winrate": pv["stats"].get("winrate"), "total_pnl": pv["stats"].get("total_pnl"),
+                "total_pnl_r": pv["stats"].get("total_pnl_r"), "streak": pv["stats"].get("streak"),
+            },
+            "dca_memory_count": dca_memory_count,
+            "dca_council_feed_lines": council_feed_lines,
         }
 
     def _council_block(self, existing: Dict[str, Any], fcc: Dict[str, Any], now: float) -> Dict[str, Any]:
@@ -673,28 +1245,37 @@ class TradingWebApp:
         with self._lock:
             latest = self._latest.get(key)
             running = next((j for j in self._jobs.values() if j.get("status") == "running" and j.get("symbol") == symbol and j.get("timeframe") == tf), None)
+            any_running = next((j for j in self._jobs.values() if j.get("status") == "running"), None)
             last_job = None
             for jid in reversed(self._job_order):
                 j = self._jobs.get(jid)
                 if j and j.get("symbol") == symbol and j.get("timeframe") == tf:
                     last_job = j
                     break
-            ac = dict(self.auto_cycle)
             running_count = sum(1 for j in self._jobs.values() if j.get("status") == "running")
-        hist = list(reversed(self.memory.recent_decisions(15)))
-        events = list(reversed(self.memory.recent_feed(18, symbol)))
-        ac_out = {
-            "enabled": ac["enabled"], "interval_sec": ac["interval_sec"],
-            "next_cycle_at": ac.get("next_cycle_at"),
-            "next_cycle_at_iso": _iso(ac["next_cycle_at"]) if ac.get("next_cycle_at") else None,
-            "remaining_sec": max(0, int(round(ac["next_cycle_at"] - now))) if (ac["enabled"] and ac.get("next_cycle_at")) else None,
-        }
+        hist = list(reversed(self.memory.recent_decisions(HISTORY_LIMIT)))
+        events = list(reversed(self.memory.recent_feed(25, symbol)))
+        ac_out = self._auto_view(now)
+        job_obj = None
+        jref = running or last_job or any_running
+        if jref is not None:
+            job_obj = {
+                "job_id": jref.get("job_id"), "symbol": jref.get("symbol"), "timeframe": jref.get("timeframe"),
+                "status": jref.get("status"), "trigger": jref.get("trigger"),
+                "started_at": jref.get("started_at"),
+                "elapsed_sec": round(max(0.0, (jref.get("finished_ts") or now) - float(jref.get("started_ts") or now)), 1),
+                "error": jref.get("error"),
+                "progress": "3 analyst → Execution Trader → Risk Manager…" if jref.get("status") == "running" else "hoàn tất",
+            }
         return {
             "status": "running" if running else ("done" if latest else "idle"),
-            "running": bool(running),
-            "job_id": running["job_id"] if running else (last_job["job_id"] if last_job else None),
+            "running": bool(running or any_running),
+            "running_symbols": [j.get("symbol") for j in self._jobs.values() if j.get("status") == "running"],
+            "job_id": (running or any_running or last_job or {}).get("job_id") if (running or any_running or last_job) else None,
+            "job": job_obj,
             "latest": latest,
             "history": hist,
+            "history_limit": HISTORY_LIMIT,
             "auto_cycle": ac_out,
             "fcc": fcc,
             "pending_jobs": running_count,
@@ -779,12 +1360,22 @@ class TradingWebApp:
                 "bars_count", "forming_last", "as_of", "age_sec", "stale", "note", "fetched_at", "latency_ms",
                 "feed_detail", "other_quotes", "cache_age_sec")}
             indicators = md.get("indicators") or {}
+        armed = self._live_session_armed()
+        live_info = self.live_status()
         safety = {
             "paper_default": True, "live_requires_double_confirm": True,
             "live_confirm_phrase": self.live_confirm_phrase,
+            "live_execution_confirm_phrase": self.live_execution_phrase,
             "live_execution_enabled": self.live_execution_enabled,
-            "live_execution_active": False, "live_read_only": True,
-            "live_note": "Chế độ LIVE chỉ hiển thị dữ liệu broker ở dạng read-only (MT5). Không có lệnh thật nào được gửi từ app này.",
+            "live_execution_active": armed,
+            "live_session_armed": armed,
+            "live_armed_until": _iso(self._live_token_expires) if armed else None,
+            "live_armed_remaining_sec": max(0, int(self._live_token_expires - now)) if armed else 0,
+            "live_read_only": not armed,
+            "live_note": ("LIVE EXECUTION đang BẬT (do cấu hình) — mọi lệnh thật yêu cầu chế độ LIVE + arm + mật mã + risk gate."
+                          if self.live_execution_enabled else
+                          "LIVE EXECUTION đang tắt để an toàn. Chế độ LIVE chỉ hiển thị dữ liệu MT5 read-only."),
+            "live_risk_gates": live_info.get("risk_gates"),
         }
         mt5_info = {
             "python": self.market.find_mt5_python() if hasattr(self.market, "find_mt5_python") else None,
@@ -792,15 +1383,19 @@ class TradingWebApp:
             "source": md.get("source") if md else None,
             "error": getattr(self.market, "_last_error", None),
             "read_only": True,
+            "orders": (md.get("live_orders") or []) if md else [],
         }
         council_block = self._council_block(existing, fcc, now)
         latest = council_block.get("latest")
+        auto_block = self._auto_view(now)
         return {
             "ok": True, "app": {"name": APP_NAME, "version": APP_VERSION},
             "server_time": _iso(time.time()), "server_epoch": time.time(),
             "uptime_sec": int(time.time() - self._started_at),
             "mode": self.mode,
             "safety": safety,
+            "live": live_info,
+            "auto": auto_block,
             "watched": {"symbol": symbol, "timeframe": tf},
             "symbols": [{"symbol": s["symbol"], "label": s.get("label", s["symbol"])} for s in self.cfg.get("symbols", [])],
             "timeframes": self.timeframes,
@@ -811,6 +1406,7 @@ class TradingWebApp:
                 "floating_pnl": pv["floating_pnl"], "initial_balance": pv["initial_balance"],
                 "live_readonly": md.get("live_account") if md else None,
                 "live_positions": (md.get("live_positions") or []) if md else [],
+                "live_orders": (md.get("live_orders") or []) if md else [],
             },
             "positions": pv["positions"],
             "orders": pv["orders"],

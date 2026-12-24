@@ -206,6 +206,11 @@ class PaperBroker:
                 return None, "SELL requires tp < entry"
         now = self.clock()
         with self._lock:
+            did = payload.get("decision_id") or (decision or {}).get("id")
+            if did and any(p.get("decision_id") == did for p in self.state["positions"]):
+                return None, f"decision already has an open paper position: {did}"
+            if did and any(t.get("decision_id") == did for t in self.state.get("closed", [])):
+                return None, f"decision already traded and closed: {did}"
             eq = self._equity_locked(quotes)
             self._roll_day(eq)
             pid = "pp_" + uuid.uuid4().hex[:10]
@@ -252,6 +257,26 @@ class PaperBroker:
             self._save()
             return trade, None
 
+    def close_symbol(self, symbol: str, quotes: Dict[str, Dict[str, Any]], reason: str = "COUNCIL_CLOSE") -> List[Dict[str, Any]]:
+        """Close every open PAPER position for ``symbol`` at the current market price."""
+        trades: List[Dict[str, Any]] = []
+        with self._lock:
+            keep: List[Dict[str, Any]] = []
+            for pos in self.state["positions"]:
+                if pos.get("symbol") != symbol:
+                    keep.append(pos)
+                    continue
+                bid, ask = self._quote(quotes, pos["symbol"])
+                exit_price = bid if pos["side"] == "BUY" else ask
+                if exit_price <= 0:
+                    exit_price = _f(pos.get("entry"))
+                trades.append(self._close_locked(pos, exit_price, reason))
+            if trades:
+                self.state["positions"] = keep
+                self._sync_curve_locked(quotes)
+                self._save()
+        return trades
+
     def _close_locked(self, pos: Dict[str, Any], exit_price: float, reason: str) -> Dict[str, Any]:
         now = self.clock()
         direction = 1.0 if pos["side"] == "BUY" else -1.0
@@ -269,7 +294,11 @@ class PaperBroker:
             "entry": pos["entry"], "exit": round(_f(exit_price), 6),
             "sl": pos.get("sl"), "tp": pos.get("tp"),
             "pnl": pnl, "pnl_r": pnl_r, "outcome": outcome,
-            "exit_reason": reason, "exit_reason_vi": {"SL_HIT": "Chạm Stop Loss", "TP_HIT": "Chạm Take Profit", "MANUAL_CLOSE": "Đóng thủ công"}.get(reason, reason),
+            "exit_reason": reason, "exit_reason_vi": {
+                "SL_HIT": "Chạm Stop Loss", "TP_HIT": "Chạm Take Profit", "MANUAL_CLOSE": "Đóng thủ công",
+                "COUNCIL_CLOSE": "Hội đồng ra lệnh CLOSE", "COUNCIL_HOLD": "Hội đồng khuyến nghị HOLD — đóng an toàn",
+                "RESET": "Đặt lại tài khoản",
+            }.get(reason, reason),
             "opened_at": pos.get("opened_at"), "opened_ts": pos.get("opened_ts"),
             "closed_at": _iso(now), "closed_ts": now,
             "decision_id": pos.get("decision_id"), "source": pos.get("source"),
@@ -307,6 +336,19 @@ class PaperBroker:
             wins = sum(1 for t in closed if t.get("outcome") == "WIN")
             losses = sum(1 for t in closed if t.get("outcome") == "LOSS")
             total_pnl = round(sum(_f(t.get("pnl")) for t in closed), 4)
+            total_r = round(sum(_f(t.get("pnl_r")) for t in closed), 4)
+            streak = 0
+            for t in reversed(closed):
+                if t.get("outcome") == "WIN":
+                    if streak < 0:
+                        break
+                    streak += 1
+                elif t.get("outcome") == "LOSS":
+                    if streak > 0:
+                        break
+                    streak -= 1
+                else:
+                    break
             return {
                 "initial_balance": self.initial_balance,
                 "currency": self.currency,
@@ -327,6 +369,8 @@ class PaperBroker:
                     "wins": wins, "losses": losses,
                     "winrate": round(wins / (wins + losses), 3) if (wins + losses) else 0.0,
                     "total_closed": len(closed), "total_pnl": total_pnl,
+                    "total_pnl_r": total_r, "streak": streak,
+                    "avg_r": round(total_r / len(closed), 4) if closed else 0.0,
                     "open_positions": len(positions),
                     "trades_today": int(day.get("trades") or 0),
                     "realized_today": round(_f(day.get("realized")), 4),

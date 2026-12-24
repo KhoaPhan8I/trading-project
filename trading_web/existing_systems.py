@@ -116,6 +116,34 @@ def read_jsonl_last(path: str, n: int = 5, max_bytes: int = 96000) -> List[Dict[
         return []
 
 
+def _count_lines_cached(path: str, ttl: float = 5.0) -> Optional[int]:
+    """Total line count of a text/JSONL file (cached by mtime+size; None if missing)."""
+    key = _stat_key(path)
+    if key is None:
+        return None
+    now = time.time()
+    cache_key = "lines:" + path
+    with _LOCK:
+        c = _FILE_CACHE.get(cache_key)
+        if c and c.get("key") == key and (now - c.get("ts", 0)) < ttl:
+            return c.get("value")
+    try:
+        n = 0
+        with open(path, "rb") as fh:
+            while True:
+                chunk = fh.read(1024 * 1024)
+                if not chunk:
+                    break
+                n += chunk.count(b"\n")
+        if n == 0 and os.path.getsize(path) > 0:
+            n = 1
+    except Exception:  # noqa: BLE001
+        n = None
+    with _LOCK:
+        _FILE_CACHE[cache_key] = {"key": key, "ts": now, "value": n}
+    return n
+
+
 def _num(v: Any) -> Optional[float]:
     try:
         f = float(v)
@@ -234,11 +262,15 @@ def _collect_dca_bot(cfg: Dict[str, Any], now: float) -> Dict[str, Any]:
         out["council_cache_entries"] = None
     out["council_latest_by_symbol"] = cache_summary or None
 
-    feed = read_jsonl_last(os.path.join(dca_dir, "agi_council_feed.jsonl"), n=3)
+    feed_path = os.path.join(dca_dir, "agi_council_feed.jsonl")
+    feed_count = _count_lines_cached(feed_path, ttl)
+    feed = read_jsonl_last(feed_path, n=3)
+    out["council_feed_lines"] = feed_count
     if feed:
         last = feed[-1]
         out["council_feed"] = {
             "count_last_read": len(feed),
+            "total_lines": feed_count,
             "last": {
                 "ts": last.get("ts"),
                 "symbol": last.get("symbol"),
@@ -254,7 +286,9 @@ def _collect_dca_bot(cfg: Dict[str, Any], now: float) -> Dict[str, Any]:
     else:
         out["council_feed"] = None
 
-    mem = read_jsonl_last(os.path.join(dca_dir, "agi_memory.jsonl"), n=8)
+    mem_path = os.path.join(dca_dir, "agi_memory.jsonl")
+    mem_count = _count_lines_cached(mem_path, ttl)
+    mem = read_jsonl_last(mem_path, n=8)
     if mem:
         lessons = []
         for m in reversed(mem):
@@ -268,9 +302,9 @@ def _collect_dca_bot(cfg: Dict[str, Any], now: float) -> Dict[str, Any]:
                 "root_cause": (str(m.get("root_cause") or ""))[:200] or None,
                 "source": "dca-bot/agi_memory.jsonl",
             })
-        out["memory"] = {"recent": lessons, "count_last_read": len(mem)}
+        out["memory"] = {"recent": lessons, "count_last_read": len(mem), "count": mem_count}
     else:
-        out["memory"] = None
+        out["memory"] = {"recent": [], "count_last_read": 0, "count": mem_count} if mem_count else None
 
     for key, fname in (("xau", "xau_scalper.log"), ("btc", "btc_scalper.log")):
         p = os.path.join(dca_dir, fname)

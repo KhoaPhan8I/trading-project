@@ -122,9 +122,10 @@
             <option value="60">60s</option>
             <option value="120">120s</option>
             <option value="300">300s</option>
-            <option value="900">900s</option>
+            <option value="600">600s</option>
           </select>
           <span class="countdown" id="auto-countdown">—</span>
+          <span class="auto-extra" id="auto-extra"></span>
         </div>
         <div class="brain-tabs">
           <button class="tab-btn active" data-action="brain-tab" data-tab="events">Sự kiện</button>
@@ -169,8 +170,24 @@
         <div id="risk-veto" class="risk-veto"></div>
         <div class="risk-limits" id="risk-limits"></div>
         <div class="panel-subhead">BÀI HỌC &amp; KÝ ỨC GIAO DỊCH</div>
+        <div id="journal-stats" class="journal-stats"></div>
         <div id="journal-list" class="journal-list"></div>
       </aside>
+
+      <section class="panel live-exec-panel" id="live-exec-panel">
+        <div class="panel-head">
+          <div class="panel-title">LIVE EXECUTION · MT5 (THẬT)
+            <span class="badge sm" id="live-exec-badge">…</span>
+            <span class="muted small" id="live-exec-mode"></span>
+          </div>
+          <div class="live-exec-actions">
+            <button class="btn btn-sm btn-danger" id="btn-live-exec-arm" data-action="open-live-exec-modal" title="Bật LIVE execution">BẬT LIVE EXECUTION</button>
+            <button class="btn btn-sm btn-ghost hidden" id="btn-live-exec-disarm" data-action="disarm-live-exec" title="Tắt phiên LIVE execution">DISARM</button>
+            <button class="btn btn-sm btn-danger hidden" id="btn-live-close-all" data-action="live-close-all" title="Đóng tất cả vị thế MT5 của app này">ĐÓNG TẤT CẢ</button>
+          </div>
+        </div>
+        <div id="live-exec-body" class="live-exec-body"></div>
+      </section>
 
       <section class="panel systems-panel">
         <div class="panel-head">
@@ -183,7 +200,7 @@
     </main>
 
     <footer class="footer">
-      <span>AGI Trading Terminal v1.0.0 · cục bộ trên 127.0.0.1 · không lệnh thật</span>
+      <span>AGI Trading Terminal v2.0.0 · cục bộ trên 127.0.0.1 · PAPER mặc định · LIVE execution tắt an toàn</span>
       <span id="footer-status">—</span>
     </footer>
   </div>

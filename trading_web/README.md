@@ -2,7 +2,7 @@
 
 Web app giao dịch **riêng** (browser UI + backend cục bộ), **không phải EA/chart MT5**. Ứng dụng tổng hợp dữ liệu thị trường thật từ MetaTrader 5 (read-only) và các hệ thống đang chạy sẵn trên máy (`dca-bot`, `gold_trading_system daemon`, FCC gateway `:8082`, Laya `:8090`, onchart bridge `:8099`), đưa qua **Hội đồng AGI 5 agent** (3 analyst → Execution Trader → Risk Manager veto deterministic) và cho phép **giao dịch PAPER mô phỏng** an toàn.
 
-> **Mặc định luôn là PAPER.** App **không có đường nào gửi lệnh thật** ra broker. Chế độ LIVE chỉ là *read-only* và yêu cầu xác nhận 2 lớp.
+> **Mặc định luôn là PAPER.** Vòng lặp AUTO tự chạy hội đồng và tự giao dịch **PAPER** (mở/đóng theo SL/TP hoặc quyết định CLOSE/HOLD, ghi outcome + bài học). **LIVE execution (gửi lệnh thật qua MT5) đã được xây dựng nhưng TẮT mặc định** (`safety.live_execution_enabled=false`) — muốn bật phải sửa config/env, xác nhận 2 lớp, nhập cụm từ `XAC NHAN LIVE`, và mọi lệnh vẫn phải qua risk gate deterministic + ghi audit log. Xem mục 5.
 
 ---
 
@@ -11,7 +11,11 @@ Web app giao dịch **riêng** (browser UI + backend cục bộ), **không phả
 Yêu cầu: Python 3.11+ (đã kiểm chứng trên Python 3.14). **Không cần cài thêm package** — backend + frontend đều dùng thư viện chuẩn (stdlib) và vanilla JS, không CDN, không build step.
 
 ```powershell
-# Từ thư mục repo
+# Cách 1 — script khởi động (tự lấy đường dẫn repo hiện tại, chạy được từ mọi bản copy)
+python run_server.py
+# hoặc: .\start_server.bat
+
+# Cách 2 — module
 python -m trading_web.server
 ```
 
@@ -20,15 +24,41 @@ Mở trình duyệt: **http://127.0.0.1:8788**
 Tùy chọn:
 
 ```powershell
-python -m trading_web.server --port 8790                  # cổng khác nếu 8788 bận
-python -m trading_web.server --source demo                # luôn dùng dữ liệu DEMO (không gọi MT5)
-python -m trading_web.server --state-dir .\data\tw_test   # đổi thư mục state (paper, memory)
-python -m trading_web.server --open                       # tự mở trình duyệt
+python run_server.py --port 8790                  # cổng khác nếu 8788 bận
+python run_server.py --source demo                # luôn dùng dữ liệu DEMO (không gọi MT5)
+python run_server.py --state-dir .\data\tw_test   # đổi thư mục state (paper, memory, auto_config, audit)
+python run_server.py --open                       # tự mở trình duyệt
+python run_server.py --no-scheduler               # tắt scheduler auto-cycle (vẫn gọi API được)
 ```
 
 - Cổng mặc định **8788** (cấu hình `port` trong `trading_web/config.json`; nếu bận server tự chọn cổng trống kế tiếp và in ra URL thực).
-- Bind mặc định `127.0.0.1` (chỉ cục bộ). State mặc định: `data/trading_web/` (đã nằm trong `.gitignore` của repo).
-- Biến môi trường: `TRADING_WEB_PORT`, `TRADING_WEB_HOST`, `TRADING_WEB_STATE_DIR`, `TRADING_WEB_CONFIG`, `TRADING_WEB_SOURCE=demo`, `TRADING_WEB_DCA_BOT_DIR`, `GOLD_WORKSPACE_ROOT`, `TRADING_WEB_MT5_PYTHON`, `TRADING_WEB_QUIET=1`.
+- Bind mặc định `127.0.0.1` (chỉ cục bộ). State mặc định: `data/trading_web/` (đã nằm trong `.gitignore` của repo); log ứng dụng: `data/trading_web/logs/app.log`.
+- Không hardcode đường dẫn worktree: `run_server.py`/`start_server.bat` tự tính repo root từ vị trí file, config đọc cạnh package `trading_web/config.json`, state ở `<repo>/data/trading_web`.
+- Biến môi trường: `TRADING_WEB_PORT`, `TRADING_WEB_HOST`, `TRADING_WEB_STATE_DIR`, `TRADING_WEB_CONFIG`, `TRADING_WEB_SOURCE=demo`, `TRADING_WEB_DCA_BOT_DIR`, `GOLD_WORKSPACE_ROOT`, `TRADING_WEB_MT5_PYTHON`, `TRADING_WEB_QUIET=1`, `TRADING_WEB_LIVE_EXECUTION_ENABLED=1` (bật LIVE execution — chỉ khi thật sự muốn giao dịch thật).
+
+### Bảng tuỳ chọn `config.json` (chính)
+
+| Khoá | Mặc định | Ý nghĩa |
+|---|---|---|
+| `port` / `host` | `8788` / `127.0.0.1` | Địa chỉ bind HTTP (chỉ cục bộ) |
+| `default_symbol` / `default_timeframe` | `XAUUSDc` / `M5` | Cặp & khung mặc định |
+| `symbols[]` | XAUUSDc, BTCUSDc | Metadata symbol (digits, point, tick_size/value, lot_min/step/max…) |
+| `paper.initial_balance` / `currency` | `10000` / `USD` | Tài khoản PAPER khởi điểm |
+| `risk.*` | xem file | Ngưỡng Risk Manager deterministic (max_risk_pct, hard_max_risk_pct, daily_loss_stop_pct, max_positions, max_spread_points, max_daily_trades, min_confidence, max_uncertainty, min_rr, ATR bounds, max_lot…) |
+| `risk_by_symbol` | XAU/BTC spread | Ghi đè ngưỡng theo symbol |
+| `auto_cycle.enabled` | `false` | Bật/tắt vòng lặp AUTO (có thể đổi runtime qua `/api/auto`; trạng thái được lưu `auto_config.json`) |
+| `auto_cycle.interval_sec` | `60` | Chu kỳ AUTO (30–600 giây) |
+| `auto_cycle.symbols` | `[]` | Danh sách symbol AUTO chạy (rỗng = symbol đang xem) |
+| `auto_cycle.auto_execute` | `true` | Tự mở/đóng lệnh PAPER theo verdict khi AUTO chạy |
+| `safety.live_execution_enabled` | `false` | **Công tắc tổng LIVE execution (mặc định TẮT)**; env `TRADING_WEB_LIVE_EXECUTION_ENABLED=1` ghi đè |
+| `safety.live_confirm_phrase` | `LIVE READ-ONLY` | Cụm từ xác nhận chế độ LIVE read-only |
+| `safety.live_execution_confirm_phrase` | `XAC NHAN LIVE` | Cụm từ xác nhận arm phiên giao dịch thật |
+| `live.symbol_whitelist` | XAU/BTC | Whitelist symbol được phép giao dịch thật |
+| `live.max_risk_pct` / `daily_loss_stop_pct` / `max_positions` / `max_spread_points` / `max_volume` | `0.5` / `3.0` / `2` / `350` / `1.0` | Risk gate deterministic cho lệnh thật (SL bắt buộc) |
+| `live.magic` / `deviation` / `token_ttl_sec` | `20261224` / `20` / `600` | Magic number, slippage, thời hạn token phiên arm |
+| `live.backoff_base_sec` / `backoff_max_sec` | `15` / `300` | Backoff/cooldown scheduler khi FCC lỗi liên tiếp |
+| `sources.*` | xem file | Đường dẫn đọc read-only dca-bot / gold daemon, URL health FCC/Laya/bridge |
+| `mt5.enabled` / `python_candidates` | `true` / `C:\Python314\python.exe` | Bật probe read-only + interpreter có package MetaTrader5 |
 
 ---
 
@@ -39,25 +69,28 @@ python -m trading_web.server --open                       # tự mở trình duy
 │ Header: symbol/tf, bid/ask/spread, badges FCC/MT5/nguồn/latency, PAPER|LIVE, equity/balance/PnL   │
 │ Chart: nến canvas + volume + EMA20/50 + RSI/ATR/ADX + entry/SL/TP + markers + zoom/pan/crosshair  │
 │ AGI Brain: votes, regime, confidence/uncertainty, action, entry/SL/TP/lot, rationale, 5 agent      │
-│ Positions/Orders/History/Live MT5 (read-only) · Risk gates + equity sparkline + journal lessons    │
+│ AUTO server-side: toggle + đếm ngược/backoff · Decisions 50 chi tiết · LIVE EXECUTION (TẮT default)│
+│ Positions/Orders/History/Live MT5 read-only (positions+orders) · Risk gates + equity + memory stats│
 │ Systems strip: dca-bot XAU/BTC · gold_trading_system daemon · services · council feed (read-only)  │
 └───────────────▲───────────────────────────────────────────────────────────────┬────────────────────┘
                 │ fetch JSON (polling 2.5s state / 6s candles / 0.7s job)       │ POST actions
 ┌───────────────┴──────────────────── trading_web/server.py (stdlib ThreadingHTTPServer) ───────────┐
-│ REST /api/health /api/state /api/candles /api/council/* /api/mode /api/config /api/paper/*        │
+│ REST /api/health /api/state /api/candles /api/council/* /api/auto /api/mode /api/config /api/paper/*│
+│ /api/live/{status,positions,audit,arm,disarm,order,close,close_all}                               │
 └───────────────▲───────────────────────────────────────────────────────────────┬────────────────────┘
                 │                                                               │
 ┌───────────────┴──────────── trading_web/app.py (TradingWebApp) ───────────────┴────────────────────┐
-│ State aggregation · Council job queue (ThreadPoolExecutor, 202 + poll) · auto-cycle scheduler       │
-│ Safety mode PAPER/LIVE(read-only) · Paper order flow · event/memory log                            │
+│ State aggregation · Council job queue (202 + poll, dedupe) · AUTO scheduler (multi-symbol, backoff)│
+│ Safety PAPER/LIVE + LIVE execution gates (disabled default: env/config + arm token + risk gates)   │
+│ Paper auto-open/close (SL/TP, CLOSE/HOLD) · outcome/lesson memory · atomic persistence · audit log │
 ├───────────────┬─────────────────────┬───────────────────────┬──────────────────────────────────────┤
-│ market.py     │ paper.py            │ existing_systems.py   │ onchart_bridge/ (vendored)           │
-│ MarketService │ PaperBroker         │ read-only adapters    │ council.py · risk.py · schema.py     │
-│ source chain  │ positions/orders/   │ dca-bot files · gold  │ indicators.py · fcc_client.py        │
-│ MT5→feed→DEMO │ SL/TP auto-close    │ daemon hb/sqlite ·    │ memory.py · skills_loader.py         │
-│               │ equity curve        │ service health        │ skills/*/SKILL.md                    │
+│ market.py     │ paper.py            │ existing_systems.py   │ live_broker.py · mt5_trade.py        │
+│ MarketService │ PaperBroker         │ read-only adapters    │ LiveBroker · evaluate_live_order     │
+│ MT5→feed→DEMO │ close_symbol/stats  │ dca-bot files · gold  │ LiveAuditLog · gated MT5 executor    │
+│               │ SL/TP auto-close    │ daemon hb/sqlite ·    │ onchart_bridge/ (vendored)           │
+│               │ equity curve        │ service health        │ council/risk/schema/memory/skills    │
 ├───────────────┴─────────────────────┴───────────────────────┴──────────────────────────────────────┤
-│ mt5_probe.py (subprocess read-only) ── C:\Python314\python.exe + MetaTrader5 → JSON                │
+│ mt5_probe.py (read-only subprocess) ── C:\Python314\python.exe + MetaTrader5 → JSON                │
 └──────────────────────────────────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -79,7 +112,7 @@ Mỗi payload `/api/state`, `/api/candles` đều có `source`, `source_label`, 
 |---|---|---|
 | **FCC gateway** `127.0.0.1:8082` (`repos/free-claude-code`) | `FCCClient` gọi `/health` và `/v1/messages` cho hội đồng | Badge `FCC LIVE · <model>` / `FCC OFFLINE`, panel AGI Brain |
 | **onchart_agi/bridge** (commit `2cfa030`, worktree `onchart-agi`) | Vendor `council.py`, `risk.py`, `schema.py`, `indicators.py`, `fcc_client.py`, `memory.py`, `skills_loader.py` vào `trading_web/onchart_bridge/` (xem `PROVENANCE.md`) + 5 `SKILL.md`; dùng trực tiếp `council.run_council`, `risk.evaluate_risk`, `MemoryStore`, `SkillLoader` | AGI Brain, risk veto, journal/memory |
-| **MetaTrader 5 terminal** (`C:\Program Files\MetaTrader 5 - Pro`) | `mt5_probe.py` subprocess read-only: quote bid/ask/spread, nến M1..H4, account info, positions (read-only) | Chart, header, tab "Live MT5", account read-only |
+| **MetaTrader 5 terminal** (`C:\Program Files\MetaTrader 5 - Pro`) | `mt5_probe.py` subprocess **read-only**: quote bid/ask/spread, nến M1..H4, account info, positions + orders (read-only). Gửi lệnh thật chỉ qua `live_broker.py` + `mt5_trade.py` khi LIVE execution được bật + arm + qua risk gate (mặc định TẮT) | Chart, header, tab "Live MT5" (vị thế + lệnh chờ + PnL), panel LIVE EXECUTION |
 | **dca-bot** `C:\Users\khoa phan\orca\dca-bot` | Đọc telemetry/state của `xau_scalper`, `btc_scalper`; `agi_council_cache.json` (mới nhất theo symbol), `agi_council_feed.jsonl` (tail), `agi_memory.jsonl` (bài học), tail log | Card `dca-bot · XAUUSDc/BTCUSDc`, feed box, journal |
 | **gold_trading_system daemon** (`data/autonomous_daemon_heartbeat.json`, `_status.json`, `data/gold_trading_state.db`) | Tự dò runtime dir (env `GOLD_WORKSPACE_ROOT` → config → repo → thư mục sibling); đọc heartbeat, metrics, last_cycle_summary, guardian actions; sqlite `mode=ro` đọc `live_executions`, `audit_events` | Card `gold_trading_system · daemon`, feed box audit |
 | **Laya :8090**, **onchart bridge :8099** | Health check HTTP (cache 5s) | Card "Dịch vụ cục bộ" |
@@ -93,24 +126,38 @@ Adapter trong `existing_systems.py` **chống lỗi tuyệt đối**: thiếu fi
 
 - **Header**: tên app, chọn cặp (`XAUUSDc`, `BTCUSDc`), khung (`M1/M5/M15/M30/H1/H4`), bid/ask/spread/% thay đổi, badge **FCC LIVE/OFFLINE + model**, badge **nguồn dữ liệu** (MT5 LIVE / DEMO…), **MT5 BRIDGE · READ-ONLY**, latency, pill **PAPER** / **LIVE · READ-ONLY**, equity / số dư / floating PnL PAPER + dòng tài khoản MT5 read-only.
 - **Biểu đồ nến canvas** (tự vẽ, không thư viện/CDN): nến + volume, EMA20/50, readout RSI14/ATR14/ADX14/xu hướng, đường Entry/SL/TP từ quyết định hội đồng hoặc vị thế PAPER, marker BUY/SELL/EXIT, zoom bằng nút/cuộn chuột, kéo pan, double-click reset, crosshair + OHLC tooltip; watermark DEMO rõ ràng khi không phải dữ liệu live.
-- **AGI Brain**: phiếu hội đồng TĂNG/GIẢM/TRUNG LẬP, regime, 3 gauge (tin cậy / bất định / đồng thuận), action badge BUY/SELL/WAIT/HOLD/CLOSE + chip RISK VETO, plan Entry/SL/TP/Lot/Rủi ro/R:R, luận điểm tiếng Việt, box lý do veto, breakdown 5 agent (Cấu trúc thị trường, Động lượng/Biến động, Bối cảnh/Tâm lý, Giám đốc Rủi ro, Execution Trader) kèm stance/confidence/model/latency/key factors, nút **CHẠY HỘI ĐỒNG NGAY**, toggle **Auto-cycle** + chọn chu kỳ + đếm ngược, log **Sự kiện** / **Lịch sử quyết định**, nút **VÀO LỆNH PAPER** (chỉ bật khi BUY/SELL đã được Risk Manager phê duyệt).
-- **Vị thế & Lệnh**: tab Vị thế PAPER (PnL, SL/TP, nút Đóng), Lệnh, Lịch sử đóng, Live MT5 (read-only); ô **PAPER nhanh** MUA/BÁN lot + SL/TP (vẫn chịu hard risk cap 1%/lệnh khi có SL); nút đặt lại tài khoản PAPER.
-- **Rủi ro & Tài khoản**: 4 cổng (dừng lỗ ngày, bộ lọc spread, số vị thế, số lệnh/ngày) + limits chi tiết, box veto gần nhất, **equity sparkline**, danh sách **bài học & ký ức** (memory outcomes PAPER + lessons dca-bot).
-- **Hệ thống có sẵn trên máy**: card dca-bot XAU/BTC (telemetry, council judge, ML p_win…), card gold daemon (trạng thái, metrics, quote, cycle, risk venue + lý do chặn, DB read-only), card dịch vụ + MT5 read-only, feed box council feed/memory dca-bot + audit/live executions của gold daemon.
-- **Responsive**: ≥1420px 2 cột (chart + brain), tự xếp 1 cột dưới 1180px, mobile ≤860px/520px.
+- **AGI Brain**: phiếu hội đồng TĂNG/GIẢM/TRUNG LẬP, regime, 3 gauge (tin cậy / bất định / đồng thuận), action badge BUY/SELL/WAIT/HOLD/CLOSE + chip RISK VETO, plan Entry/SL/TP/Lot/Rủi ro/R:R, luận điểm tiếng Việt, box lý do veto, breakdown 5 agent (Cấu trúc thị trường, Động lượng/Biến động, Bối cảnh/Tâm lý, Giám đốc Rủi ro, Execution Trader) kèm stance/confidence/uncertainty/model/latency/key factors, nút **CHẠY HỘI ĐỒNG NGAY**, **toggle Auto-cycle (server-side, lưu bền)** + chọn chu kỳ 30–600s + đếm ngược / trạng thái FCC backoff, log **Sự kiện** / **Lịch sử quyết định** (50 quyết định gần nhất, **bấm để mở chi tiết** từng agent, risk check/veto, thực thi AUTO, kết quả PnL/R nếu đã đóng), nút **VÀO LỆNH PAPER** (chỉ bật khi BUY/SELL đã được Risk Manager phê duyệt).
+- **Vòng lặp AUTO PAPER (server-side)**: khi bật AUTO, scheduler chạy hội đồng theo chu kỳ cho symbol đã chọn (mặc định symbol đang xem, có thể cấu hình nhiều symbol); verdict BUY/SELL đã duyệt → tự mở vị thế PAPER với entry/SL/TP/lot của hội đồng; vị thế được mark-to-market theo tick thị trường, tự đóng khi chạm SL/TP hoặc khi hội đồng ra **CLOSE/HOLD**; ghi outcome + bài học (memory) và gắn kết quả vào lịch sử quyết định; equity/balance/winrate/streak/tổng R cập nhật. Chống chạy trùng (dedupe/no overlap), fail-closed WAIT khi lỗi, **backoff/cooldown** khi FCC lỗi liên tiếp. Toàn bộ state (paper, equity curve, decisions, outcomes, auto config, latest verdicts) ghi atomic và khôi phục sau restart.
+- **Vị thế & Lệnh**: tab Vị thế PAPER (PnL, SL/TP, nút Đóng), Lệnh, Lịch sử đóng, **Live MT5 (read-only)** hiển thị vị thế THẬT (ticket/symbol/side/lot/entry/giá hiện tại/SL/TP/PnL/magic) + **lệnh chờ** + tổng PnL floating; ô **PAPER nhanh** MUA/BÁN lot + SL/TP (vẫn chịu hard risk cap 1%/lệnh khi có SL); nút đặt lại tài khoản PAPER.
+- **LIVE EXECUTION · MT5 (panel riêng, mặc định TẮT)**: badge `ĐANG TẮT ĐỂ AN TOÀN`, nút bật **disabled** với tooltip `đang tắt để an toàn`; khi cấu hình bật + chế độ LIVE: modal **xác nhận 2 lớp** + gõ đúng `XAC NHAN LIVE` để arm phiên (token có TTL, chỉ giữ trong tab), sau đó mở form gửi lệnh thật (SL bắt buộc) + nút đóng vị thế thật / đóng tất cả; hiển thị risk gates + audit log gần nhất (`live_audit.jsonl`).
+- **Rủi ro & Tài khoản**: 4 cổng (dừng lỗ ngày, bộ lọc spread, số vị thế, số lệnh/ngày) + limits chi tiết, box veto gần nhất, **equity sparkline**, **bảng thống kê ký ức** (số outcomes, thắng/thua, winrate, tổng PnL R, streak, PnL đóng, số dòng `agi_memory.jsonl` và `agi_council_feed.jsonl` của dca-bot), danh sách **bài học** (memory outcomes PAPER + lessons dca-bot).
+- **Hệ thống có sẵn trên máy**: card dca-bot XAU/BTC (telemetry, council judge, ML p_win…), card gold daemon (trạng thái, metrics, quote, cycle, risk venue + lý do chặn, DB read-only), card dịch vụ (FCC health/latency/model, Laya, onchart bridge) + MT5 read-only, feed box council feed/memory dca-bot + audit/live executions của gold daemon.
+- **Responsive**: 2 cột ở 1366×768 & 1920×1080, tự xếp 1 cột dưới 1180px, mobile ≤860px/520px.
 
 ---
 
-## 5. Safety modes — PAPER mặc định, LIVE read-only
+## 5. Safety modes — PAPER mặc định; LIVE execution TẮT mặc định
 
 | Chế độ | Ý nghĩa | Điều kiện |
 |---|---|---|
-| **PAPER** (mặc định mỗi lần khởi động) | Mọi lệnh là mô phỏng (`paper.py`), lưu `data/trading_web/paper.json`; balance khởi điểm $10,000; SL/TP tự đóng khi chạm giá thị trường; đóng lệnh ghi outcome + bài học vào memory | Luôn sẵn sàng |
-| **LIVE · READ-ONLY** | Hiển thị dữ liệu broker MT5 thật ở chế độ đọc; **khoá nút đặt lệnh PAPER & ô PAPER nhanh**; banner đỏ nhắc rõ chỉ đọc; không có API/lệnh thật nào tới broker | Bấm pill chế độ → modal **xác nhận 2 lớp**: (1) tích hiểu LIVE là chỉ đọc, (2) nhập đúng cụm từ `LIVE READ-ONLY` + tích xác nhận. API: `POST /api/mode {mode:"LIVE", confirm_live:true, confirm_risk:true, confirm_phrase:"LIVE READ-ONLY"}` — thiếu/sai → HTTP 400. |
-| Quay về PAPER | Luôn được phép ngay | `POST /api/mode {mode:"PAPER"}` |
+| **PAPER** (mặc định mỗi lần khởi động) | Mọi lệnh là mô phỏng (`paper.py`), lưu `data/trading_web/paper.json`; balance khởi điểm $10,000; SL/TP tự đóng khi chạm giá thị trường; AUTO tự mở/đóng lệnh PAPER; đóng lệnh ghi outcome + bài học vào memory | Luôn sẵn sàng |
+| **LIVE (xác nhận 2 lớp)** | Hiển thị dữ liệu broker MT5 thật; **khoá đặt lệnh PAPER**; nếu `live_execution_enabled=false` (mặc định) thì **không có đường nào gửi lệnh thật**, panel LIVE EXECUTION disable với tooltip `đang tắt để an toàn`. | Bấm pill chế độ → modal 2 lớp: tích hiểu LIVE + nhập đúng `LIVE READ-ONLY` + tích xác nhận. `POST /api/mode {mode:"LIVE", confirm_live:true, confirm_risk:true, confirm_phrase:"LIVE READ-ONLY"}` — thiếu/sai → HTTP 400. |
+| **LIVE EXECUTION (gửi lệnh thật — mặc định TẮT)** | Chỉ khả dụng khi (1) cấu hình/env bật, (2) đang ở chế độ LIVE, (3) gọi `/api/live/arm` với `confirm_live=true`, `confirm_risk=true` và đúng cụm từ `XAC NHAN LIVE` để nhận token phiên (TTL 600s, mất khi rời LIVE/restart), (4) mọi lệnh qua **risk gate deterministic**. | Xem “Cách bật LIVE execution”. |
+| Quay về PAPER | Luôn được phép ngay, tự disarm LIVE execution | `POST /api/mode {mode:"PAPER"}` |
 
-- `live_execution_enabled` / `live_execution_active` luôn `false`; `safety.live_read_only = true`. Không có module nào gọi `order_send` hay API giao dịch.
-- **FCC/backend offline → fail-closed WAIT**: `council.run_council` trả verdict `WAIT`, `lot=0`, `risk.veto=true`, `fcc.healthy=false`; UI hiện badge đỏ `FCC OFFLINE · FAIL-CLOSED WAIT` + banner; nút vào lệnh PAPER bị tắt. Backend mất kết nối → banner đỏ `MẤT KẾT NỐI BACKEND`.
+### Cách bật LIVE execution (chỉ khi thật sự muốn giao dịch thật — TỰ CHỊU RỦI RO)
+
+> ⚠️ **CẢNH BÁO**: Bật LIVE execution nghĩa là app có thể gửi **lệnh thật** tới tài khoản MetaTrader 5. Chỉ làm trên tài khoản demo hoặc khi bạn hiểu rõ rủi ro. Mặc định **TẮT** và mọi test/dev đều dùng broker giả lập (không bao giờ gửi lệnh thật).
+
+1. Mở `trading_web/config.json` → đặt `"safety": {"live_execution_enabled": true, ...}` **hoặc** đặt env `TRADING_WEB_LIVE_EXECUTION_ENABLED=1` trước khi chạy server.
+2. (Tuỳ chọn) siết risk gate trong khối `live`: `symbol_whitelist`, `max_risk_pct`, `daily_loss_stop_pct`, `max_positions`, `max_spread_points`, `max_volume`, `magic`.
+3. Khởi động lại server. UI hiện panel **LIVE EXECUTION · MT5** ở trạng thái `ĐÃ BẬT · CHƯA ARM`.
+4. Trên UI: bấm pill chế độ → chuyển sang **LIVE** (2 lớp, gõ `LIVE READ-ONLY`).
+5. Bấm **BẬT LIVE EXECUTION** → tích 2 xác nhận → gõ đúng `XAC NHAN LIVE` → **ARM LIVE EXECUTION**. Token phiên chỉ lưu trong bộ nhớ tab, hết hạn sau `live.token_ttl_sec` giây.
+6. Gửi lệnh thật từ form (SL **bắt buộc**). Mỗi lệnh phải qua các cổng: đang bật + token hợp lệ + chế độ LIVE; symbol whitelist; volume trong `[lot_min, max_volume]` đúng bước lot; spread ≤ ngưỡng; số vị thế mở < `max_positions`; daily loss < `daily_loss_stop_pct` (lưu `live_day_state.json`); risk % = |entry−SL|×volume×value_per_price / equity × 100 ≤ `max_risk_pct`; SL/TP đúng hướng; equity > 0. Bị chặn → HTTP 400 kèm lý do; **mọi lần thử (kể cả bị chặn) ghi vào `data/trading_web/live_audit.jsonl`**.
+7. Tắt lại bất cứ lúc nào: **DISARM** / quay về PAPER / đặt lại `live_execution_enabled=false`. API thực thi cũng trả **403** nếu đang tắt (kể cả khi có token giả).
+
+- **FCC/backend offline → fail-closed WAIT**: `council.run_council` trả verdict `WAIT`, `lot=0`, `risk.veto=true`, `fcc.healthy=false`; UI hiện badge đỏ `FCC OFFLINE · FAIL-CLOSED WAIT` + banner; nút vào lệnh PAPER bị tắt. Backend mất kết nối → banner đỏ `MẤT KẾT NỐI BACKEND`. AUTO gặp FCC lỗi liên tiếp sẽ tăng backoff (15s → 30s → … tối đa 300s) và không spam FCC.
 - **Risk Manager deterministic veto** (`risk.py`): equity>0, daily loss stop, spread filter, max positions, max daily trades, confidence/uncertainty, council conflict/opposes, SL/TP geometry & ATR bounds, risk % + hard cap 1%, lot sizing từ broker metadata. LLM chỉ được *thêm* veto, không bao giờ xóa veto deterministic. Spread XAUUSDc thực tế ~200 pts ≤ ngưỡng 350 pts (config `risk_by_symbol`), BTC ≤ 1500 pts.
 - Ngưỡng rủi ro trong `trading_web/config.json`: `risk` + ghi đè `risk_by_symbol` (broker tính point 0.001 cho XAUUSDc, 0.01 cho BTCUSDc).
 
@@ -122,19 +169,31 @@ Adapter trong `existing_systems.py` **chống lỗi tuyệt đối**: thiếu fi
 |---|---|---|
 | GET | `/` , `/static/*` | SPA + assets (không CDN) |
 | GET | `/api/health` | Trạng thái app, FCC, mode, MT5 interpreter, skills, memory, pending jobs |
-| GET | `/api/state` | State tổng hợp: market, indicators, account, positions, orders, closed_trades, equity_curve, risk (limits/current/gates/veto), council (latest/history/auto_cycle/fcc/activity/job), journal, systems, errors. Query `?symbol=&timeframe=` để đổi cặp/khung |
+| GET | `/api/state` | State tổng hợp: market, indicators, account (kèm live_positions/live_orders read-only), positions, orders, closed_trades, equity_curve, risk (limits/current/gates/veto), council (latest/history 50/auto_cycle/fcc/activity/job), **auto**, **live**, safety, journal, systems, errors. Query `?symbol=&timeframe=` để đổi cặp/khung |
 | GET | `/api/candles?symbol=&timeframe=&limit=300&source=auto` | Nến + indicators (ema20/50 arrays, rsi14, atr14, adx14, trend, features) + `levels` + `markers` + metadata nguồn |
 | POST | `/api/council/run` | Chạy hội đồng bất đồng bộ: trả **202** `{job_id, status:"running"}`; nếu đang có job cùng cặp → `dedup:true`. Không block UI |
 | GET | `/api/council/status?job_id=` | Trạng thái job: `running|done|error`, `elapsed_ms`, `result` (verdict schema 1.0), `error` |
 | GET | `/api/council/latest?symbol=&timeframe=` | Verdict mới nhất (kể cả sau restart từ `latest_verdicts.json`) |
-| GET | `/api/council/history?limit=20` | Lịch sử decision đã ghi trong memory |
-| POST | `/api/mode` | `{mode:"PAPER"\|"LIVE", ...}` — LIVE cần double confirm như trên |
-| POST | `/api/config` | `{symbol, timeframe, auto_cycle:{enabled, interval_sec}}` — interval 15..3600s |
+| GET | `/api/council/history?limit=50` | Lịch sử decision đã ghi trong memory (mặc định 50, gồm `agents`/`risk`/`execution`/`outcome` đầy đủ) |
+| GET | `/api/decisions/<id>` | Chi tiết 1 quyết định trong lịch sử |
+| POST | `/api/auto` | `{enabled, interval_sec?, symbols?, auto_execute?}` — bật/tắt vòng lặp AUTO server-side (interval **30..600s**), lưu `auto_config.json` |
+| POST | `/api/mode` | `{mode:"PAPER"\|"LIVE", ...}` — LIVE cần double confirm như trên; về PAPER tự disarm LIVE execution |
+| POST | `/api/config` | `{symbol, timeframe, auto_cycle?:{enabled, interval_sec}}` — interval 30..600s |
 | POST | `/api/paper/order` | Mở lệnh PAPER: `{decision_id}` (từ verdict đã duyệt) hoặc `{symbol, side, lot, sl?, tp?}` (manual, chịu hard risk cap nếu có SL) |
 | POST | `/api/paper/close` | `{id}` đóng vị thế PAPER theo giá hiện tại (bid cho BUY / ask cho SELL) |
 | POST | `/api/paper/reset` | `{confirm:true}` đặt lại tài khoản PAPER |
-| GET | `/api/journal` | Bài học memory PAPER + lessons dca-bot + stats |
-| GET | `/api/systems` | Dữ liệu read-only từ dca-bot, gold daemon (heartbeat + sqlite), services health |
+| GET | `/api/journal` | Bài học memory PAPER + lessons dca-bot + stats (wins/losses/winrate/total_pnl_r/streak) + số dòng `agi_memory.jsonl`/`agi_council_feed.jsonl` |
+| GET | `/api/systems` | Dữ liệu read-only từ dca-bot, gold daemon (heartbeat + sqlite), services health (FCC/Laya/bridge) |
+| GET | `/api/live/status` | Trạng thái LIVE execution: `live_execution_enabled`, `armed`, `armed_until`, risk gates, audit tail (không bao giờ trả token) |
+| GET | `/api/live/positions` | Snapshot MT5 **read-only** (account, positions, orders, quotes) — hoạt động cả khi LIVE execution tắt |
+| GET | `/api/live/audit?limit=30` | Tail audit log LIVE execution (`live_audit.jsonl`) |
+| POST | `/api/live/arm` | `{confirm_live:true, confirm_risk:true, confirm_phrase:"XAC NHAN LIVE"}` → **403** nếu LIVE execution tắt; cần chế độ LIVE; trả token phiên có TTL |
+| POST | `/api/live/disarm` | Huỷ token phiên LIVE ngay |
+| POST | `/api/live/order` | `{token, symbol, side, volume, sl, tp?, comment?}` — **403** nếu tắt/sai token/không ở LIVE; **400** nếu vi phạm risk gate; **502** nếu broker từ chối; **200** kèm ticket khi broker khớp |
+| POST | `/api/live/close` | `{token, ticket}` đóng 1 vị thế thật |
+| POST | `/api/live/close_all` | `{token, confirm:true, symbol?}` đóng tất cả vị thế thật (lọc magic của app) |
+
+Ghi chú: `GET /api/state` trả thêm `auto` (enabled/interval/symbols/next_cycle_at/countdown/backoff), `live` (status + audit tail), `safety` (cờ LIVE execution + phrase), `account.live_orders`, `council.history` (50), `council.job` (tiến độ), `journal` (stats ký ức).
 
 Ví dụ:
 
@@ -149,46 +208,51 @@ curl.exe "http://127.0.0.1:8788/api/council/status?job_id=$job"
 ## 7. Kiểm thử
 
 ```powershell
-# Toàn bộ unit + integration (mock FCC, không cần mạng/MT5 — chạy ~3-6 giây)
+# Toàn bộ unit + integration (mock FCC, mock broker — KHÔNG gửi lệnh thật, không cần mạng/MT5; ~7 giây)
 python -m unittest discover -s trading_web/tests -v
+# hoặc: python -m pytest trading_web/tests -q
 
 # Live smoke (FCC :8082 thật + MT5 read-only thật; ~30-120 giây tuỳ model free)
 $env:TRADING_WEB_LIVE_SMOKE="1"; python -m unittest trading_web.tests.test_trading_web.LiveSmokeTests -v
 ```
 
-Bộ test bao phủ: schema `/api/state` & `/api/health`, nến DEMO/indicators, council run mock FCC (approve BUY → vào lệnh PAPER → đóng → memory outcome + lesson), auto TP/SL hit, manual paper order + hard risk cap, council veto khi Execution Trader ngược hướng hội đồng, veto deterministic spread filter & daily loss stop, FCC offline fail-closed WAIT, LIVE double-confirm + khóa paper order, adapter đọc file fixture (thiếu file → null, không crash) + adapter đọc file thật trên máy, HTTP endpoints (static, health, state, candles, council 202/poll/dedup, paper order/close, mode, config, 404/400), và live smoke (nguồn MT5_LIVE + hội đồng FCC thật).
+Bộ test Phase 2 (`trading_web/tests/test_phase2.py`) bao phủ: auto config (biên 30–600s + lưu/khôi phục), scheduler AUTO mở vị thế PAPER theo verdict, chặn vượt max_positions / trùng decision, HOLD đóng vị thế (COUNCIL_HOLD) + outcome/lesson + liên kết decision history, SL/TP auto-close + streak/winrate/R, persistence sau restart (paper/equity/verdict/memory/auto config), FCC offline backoff/cooldown, dedupe chống chạy trùng, LIVE endpoints trả 403 khi tắt, env bật tắt, arm cần 2 cờ + đúng cụm từ + chế độ LIVE, token sai/hết hạn bị chặn, toàn bộ risk gate (whitelist, SL bắt buộc, volume cap, spread, max positions, daily loss stop, max risk %, SL/TP geometry), mock broker nhận lệnh/đóng lệnh đúng 1 lần + audit log, adapter `LiveBroker` bọc protocol subprocess MT5 + snapshot lỗi an toàn, lịch sử quyết định 50 + chi tiết agent + outcome, đếm dòng `agi_memory.jsonl`/`agi_council_feed.jsonl`, HTTP `/api/auto`, `/api/live/*` 403, `/api/state` mới. **Mọi test dùng mock broker — tuyệt đối không gửi lệnh thật.**
 
-Bằng chứng lưu trong `docs/evidence/`:
-- `trading_web_ui.png` — screenshot giao diện bằng Orca embedded browser (headless tab), có verdict hội đồng
-- `trading_web_ui_systems.png` — screenshot phần rủi ro / hệ thống có sẵn (cuộn trang)
-- `trading_web_unit_tests.txt` — output unittest (mock, 24 tests, 2 live skip)
-- `trading_web_live_smoke.txt` — output LiveSmokeTests (FCC + MT5 thật, 2/2 pass)
-- `trading_web_http_smoke.txt` — output HTTP smoke trên server thật (static, endpoints, council 202+poll, safety)
-- `trading_web_health.json` — `/api/health` thực tế (MT5_LIVE)
-- `trading_web_live_verdict.json` — verdict live gần nhất từ FCC (WAIT hợp lệ, 3 analyst trả lời, rationale tiếng Việt)
+Bằng chứng lưu trong `docs/evidence/` (Phase 2):
+- `phase2_unit_tests.txt` — output toàn bộ unittest/pytest (41+ passed, live smoke skipped)
+- `phase2_demo_*.json` / `phase2_demo_auto.txt` — demo AUTO cycle trên port 8789 (kèm log/state)
+- `phase2_ui_1366.png`, `phase2_ui_1920.png`, `phase2_ui_live_disabled.png`, `phase2_ui_decision_detail.png` — screenshot kiểm chứng UI (Orca embedded browser)
+- `phase2_demo_live_disabled.txt` — minh chứng HTTP 403 khi LIVE execution tắt
+- `phase2_report.md` — báo cáo tổng hợp Phase 2 (files, tests, demo, cách bật LIVE, blockers)
+- Phase 1 evidence cũ vẫn giữ: `trading_web_*.png`, `trading_web_unit_tests.txt`, `trading_web_live_smoke.txt`, `trading_web_http_smoke.txt`, `trading_web_health.json`, `trading_web_live_verdict.json`.
 
 ---
 
 ## 8. Cấu trúc thư mục
 
 ```
+run_server.py            # start script thay thế `python -m trading_web.server` (works from any copy)
+start_server.bat         # shortcut Windows (gọi run_server.py %*)
 trading_web/
   __init__.py  __main__.py
   server.py            # HTTP server stdlib, routes, static, CLI
-  app.py               # TradingWebApp: state, council jobs, scheduler, safety, paper flow
+  app.py               # TradingWebApp: state, council jobs, AUTO scheduler (auto-open/close PAPER), safety, live gates
   market.py            # MarketService: MT5 → feed snapshot → DEMO, indicators, demo bars
-  mt5_probe.py         # subprocess read-only MetaTrader5 probe
+  mt5_probe.py         # subprocess read-only MetaTrader5 probe (quotes, bars, account, positions, orders)
+  mt5_trade.py         # subprocess executor LIVE (chỉ gọi khi LIVE execution bật + arm + qua risk gate)
+  live_broker.py       # LiveBroker + evaluate_live_order (risk gate deterministic) + LiveAuditLog
   existing_systems.py  # read-only adapters dca-bot / gold daemon / services
-  paper.py             # PaperBroker: positions, orders, SL/TP monitor, equity curve, memory outcomes
-  config.json          # cấu hình app (port, symbols, models, risk, sources)
-  onchart_bridge/      # vendored từ onchart_agi/bridge @ 2cfa030 + PROVENANCE.md
+  paper.py             # PaperBroker: positions, orders, SL/TP monitor, close_symbol, equity curve, stats
+  config.json          # cấu hình app (port, symbols, models, risk, auto_cycle, safety, live, sources)
+  onchart_bridge/      # vendored từ onchart_agi/bridge @ 2cfa030 + PROVENANCE.md (memory.py mở rộng Phase 2)
   skills/              # 5 SKILL.md prompts của hội đồng (vendored)
   static/              # index.html, styles.css, app.js, favicon.svg (no-build, no-CDN)
-  tests/test_trading_web.py
+  tests/test_trading_web.py    # Phase 1
+  tests/test_phase2.py         # Phase 2
   README.md
 ```
 
-State runtime mặc định ở `data/trading_web/` (gitignored): `paper.json`, `council/decisions.jsonl`, `outcomes.jsonl`, `events.jsonl`, `day_state.json`, `latest_verdicts.json`.
+State runtime mặc định ở `data/trading_web/` (gitignored): `paper.json`, `auto_config.json`, `latest_verdicts.json`, `live_audit.jsonl`, `live_day_state.json`, `logs/app.log`, `council/decisions.jsonl`, `outcomes.jsonl`, `events.jsonl`, `day_state.json`.
 
 ---
 

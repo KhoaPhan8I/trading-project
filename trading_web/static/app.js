@@ -27,6 +27,9 @@
     fetchingCandles: false,
     modalStep: 1,
     modalMode: null,
+    expandedDecisions: {},
+    liveToken: null,
+    liveModalStep: 1,
     lastRenderJson: {},
     optionsPopulated: false,
     rafPending: false,
@@ -102,6 +105,9 @@
   function toast(msg, kind, ms) {
     const root = $("toast-root");
     if (!root) return;
+    while (root.children.length >= 3) {
+      try { root.removeChild(root.firstElementChild); } catch (e) { break; }
+    }
     const div = document.createElement("div");
     div.className = "toast " + (kind || "ok");
     div.textContent = msg;
@@ -213,9 +219,23 @@
     const el = $("auto-countdown");
     if (!el) return;
     if (!st) { el.textContent = "—"; return; }
-    const ac = (st.council && st.council.auto_cycle) || {};
+    const ac = st.auto || (st.council && st.council.auto_cycle) || {};
+    const extra = $("auto-extra");
+    const syms = (ac.effective_symbols || ac.symbols || []).join(", ");
+    if (extra) {
+      const bits = [];
+      if (ac.enabled) bits.push(syms || "—");
+      if (ac.backing_off) bits.push(`backoff ${ac.cooldown_remaining_sec || 0}s`);
+      if (ac.consecutive_failures) bits.push(`lỗi FCC ×${ac.consecutive_failures}`);
+      extra.textContent = bits.join(" · ");
+    }
     if (!ac.enabled || !ac.next_cycle_at) { el.textContent = "Auto: TẮT"; return; }
     const now = Date.now() / 1000 + S.serverOffset;
+    if (ac.backing_off && ac.cooldown_until) {
+      const crm = Math.max(0, ac.cooldown_until - now);
+      el.textContent = `FCC backoff: ${Math.ceil(crm)}s`;
+      return;
+    }
     const rem = Math.max(0, ac.next_cycle_at - now);
     const mm = String(Math.floor(rem / 60)).padStart(2, "0");
     const ss = String(Math.floor(rem % 60)).padStart(2, "0");
@@ -267,7 +287,8 @@
     const fcc = (st.council && st.council.fcc) || {};
     const fccBadge = $("badge-fcc");
     const offline = S.fetchError || !fcc.healthy;
-    const modelTxt = shortModel(fcc.model || "");
+    let modelTxt = shortModel(fcc.model || "");
+    if (modelTxt && modelTxt.length > 13) modelTxt = modelTxt.slice(0, 12) + "…";
     if (!S.fetchError && fcc.healthy) {
       fccBadge.className = "badge ok";
       fccBadge.title = `FCC gateway xử lý được (${fcc.base_url || "127.0.0.1:8082"}) · ${fcc.latency_ms || 0}ms`;
@@ -968,6 +989,55 @@
     renderBrainLog();
   }
 
+  function decisionDetailHtml(d) {
+    const digits = (S.state && S.state.market && S.state.market.digits !== undefined) ? S.state.market.digits : 2;
+    const r = d.risk || {};
+    const ex = d.execution || {};
+    const oc = d.outcome || null;
+    const agents = d.agents || [];
+    const checks = Array.isArray(r.checks) ? r.checks : [];
+    const agentRows = agents.length
+      ? `<div class="dec-agents">${agents.map((a) => `<div class="dec-agent ${a.ok === false ? "fail" : ""}">
+          <div class="dec-agent-head"><b>${esc(a.title || a.role || "Agent")}</b>
+            <span class="agent-stance ${esc(a.stance || "NEUTRAL")}">${esc(a.ok === false ? "LỖI" : (a.stance || "—"))}</span>
+            <span class="src-tag">${esc(shortModel(a.model || "—"))}</span>
+            <span class="src-tag">${a.confidence !== null && a.confidence !== undefined ? "conf " + Math.round(Number(a.confidence) * 100) + "%" : ""}${a.uncertainty !== null && a.uncertainty !== undefined ? " · unc " + Math.round(Number(a.uncertainty) * 100) + "%" : ""}</span>
+            <span class="src-tag">${a.latency_ms !== null && a.latency_ms !== undefined ? Math.round(a.latency_ms) + "ms" : ""}</span>
+          </div>
+          <div class="dec-agent-text">${esc(a.rationale || "")}${a.error ? ` · Lỗi: ${esc(a.error)}` : ""}</div>
+        </div>`).join("")}</div>`
+      : `<div class="muted small">Không có dữ liệu agent cho quyết định này (quyết định cũ hoặc fallback).</div>`;
+    const checkHtml = checks.length
+      ? `<div class="dec-checks">${checks.map((ch) => `<span class="src-tag ${ch.passed ? "ok" : "bad"}" title="${esc(ch.detail || "")}">${ch.passed ? "✓" : "✗"} ${esc(ch.name || "")}</span>`).join("")}</div>`
+      : "";
+    const vetoReasons = (r.veto_reasons && r.veto_reasons.length)
+      ? `<ul class="dec-list">${r.veto_reasons.map((x) => `<li>${esc(x)}</li>`).join("")}</ul>` : "";
+    const execBits = [];
+    if (d.auto_cycle) execBits.push("AUTO cycle");
+    if (ex.opened) execBits.push(`Đã mở PAPER ${ex.side || ""} ${ex.lot || ""} lot @ ${ex.entry || ""} (pos ${ex.position_id || ""})`);
+    if (ex.closed && ex.closed.length) execBits.push(`Đã đóng ${ex.closed.length} vị thế: ${ex.closed.join(", ")}`);
+    if (ex.note) execBits.push(ex.note);
+    if (!execBits.length) execBits.push("Không có thực thi tự động (chạy thủ công / chưa đóng).");
+    const ocHtml = oc
+      ? `<div class="dec-outcome"><b>KẾT QUẢ:</b> <span class="outcome-pill ${esc(oc.outcome || "BE")}">${esc(oc.outcome || "BE")}</span>
+          ${oc.pnl !== undefined ? " · PnL " + money(oc.pnl, "USD") : ""}${oc.pnl_r !== undefined ? " · " + signedStr(oc.pnl_r, 2) + "R" : ""}
+          ${oc.exit_reason ? " · " + esc(oc.exit_reason) : ""}${oc.closed_at ? " · " + esc(fmtTime(oc.closed_at, true)) : ""}</div>`
+      : `<div class="dec-outcome muted small">Chưa đóng — chưa có kết quả.</div>`;
+    return `<div class="dec-detail">
+      <div class="dec-grid">
+        <div><span class="k">KẾ HOẠCH</span> Entry ${price(d.entry, digits)} · SL ${price(d.sl, digits)} · TP ${price(d.tp, digits)} · Lot ${d.lot !== undefined && d.lot !== null ? Number(d.lot).toFixed(2) : "—"}</div>
+        <div><span class="k">RỦI RO</span> ${d.risk_pct ? pct(d.risk_pct, 2) : "—"} · R:R ${r.rr !== undefined && r.rr !== null ? Number(r.rr).toFixed(2) : "—"} · ${r.veto ? "VETO" : (r.approved ? "APPROVED" : "—")}${r.risk_amount ? " · $" + Number(r.risk_amount).toFixed(2) : ""}</div>
+        <div><span class="k">MODEL</span> ${esc(shortModel(d.model_used || (d.fcc && d.fcc.model_used) || "—"))} · ${d.latency_ms !== null && d.latency_ms !== undefined ? Math.round(d.latency_ms) + "ms" : "—"} · ${esc(d.regime || "—")} · ${esc(d.market_source || "")}${d.is_demo_data ? " (DEMO)" : ""}</div>
+      </div>
+      ${d.rationale ? `<div class="dec-rationale"><b>Lý do:</b> ${esc(d.rationale)}</div>` : ""}
+      ${r.veto ? `<div class="dec-veto"><b>RISK VETO:</b>${vetoReasons}</div>` : ""}
+      ${checkHtml}
+      <div class="dec-exec"><b>Thực thi:</b> ${esc(execBits.join(" · "))}</div>
+      ${ocHtml}
+      ${agentRows}
+    </div>`;
+  }
+
   function renderBrainLog() {
     const st = S.state;
     const root = $("brain-log");
@@ -985,7 +1055,18 @@
             const veto = d.veto;
             const cls = veto ? "warn" : (d.action === "BUY" ? "outcome" : d.action === "SELL" ? "warn" : "info");
             const vr = (d.veto_reasons && d.veto_reasons.length) ? " · VETO: " + d.veto_reasons.join("; ") : "";
-            return `<div class="log-item ${cls}"><span class="lvl"></span><span class="log-time">${esc(fmtTime(d.ts))}</span><span class="log-text"><b>${esc(d.action || "WAIT")}</b> ${esc(d.symbol || "")} ${esc(d.timeframe || "")} · ${esc((d.rationale || "").slice(0, 170))}${esc(vr.slice(0, 150))}</span></div>`;
+            const did = d.id || "";
+            const open = !!S.expandedDecisions[did];
+            const exTag = d.execution && d.execution.opened ? ` · <span class="src-tag ok">AUTO mở ${esc(d.execution.side || "")}</span>`
+              : (d.execution && d.execution.closed && d.execution.closed.length ? ` · <span class="src-tag warn">đóng ${d.execution.closed.length}</span>` : "");
+            const ocTag = d.outcome ? ` · <span class="outcome-pill ${esc(d.outcome.outcome || "BE")}">${esc(d.outcome.outcome || "BE")} ${d.outcome.pnl_r !== undefined ? signedStr(d.outcome.pnl_r, 2) + "R" : ""}</span>` : "";
+            return `<div class="log-item decision-item ${cls}">
+              <div class="dec-head" data-action="toggle-decision" data-id="${esc(did)}" title="Bấm để mở/đóng chi tiết quyết định">
+                <span class="lvl"></span><span class="log-time">${esc(fmtTime(d.ts))}</span>
+                <span class="log-text"><b>${esc(d.action || "WAIT")}</b> ${esc(d.symbol || "")} ${esc(d.timeframe || "")}${d.auto_cycle ? ' <span class="src-tag">AUTO</span>' : ""} · ${esc((d.rationale || "").slice(0, 120))}${esc(vr.slice(0, 100))}${exTag}${ocTag} <span class="dec-caret">${open ? "▾" : "▸"}</span></span>
+              </div>
+              ${open ? decisionDetailHtml(d) : ""}
+            </div>`;
           }).join("")
         : `<div class="empty-state">Chưa có lịch sử quyết định.</div>`;
     }
@@ -1001,10 +1082,11 @@
     const orders = st.orders || [];
     const closed = st.closed_trades || [];
     const live = (st.account && st.account.live_positions) || [];
+    const liveOrders = (st.account && st.account.live_orders) || [];
     $("cnt-positions").textContent = positions.length;
     $("cnt-orders").textContent = orders.length;
     $("cnt-history").textContent = closed.length;
-    $("cnt-live").textContent = live.length;
+    $("cnt-live").textContent = live.length + liveOrders.length;
     const ps = st.paper_stats || {};
     $("pos-summary").textContent = `${positions.length} mở · ${ps.trades_today || 0} lệnh hôm nay · PnL đóng ${signedStr(ps.total_pnl || 0)} ${cur}`;
     document.querySelectorAll('[data-action="pos-tab"]').forEach((b) => b.classList.toggle("active", b.getAttribute("data-tab") === S.posTab));
@@ -1047,6 +1129,9 @@
       </tr>`).join("");
       html = `<table class="data-table"><thead><tr><th>Đóng lúc</th><th>Mã</th><th>Hướng</th><th>Vào → Ra</th><th>PnL</th><th>R</th><th>Kết quả</th><th>Lý do</th></tr></thead><tbody>${rows || `<tr class="empty-row"><td colspan="8">Chưa có lệnh PAPER nào được đóng.</td></tr>`}</tbody></table>`;
     } else {
+      const armed = !!(st.safety && st.safety.live_session_armed);
+      const canLiveClose = armed && !!S.liveToken && !!(st.safety && st.safety.live_execution_enabled);
+      const totalLivePnl = live.reduce((acc, p) => acc + (Number(p.profit) || 0), 0);
       const rows = live.map((p) => `<tr>
         <td>${esc(p.ticket || "")}</td><td>${esc(p.symbol || "")}</td>
         <td><span class="side-pill ${esc(p.side)}">${esc(p.side)}</span></td>
@@ -1054,8 +1139,26 @@
         <td>${price(p.entry, digits)}</td><td>${price(p.price, digits)}</td>
         <td>${p.sl ? price(p.sl, digits) : "—"} / ${p.tp ? price(p.tp, digits) : "—"}</td>
         <td class="${pnlClass(p.profit)}">${money(p.profit, cur)}</td>
+        <td>${esc(p.magic !== undefined && p.magic !== null ? p.magic : "")}</td>
+        <td>${canLiveClose ? `<button class="btn btn-sm btn-danger" data-action="live-close-position" data-ticket="${esc(p.ticket)}" title="Đóng vị thế THẬT qua LIVE execution">Đóng thật</button>` : `<span class="src-tag">read-only</span>`}</td>
       </tr>`).join("");
-      html = `<table class="data-table"><thead><tr><th>Ticket</th><th>Mã</th><th>Hướng</th><th>Lot</th><th>Entry</th><th>Hiện tại</th><th>SL / TP</th><th>PnL</th></tr></thead><tbody>${rows || `<tr class="empty-row"><td colspan="8">Không có vị thế MT5 thật (hoặc MT5 không khả dụng) — dữ liệu chỉ đọc, không thể đặt/đóng lệnh thật tại đây.</td></tr>`}</tbody></table>`;
+      const orderRows = liveOrders.map((o) => `<tr>
+        <td>${esc(o.ticket || "")}</td><td>${esc(o.symbol || "")}</td>
+        <td><span class="side-pill ${esc(o.side)}">${esc(o.side)}</span></td>
+        <td>${o.volume_current !== undefined ? Number(o.volume_current).toFixed(2) : "—"}</td>
+        <td>${price(o.price_open, digits)}</td>
+        <td>${o.sl ? price(o.sl, digits) : "—"} / ${o.tp ? price(o.tp, digits) : "—"}</td>
+        <td>${esc(o.magic !== undefined && o.magic !== null ? o.magic : "")}</td>
+        <td class="txt">${esc(o.comment || "")}</td>
+      </tr>`).join("");
+      const liveNote = (st.safety && st.safety.live_execution_enabled)
+        ? (armed ? `<div class="live-note warn">LIVE execution đang ARM${canLiveClose ? "" : " (token phiên chỉ lưu trong tab — disarm rồi arm lại nếu vừa tải lại trang)"}.</div>`
+                 : `<div class="live-note">LIVE execution đã bật nhưng CHƯA ARM — bảng vị thế MT5 chỉ đọc.</div>`)
+        : `<div class="live-note">LIVE execution đang tắt để an toàn — bảng vị thế/lệnh MT5 chỉ đọc, không thể đặt/đóng lệnh thật.</div>`;
+      html = `${liveNote}
+        <table class="data-table"><thead><tr><th>Ticket</th><th>Mã</th><th>Hướng</th><th>Lot</th><th>Entry</th><th>Hiện tại</th><th>SL / TP</th><th>PnL</th><th>Magic</th><th></th></tr></thead><tbody>${rows || `<tr class="empty-row"><td colspan="10">Không có vị thế MT5 thật (hoặc MT5 không khả dụng).</td></tr>`}</tbody></table>
+        <div class="table-subhead">LỆNH CHỜ MT5 (read-only) · tổng PnL floating ${money(totalLivePnl, cur)}</div>
+        <table class="data-table"><thead><tr><th>Ticket</th><th>Mã</th><th>Hướng</th><th>KL</th><th>Giá đặt</th><th>SL / TP</th><th>Magic</th><th>Ghi chú</th></tr></thead><tbody>${orderRows || `<tr class="empty-row"><td colspan="8">Không có lệnh chờ MT5.</td></tr>`}</tbody></table>`;
     }
     if (wrap.dataset.html !== html) { wrap.innerHTML = html; wrap.dataset.html = html; }
 
@@ -1120,10 +1223,27 @@
     const ps = st.paper_stats || {};
     $("equity-stats").textContent = `${money(eq, curCode)} (${diff >= 0 ? "+" : ""}${diff.toFixed(2)} · ${diffPct >= 0 ? "+" : ""}${diffPct.toFixed(2)}%) · ${ps.total_closed || 0} lệnh đóng · WR ${Math.round((num(ps.winrate, 0) || 0) * 100)}%`;
 
-    // journal
+    // journal / memory lessons panel (trading_web outcomes + dca-bot agi_memory.jsonl)
     const j = st.journal || {};
+    const ms = j.stats || {};
+    const pst = j.paper_stats || {};
+    const jStats = $("journal-stats");
+    if (jStats) {
+      const streak = num(ms.streak, 0) || 0;
+      jStats.innerHTML = `
+        <div class="jstat"><span>PAPER outcomes</span><b>${ms.outcomes || 0}</b></div>
+        <div class="jstat"><span>Thắng / Thua</span><b>${ms.wins || 0} / ${ms.losses || 0}</b></div>
+        <div class="jstat"><span>Winrate</span><b>${Math.round((num(ms.winrate, 0) || 0) * 100)}%</b></div>
+        <div class="jstat"><span>Tổng PnL R</span><b class="${pnlClass(ms.total_pnl_r)}">${signedStr(ms.total_pnl_r || 0, 2)}R</b></div>
+        <div class="jstat"><span>Chuỗi (streak)</span><b>${streak > 0 ? "+" + streak + " thắng" : (streak < 0 ? streak + " thua" : "0")}</b></div>
+        <div class="jstat"><span>Paper PnL đóng</span><b class="${pnlClass(pst.total_pnl)}">${signedStr(pst.total_pnl || 0, 2)}</b></div>
+        <div class="jstat"><span>dca agi_memory.jsonl</span><b>${j.dca_memory_count !== null && j.dca_memory_count !== undefined ? j.dca_memory_count + " dòng" : "—"}</b></div>
+        <div class="jstat"><span>dca council feed</span><b>${j.dca_council_feed_lines !== null && j.dca_council_feed_lines !== undefined ? j.dca_council_feed_lines + " dòng" : "—"}</b></div>`;
+    }
     const items = [];
+    const seenOutcomes = {};
     for (const mo of (j.memory_outcomes || []).slice(0, 8)) {
+      seenOutcomes[mo.ts + "|" + mo.symbol + "|" + mo.outcome] = true;
       items.push({ cls: "paper", tag: "PAPER", outcome: mo.outcome, ts: mo.ts, symbol: mo.symbol, side: mo.side, text: mo.lesson || mo.note || "", pnl_r: mo.pnl_r });
     }
     for (const dl of (j.lessons || []).slice(0, 8)) {
@@ -1292,10 +1412,13 @@
     // Services + MT5
     const svcBadges = [];
     const svcKv = [];
+    const fccInfo = (st.council && st.council.fcc) || {};
     for (const name of ["fcc", "laya", "bridge"]) {
       const s = svc[name] || {};
       svcBadges.push({ text: `${name.toUpperCase()} ${s.healthy ? "OK " + (s.latency_ms || 0) + "ms" : "OFF"}`, cls: s.healthy ? "ok" : "bad" });
-      svcKv.push([`${name}`, s.healthy ? `${s.url || ""} · ${s.latency_ms || 0}ms` : `${s.url || ""} · ${s.error || "OFFLINE"}`]);
+      let detail = s.healthy ? `${s.url || ""} · ${s.latency_ms || 0}ms` : `${s.url || ""} · ${s.error || "OFFLINE"}`;
+      if (name === "fcc") detail += ` · model ${fccInfo.model || "—"} · app-side ${fccInfo.healthy ? "OK " + (fccInfo.latency_ms || 0) + "ms" : "OFFLINE"}`;
+      svcKv.push([name, detail]);
     }
     cards.push(sysCard(
       "Dịch vụ cục bộ & MT5 (read-only)",
@@ -1322,7 +1445,9 @@
     for (const m of mem.slice(0, 3)) {
       dcaFeedHtml += `<div class="feed-line"><span class="ft">${esc(fmtTime(m.ts, true))}</span><span class="fx">${esc(m.symbol || "")} ${esc(m.side || "")} · ${esc((m.lesson || "").slice(0, 150))}</span></div>`;
     }
-    feedBoxes.push(`<div class="feed-box"><h4>DCA-BOT COUNCIL FEED &amp; MEMORY (READ-ONLY)</h4>${dcaFeedHtml || `<div class="feed-line"><span class="fx">Chưa có dữ liệu feed dca-bot.</span></div>`}</div>`);
+    const memCount = dca.memory && dca.memory.count !== null && dca.memory.count !== undefined ? dca.memory.count : null;
+    const feedLines = dca.council_feed_lines !== null && dca.council_feed_lines !== undefined ? dca.council_feed_lines : (dca.council_feed && dca.council_feed.total_lines);
+    feedBoxes.push(`<div class="feed-box"><h4>DCA-BOT COUNCIL FEED &amp; MEMORY (READ-ONLY) · feed ${feedLines !== null && feedLines !== undefined ? feedLines : "—"} dòng · memory ${memCount !== null ? memCount : "—"} dòng</h4>${dcaFeedHtml || `<div class="feed-line"><span class="fx">Chưa có dữ liệu feed dca-bot.</span></div>`}</div>`);
 
     const db = gold.db || {};
     let goldFeedHtml = "";
@@ -1338,6 +1463,87 @@
     if ($("systems-feed").dataset.html !== feedHtml) { $("systems-feed").innerHTML = feedHtml; $("systems-feed").dataset.html = feedHtml; }
   }
 
+  // ------------------------------------------------------------- live execution
+  function renderLiveExec() {
+    const st = S.state;
+    if (!st) return;
+    const safety = st.safety || {};
+    const live = st.live || {};
+    const enabled = !!safety.live_execution_enabled;
+    const armed = !!safety.live_session_armed;
+    if (!armed && S.liveToken) S.liveToken = null;
+    const badge = $("live-exec-badge");
+    const armBtn = $("btn-live-exec-arm");
+    const disarmBtn = $("btn-live-exec-disarm");
+    const closeAllBtn = $("btn-live-close-all");
+    if (badge) {
+      badge.textContent = enabled ? (armed ? "ĐANG ARM" : "ĐÃ BẬT · CHƯA ARM") : "ĐANG TẮT ĐỂ AN TOÀN";
+      badge.className = "badge sm " + (enabled ? (armed ? "warn" : "info") : "ok");
+    }
+    const modeEl = $("live-exec-mode");
+    if (modeEl) modeEl.textContent = `chế độ ${st.mode}${enabled ? " · token phiên " + (S.liveToken ? "trong tab" : "chưa giữ") : ""}`;
+    if (armBtn) {
+      armBtn.disabled = !enabled || armed;
+      armBtn.textContent = armed ? "ĐANG ARM" : "BẬT LIVE EXECUTION";
+      armBtn.title = !enabled ? "đang tắt để an toàn" : (armed ? "Phiên LIVE execution đang arm trong tab này" : "Bật LIVE execution: xác nhận kép + nhập cụm từ + chế độ LIVE");
+    }
+    if (disarmBtn) disarmBtn.classList.toggle("hidden", !armed);
+    if (closeAllBtn) {
+      closeAllBtn.classList.toggle("hidden", !armed);
+      closeAllBtn.disabled = !S.liveToken;
+      closeAllBtn.title = S.liveToken ? "Đóng TẤT CẢ vị thế MT5 của app này (lệnh thật)" : "Cần token phiên LIVE trong tab (disarm rồi arm lại)";
+    }
+    const body = $("live-exec-body");
+    if (!body) return;
+    const rg = live.risk_gates || safety.live_risk_gates || {};
+    const gates = [
+      ["Whitelist", (rg.symbol_whitelist || []).join(", ") || "—"],
+      ["Rủi ro tối đa/lệnh", rg.max_risk_pct !== undefined ? rg.max_risk_pct + "%" : "—"],
+      ["Dừng lỗ ngày", rg.daily_loss_stop_pct !== undefined ? rg.daily_loss_stop_pct + "%" : "—"],
+      ["Max vị thế", rg.max_positions !== undefined ? String(rg.max_positions) : "—"],
+      ["Spread tối đa", rg.max_spread_points !== undefined ? rg.max_spread_points + " pts" : "—"],
+      ["KL tối đa", rg.max_volume !== undefined ? rg.max_volume + " lot" : "—"],
+    ].map(([k, v]) => `<div class="lgate"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("");
+    let html = "";
+    if (!enabled) {
+      html = `<div class="live-notice ok">🛡 <b>LIVE EXECUTION đang tắt để an toàn</b> (mặc định). Không có lệnh thật nào có thể gửi. Bật bằng <code>safety.live_execution_enabled</code> trong <code>config.json</code> hoặc env <code>TRADING_WEB_LIVE_EXECUTION_ENABLED=1</code> nếu thực sự muốn giao dịch thật (xem README). Vị thế/lệnh MT5 thật vẫn xem read-only ở tab <b>Live MT5</b>.</div>
+        <div class="live-gates">${gates}</div>`;
+    } else if (!armed) {
+      const phrase = safety.live_execution_confirm_phrase || "XAC NHAN LIVE";
+      html = `<div class="live-notice warn">⚠ LIVE EXECUTION đã bật cấu hình nhưng <b>chưa arm</b>. Cần: (1) chuyển chế độ <b>LIVE</b> với xác nhận 2 lớp, (2) bấm <b>BẬT LIVE EXECUTION</b>, (3) tích 2 xác nhận + nhập đúng cụm từ <span class="phrase">${esc(phrase)}</span>. Mọi lệnh thật đều đi qua risk gate deterministic và ghi audit log.</div>
+        <div class="live-gates">${gates}</div>`;
+    } else {
+      const syms = st.symbols || [];
+      const curSym = S.symbol || (st.watched && st.watched.symbol) || "";
+      const audit = live.audit_tail || [];
+      const auditHtml = audit.length
+        ? audit.slice(0, 6).map((e) => `<div class="audit-row"><span class="ft">${esc(fmtTime(e.ts))}</span><span class="fx"><b>${esc(e.event || "")}</b>${e.data && e.data.order ? " · " + esc(e.data.order.symbol || "") + " " + esc(e.data.order.side || "") + " " + esc(e.data.order.volume || "") : ""}${e.data && e.data.reasons ? " · " + esc((e.data.reasons || []).join("; ").slice(0, 120)) : ""}${e.data && e.data.result && e.data.result.ticket ? " · ticket " + esc(e.data.result.ticket) : ""}</span></div>`).join("")
+        : `<div class="muted small">Chưa có bản ghi audit.</div>`;
+      html = `<div class="live-notice warn">🔥 <b>LIVE EXECUTION ĐANG ARM</b> — phím gửi lệnh THẬT đang mở tới ${esc(safety.live_armed_until || "—")}. Mọi lệnh phải qua risk gate (SL bắt buộc, rủi ro ≤ ${esc(rg.max_risk_pct)}%, spread, max vị thế, daily loss).</div>
+        <div class="live-gates">${gates}</div>
+        <div class="live-form">
+          <label>Symbol <select id="live-order-symbol" class="mini-select">${syms.map((s) => `<option value="${esc(s.symbol)}" ${s.symbol === curSym ? "selected" : ""}>${esc(s.symbol)}</option>`).join("")}</select></label>
+          <label>Hướng <select id="live-order-side" class="mini-select"><option value="BUY">BUY</option><option value="SELL">SELL</option></select></label>
+          <label>KL (lot) <input id="live-order-volume" class="mini-input" type="number" step="0.01" min="0.01" value="0.01"></label>
+          <label>SL <input id="live-order-sl" class="mini-input" type="number" step="0.001" placeholder="bắt buộc"></label>
+          <label>TP <input id="live-order-tp" class="mini-input" type="number" step="0.001" placeholder="tuỳ chọn"></label>
+          <button class="btn btn-danger btn-sm" data-action="live-submit-order" ${S.liveToken ? "" : "disabled title=\"Cần token phiên trong tab — disarm rồi arm lại\""}>GỬI LỆNH THẬT</button>
+        </div>
+        ${S.liveToken ? "" : `<div class="live-notice warn">Token phiên LIVE không có trong tab này (thường do tải lại trang). Bấm <b>DISARM</b> rồi arm lại để gửi lệnh.</div>`}
+        <div class="audit-box"><div class="muted small" style="margin-bottom:4px">AUDIT LOG GẦN NHẤT (live_audit.jsonl)</div>${auditHtml}</div>`;
+    }
+    if (body.dataset.html !== html) {
+      const prev = {};
+      ["live-order-symbol", "live-order-side", "live-order-volume", "live-order-sl", "live-order-tp"].forEach((id) => {
+        const el = $(id);
+        if (el) prev[id] = el.value;
+      });
+      body.innerHTML = html;
+      body.dataset.html = html;
+      Object.keys(prev).forEach((id) => { const el = $(id); if (el && prev[id]) el.value = prev[id]; });
+    }
+  }
+
   // ------------------------------------------------------------- render all
   function renderAll() {
     if (!S.state) return;
@@ -1348,6 +1554,7 @@
     renderBrain();
     renderPositions();
     renderRisk();
+    renderLiveExec();
     renderSystems();
     updatePosTabHighlight();
     updateBrainTabHighlight();
@@ -1453,9 +1660,9 @@
 
   async function updateAutoCycle(enabled, interval) {
     try {
-      const body = { auto_cycle: { enabled: !!enabled } };
-      if (interval) body.auto_cycle.interval_sec = Number(interval);
-      await api("/api/config", { method: "POST", body });
+      const body = { enabled: !!enabled };
+      if (interval) body.interval_sec = Number(interval);
+      await api("/api/auto", { method: "POST", body });
       await fetchState();
     } catch (err) {
       toast("Không cập nhật auto-cycle: " + err.message, "err");
@@ -1558,11 +1765,137 @@
   async function setModeToPaper() {
     try {
       await api("/api/mode", { method: "POST", body: { mode: "PAPER" } });
+      S.liveToken = null;
       closeModal();
       toast("Đã quay về chế độ PAPER an toàn.", "ok");
       await fetchState();
     } catch (err) {
       toast("Không chuyển được về PAPER: " + err.message, "err");
+    }
+  }
+
+  // ------------------------------------------------------------- live exec modal
+  function openLiveExecModal() {
+    const st = S.state;
+    const enabled = !!(st && st.safety && st.safety.live_execution_enabled);
+    if (!enabled) { toast("LIVE EXECUTION đang tắt để an toàn — không thể bật giao dịch thật.", "warn"); return; }
+    if (!st || st.mode !== "LIVE") { toast("Cần chuyển sang chế độ LIVE (xác nhận 2 lớp) trước khi arm LIVE execution.", "warn"); return; }
+    S.modalMode = "live-exec";
+    S.liveModalStep = 1;
+    showModal(`
+      <h3>🔥 Bật LIVE EXECUTION (giao dịch THẬT)</h3>
+      <div class="modal-warn">Đây là <b>giao dịch tiền thật</b> qua MetaTrader 5. Lệnh chỉ được gửi sau khi qua <b>risk gate deterministic</b> và được ghi vào <b>audit log</b>.</div>
+      <ul class="modal-list">
+        <li>Mọi lệnh bắt buộc có SL; rủi ro/lệnh ≤ giới hạn cấu hình; chặn spread xấu, quá số vị thế, vượt dừng lỗ ngày, ngoài whitelist.</li>
+        <li>Phiên arm có thời hạn và chỉ sống trong phiên bản này; rời chế độ LIVE sẽ tự disarm.</li>
+        <li>Không có gì đảm bảo lợi nhuận — bạn tự chịu trách nhiệm.</li>
+      </ul>
+      <label class="check-line"><input type="checkbox" id="live-ack1"><span>Tôi hiểu đây là lệnh THẬT và đồng ý tự chịu rủi ro.</span></label>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" data-action="close-modal">Hủy</button>
+        <button class="btn btn-danger" id="live-modal-next" disabled data-action="live-modal-next">Tiếp tục →</button>
+      </div>`);
+  }
+
+  function showLiveExecModalStep2() {
+    const st = S.state;
+    const phrase = (st && st.safety && st.safety.live_execution_confirm_phrase) || "XAC NHAN LIVE";
+    S.liveModalStep = 2;
+    showModal(`
+      <h3>🔥 Xác nhận lần 2 — LIVE EXECUTION</h3>
+      <div class="modal-warn">Nhập <b>chính xác</b> cụm từ <span class="phrase">${esc(phrase)}</span> và tích xác nhận để arm phiên giao dịch thật.</div>
+      <label class="modal-label" for="live-exec-phrase">Cụm từ xác nhận</label>
+      <input type="text" class="modal-input" id="live-exec-phrase" placeholder="${esc(phrase)}" autocomplete="off" spellcheck="false">
+      <label class="check-line" style="margin-top:10px"><input type="checkbox" id="live-ack2"><span>Tôi xác nhận arm LIVE EXECUTION — các lệnh thật sẽ đi qua risk gate và audit log.</span></label>
+      <div class="modal-err hidden" id="live-modal-err"></div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" data-action="close-modal">Hủy</button>
+        <button class="btn btn-ghost" data-action="open-live-exec-modal">← Quay lại</button>
+        <button class="btn btn-danger" id="live-confirm-arm" disabled data-action="live-modal-arm">ARM LIVE EXECUTION</button>
+      </div>`);
+    const inp = $("live-exec-phrase");
+    if (inp) inp.focus();
+    updateLiveExecModalState();
+  }
+
+  function updateLiveExecModalState() {
+    const st = S.state;
+    const phrase = ((st && st.safety && st.safety.live_execution_confirm_phrase) || "XAC NHAN LIVE").toUpperCase();
+    const inp = $("live-exec-phrase");
+    const ack = $("live-ack2");
+    const btn = $("live-confirm-arm");
+    if (!inp || !ack || !btn) return;
+    btn.disabled = !(inp.value.trim().toUpperCase() === phrase && ack.checked);
+  }
+
+  async function confirmLiveExecArm() {
+    const inp = $("live-exec-phrase");
+    const phrase = inp ? inp.value.trim() : "";
+    const errEl = $("live-modal-err");
+    try {
+      const res = await api("/api/live/arm", { method: "POST", body: { confirm_live: true, confirm_risk: true, confirm_phrase: phrase } });
+      S.liveToken = res.token || null;
+      closeModal();
+      toast("Đã ARM LIVE EXECUTION — phiên thật có thời hạn. Mọi lệnh đều qua risk gate.", "warn", 5000);
+      await fetchState();
+    } catch (err) {
+      if (errEl) { errEl.textContent = err.message || "Xác nhận không hợp lệ"; errEl.classList.remove("hidden"); }
+    }
+  }
+
+  async function disarmLiveExec() {
+    try {
+      await api("/api/live/disarm", { method: "POST", body: {} });
+      S.liveToken = null;
+      toast("Đã DISARM LIVE EXECUTION.", "ok");
+      await fetchState();
+    } catch (err) {
+      toast("Không disarm được: " + err.message, "err");
+    }
+  }
+
+  async function submitLiveOrder() {
+    if (!S.liveToken) { toast("Chưa có token phiên LIVE trong tab — disarm rồi arm lại.", "warn"); return; }
+    const symbol = $("live-order-symbol") ? $("live-order-symbol").value : S.symbol;
+    const side = $("live-order-side") ? $("live-order-side").value : "BUY";
+    const volume = parseFloat($("live-order-volume") ? $("live-order-volume").value : "0");
+    const sl = parseFloat($("live-order-sl") ? $("live-order-sl").value : "0");
+    const tp = parseFloat($("live-order-tp") ? $("live-order-tp").value : "0");
+    if (!Number.isFinite(volume) || volume <= 0) { toast("Khối lượng không hợp lệ", "err"); return; }
+    if (!Number.isFinite(sl) || sl <= 0) { toast("LIVE yêu cầu SL bắt buộc", "err"); return; }
+    if (!window.confirm(`GỬI LỆNH THẬT ${side} ${volume} lot ${symbol} @ thị trường, SL ${sl}${Number.isFinite(tp) && tp > 0 ? ", TP " + tp : ""}?`)) return;
+    try {
+      const res = await api("/api/live/order", { method: "POST", body: { token: S.liveToken, symbol, side, volume, sl, tp: Number.isFinite(tp) ? tp : 0, comment: "agi-webapp" } });
+      const r = res.result || {};
+      toast(`LỆNH THẬT đã gửi: ticket ${r.ticket || "—"} (retcode ${r.retcode || "—"})`, "warn", 6000);
+      await fetchState();
+    } catch (err) {
+      toast("LỆNH THẬT bị chặn/từ chối: " + err.message, "err", 8000);
+      await fetchState();
+    }
+  }
+
+  async function closeLivePosition(ticket) {
+    if (!S.liveToken) { toast("Chưa có token phiên LIVE trong tab — disarm rồi arm lại.", "warn"); return; }
+    if (!window.confirm(`ĐÓNG VỊ THẾ THẬT ticket ${ticket} tại giá thị trường?`)) return;
+    try {
+      const res = await api("/api/live/close", { method: "POST", body: { token: S.liveToken, ticket: Number(ticket) } });
+      toast(`Đã gửi lệnh đóng vị thế thật ${ticket}: retcode ${(res.result || {}).retcode || "—"}`, "warn", 5000);
+      await fetchState();
+    } catch (err) {
+      toast("Không đóng được vị thế thật: " + err.message, "err", 6000);
+    }
+  }
+
+  async function closeAllLivePositions() {
+    if (!S.liveToken) { toast("Chưa có token phiên LIVE trong tab — disarm rồi arm lại.", "warn"); return; }
+    if (!window.confirm("ĐÓNG TẤT CẢ vị thế THẬT của app này trên MT5?")) return;
+    try {
+      const res = await api("/api/live/close_all", { method: "POST", body: { token: S.liveToken, symbol: S.symbol, confirm: true } });
+      toast(`Đã đóng ${(res.result || {}).count || 0} vị thế thật.`, "warn", 5000);
+      await fetchState();
+    } catch (err) {
+      toast("close_all lỗi: " + err.message, "err", 6000);
     }
   }
 
@@ -1592,6 +1925,11 @@
       if (action === "close-position") { closePaperPosition(el.getAttribute("data-id")); return; }
       if (action === "reset-paper") { resetPaper(); return; }
       if (action === "brain-tab") { S.brainTab = el.getAttribute("data-tab") || "events"; updateBrainTabHighlight(); renderBrainLog(); return; }
+      if (action === "toggle-decision") {
+        const did = el.getAttribute("data-id") || "";
+        if (did) { S.expandedDecisions[did] = !S.expandedDecisions[did]; renderBrainLog(); }
+        return;
+      }
       if (action === "pos-tab") { S.posTab = el.getAttribute("data-tab") || "positions"; updatePosTabHighlight(); renderPositions(); return; }
       if (action === "chart-zoom-in") { zoomChart(-12); return; }
       if (action === "chart-zoom-out") { zoomChart(12); return; }
@@ -1605,6 +1943,13 @@
       if (action === "modal-next") { if ($("modal-ack1") && $("modal-ack1").checked) showModalStep2(); return; }
       if (action === "modal-back") { openModeModal(); return; }
       if (action === "modal-confirm-live") { confirmLive(); return; }
+      if (action === "open-live-exec-modal") { openLiveExecModal(); return; }
+      if (action === "live-modal-next") { if ($("live-ack1") && $("live-ack1").checked) showLiveExecModalStep2(); return; }
+      if (action === "live-modal-arm") { confirmLiveExecArm(); return; }
+      if (action === "disarm-live-exec") { disarmLiveExec(); return; }
+      if (action === "live-submit-order") { submitLiveOrder(); return; }
+      if (action === "live-close-position") { closeLivePosition(el.getAttribute("data-ticket")); return; }
+      if (action === "live-close-all") { closeAllLivePositions(); return; }
     });
 
     document.addEventListener("change", (ev) => {
@@ -1615,11 +1960,17 @@
         if (btn) btn.disabled = !t.checked;
       } else if (t.id === "modal-ack2") {
         updateModalStep2State();
+      } else if (t.id === "live-ack1") {
+        const btn = $("live-modal-next");
+        if (btn) btn.disabled = !t.checked;
+      } else if (t.id === "live-ack2") {
+        updateLiveExecModalState();
       }
     });
     document.addEventListener("input", (ev) => {
       const t = ev.target;
       if (t && t.id === "modal-phrase") updateModalStep2State();
+      else if (t && t.id === "live-exec-phrase") updateLiveExecModalState();
     });
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") {

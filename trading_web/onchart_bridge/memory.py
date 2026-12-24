@@ -92,12 +92,28 @@ class MemoryStore:
         self._day_state: Dict[str, Any] = self._load_day_state()
 
     # ------------------------- decisions -------------------------
-    def record_decision(self, verdict: Dict[str, Any]) -> None:
-        row = {
+    @staticmethod
+    def _decision_row(verdict: Dict[str, Any]) -> Dict[str, Any]:
+        risk = verdict.get("risk") or {}
+        fcc = verdict.get("fcc") or {}
+        council = verdict.get("council") or []
+        agents = []
+        for a in council if isinstance(council, list) else []:
+            if not isinstance(a, dict):
+                continue
+            agents.append({
+                "role": a.get("role"), "title": a.get("title"), "stance": a.get("stance"),
+                "confidence": a.get("confidence"), "uncertainty": a.get("uncertainty"),
+                "rationale": a.get("rationale"), "key_factors": a.get("key_factors", []),
+                "model": a.get("model", ""), "latency_ms": a.get("latency_ms", 0),
+                "ok": bool(a.get("ok", True)), "error": a.get("error"),
+            })
+        return {
             "ts": _now_iso(),
             "id": verdict.get("id"),
             "symbol": verdict.get("symbol"),
             "timeframe": verdict.get("timeframe"),
+            "created_at": verdict.get("created_at"),
             "action": verdict.get("action"),
             "side": verdict.get("side"),
             "entry": verdict.get("entry"),
@@ -109,21 +125,90 @@ class MemoryStore:
             "uncertainty": verdict.get("uncertainty"),
             "regime": verdict.get("regime"),
             "abstain": verdict.get("abstain"),
-            "veto": (verdict.get("risk") or {}).get("veto"),
-            "veto_reasons": (verdict.get("risk") or {}).get("veto_reasons", []),
+            "veto": risk.get("veto"),
+            "veto_reasons": risk.get("veto_reasons", []),
             "rationale": verdict.get("rationale"),
+            "summary_vi": verdict.get("summary_vi"),
             "latency_ms": verdict.get("latency_ms"),
-            "model_used": (verdict.get("fcc") or {}).get("model_used"),
+            "model_used": fcc.get("model_used"),
             "bar_time": verdict.get("bar_time"),
+            # Phase 2 transparency fields (full per-agent / risk / execution details)
+            "proposed": verdict.get("proposed"),
+            "votes": verdict.get("votes"),
+            "agents": agents,
+            "risk": {
+                "approved": risk.get("approved"), "veto": risk.get("veto"),
+                "veto_reasons": risk.get("veto_reasons", []), "checks": risk.get("checks", []),
+                "caps_applied": risk.get("caps_applied", []), "rr": risk.get("rr"),
+                "risk_amount": risk.get("risk_amount"), "effective_risk_pct": risk.get("effective_risk_pct"),
+                "llm_veto": risk.get("llm_veto"), "llm_reasons": risk.get("llm_reasons", []),
+                "llm_notes": risk.get("llm_notes"),
+            },
+            "fcc": {
+                "healthy": fcc.get("healthy"), "model_used": fcc.get("model_used"),
+                "latency_ms": fcc.get("latency_ms"), "degraded": fcc.get("degraded"),
+                "error": fcc.get("error"),
+            },
+            "auto_cycle": bool(verdict.get("auto_cycle", False)),
+            "market_source": verdict.get("market_source"),
+            "is_demo_data": verdict.get("is_demo_data"),
+            "execution": verdict.get("execution"),
+            "outcome": verdict.get("outcome"),
         }
+
+    def record_decision(self, verdict: Dict[str, Any]) -> None:
+        row = self._decision_row(verdict)
         with self._lock:
+            # Avoid duplicate rows if the same decision id is recorded twice.
+            if row.get("id") and any(d.get("id") == row["id"] for d in self._decisions[-5:]):
+                self.update_decision(str(row["id"]), row)
+                return
             self._decisions.append(row)
             _write_jsonl_trimmed(self.decisions_path, self._decisions, self.max_decisions)
             self._decisions = self._decisions[-self.max_decisions:]
 
+    def update_decision(self, decision_id: str, patch: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Merge ``patch`` into the stored decision row with that id (atomic rewrite)."""
+        if not decision_id:
+            return None
+        with self._lock:
+            out = None
+            for i in range(len(self._decisions) - 1, -1, -1):
+                if self._decisions[i].get("id") == decision_id:
+                    self._decisions[i].update(patch or {})
+                    out = dict(self._decisions[i])
+                    break
+            if out is not None:
+                _write_jsonl_trimmed(self.decisions_path, self._decisions, self.max_decisions)
+            return out
+
+    def update_decision_outcome(self, decision_id: str, trade: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Attach the closed PAPER outcome (PnL / R / reason) to a decision row."""
+        if not decision_id or not isinstance(trade, dict):
+            return None
+        outcome = {
+            "trade_id": trade.get("id"), "position_id": trade.get("position_id"),
+            "outcome": trade.get("outcome"), "pnl": trade.get("pnl"), "pnl_r": trade.get("pnl_r"),
+            "exit": trade.get("exit"), "exit_reason": trade.get("exit_reason"),
+            "closed_at": trade.get("closed_at"), "symbol": trade.get("symbol"), "side": trade.get("side"),
+            "lot": trade.get("lot"),
+        }
+        return self.update_decision(str(decision_id), {"outcome": outcome})
+
+    def decision_by_id(self, decision_id: str) -> Optional[Dict[str, Any]]:
+        with self._lock:
+            for d in reversed(self._decisions):
+                if d.get("id") == decision_id:
+                    return dict(d)
+        return None
+
     def recent_decisions(self, limit: int = 10) -> List[Dict[str, Any]]:
         with self._lock:
             return list(self._decisions[-limit:])
+
+    def decision_count(self) -> int:
+        with self._lock:
+            return len(self._decisions)
 
     # ------------------------- outcomes -------------------------
     def record_outcome(self, outcome: Dict[str, Any]) -> Dict[str, Any]:
@@ -150,6 +235,12 @@ class MemoryStore:
     def recent_outcomes(self, limit: int = 20) -> List[Dict[str, Any]]:
         with self._lock:
             return list(self._outcomes[-limit:])
+
+    def lessons(self, limit: int = 20) -> List[Dict[str, Any]]:
+        """Recent outcome rows carrying a derived lesson (newest first)."""
+        with self._lock:
+            rows = [dict(o) for o in self._outcomes[-limit:] if o.get("lesson")]
+        return list(reversed(rows))
 
     def recall(self, symbol: str = "", side: str = "", regime: str = "", k: Optional[int] = None) -> List[Dict[str, Any]]:
         """Return up to k similar past outcomes (bounded memory, closed trades only)."""
