@@ -58,6 +58,9 @@ python run_server.py --no-scheduler               # tắt scheduler auto-cycle (
 | `live.magic` / `deviation` / `token_ttl_sec` | `20261224` / `20` / `600` | Magic number, slippage, thời hạn token phiên arm |
 | `live.backoff_base_sec` / `backoff_max_sec` | `15` / `300` | Backoff/cooldown scheduler khi FCC lỗi liên tiếp |
 | `sources.*` | xem file | Đường dẫn đọc read-only dca-bot / gold daemon, URL health FCC/Laya/bridge |
+| `watchlist` | `["XAUUSDc", "BTCUSDc"]` | Danh sách symbol hiển thị ở Watchlist sidebar (tự bổ sung symbol có trong dca-bot/system local nếu thuộc `symbols[]`) |
+| `stream.interval_sec` / `stream.max_seconds` | `2.0` / `120` | Chu kỳ đẩy SSE `/api/stream` và thời hạn tối đa mỗi kết nối trước khi client tự reconnect |
+| `ask.min_interval_sec` / `max_tokens` / `timeout_sec` / `history_limit` | `10` / `1200` / `30` / `100` | Giới hạn rate-limit "Hỏi AGI" (1 câu / 10s), độ dài trả lời, timeout FCC và số dòng lịch sử `ask_history.jsonl` |
 | `mt5.enabled` / `python_candidates` | `true` / `C:\Python314\python.exe` | Bật probe read-only + interpreter có package MetaTrader5 |
 
 ---
@@ -132,7 +135,12 @@ Adapter trong `existing_systems.py` **chống lỗi tuyệt đối**: thiếu fi
 - **LIVE EXECUTION · MT5 (panel riêng, mặc định TẮT)**: badge `ĐANG TẮT ĐỂ AN TOÀN`, nút bật **disabled** với tooltip `đang tắt để an toàn`; khi cấu hình bật + chế độ LIVE: modal **xác nhận 2 lớp** + gõ đúng `XAC NHAN LIVE` để arm phiên (token có TTL, chỉ giữ trong tab), sau đó mở form gửi lệnh thật (SL bắt buộc) + nút đóng vị thế thật / đóng tất cả; hiển thị risk gates + audit log gần nhất (`live_audit.jsonl`).
 - **Rủi ro & Tài khoản**: 4 cổng (dừng lỗ ngày, bộ lọc spread, số vị thế, số lệnh/ngày) + limits chi tiết, box veto gần nhất, **equity sparkline**, **bảng thống kê ký ức** (số outcomes, thắng/thua, winrate, tổng PnL R, streak, PnL đóng, số dòng `agi_memory.jsonl` và `agi_council_feed.jsonl` của dca-bot), danh sách **bài học** (memory outcomes PAPER + lessons dca-bot).
 - **Hệ thống có sẵn trên máy**: card dca-bot XAU/BTC (telemetry, council judge, ML p_win…), card gold daemon (trạng thái, metrics, quote, cycle, risk venue + lý do chặn, DB read-only), card dịch vụ (FCC health/latency/model, Laya, onchart bridge) + MT5 read-only, feed box council feed/memory dca-bot + audit/live executions của gold daemon.
-- **Responsive**: 2 cột ở 1366×768 & 1920×1080, tự xếp 1 cột dưới 1180px, mobile ≤860px/520px.
+- **Responsive**: 3 cột (watchlist · chart/positions · brain/risk) ở 1366×768 & 1920×1080, tự xếp 1 cột dưới 1180px, mobile ≤860px/520px.
+- **Phase 3 — Market structure overlays (chart)**: lớp phủ bật/tắt được, trạng thái lưu `localStorage` (`agi_tw_chart_layers_v1`): nhãn Swing HH/HL/LH/LL, đường + nhãn **BOS/CHoCH**, vùng **Supply/Demand** hình chữ nhật tô màu, đường Entry/SL/TP + **risk box** (Entry→SL đỏ, Entry→TP xanh) + mũi tên tín hiệu BUY/SELL, marker lệnh PAPER (entry/exit, WIN/LOSS), marker vị thế MT5 thật (read-only, ticket/lot/PnL), cùng EMA20/50, volume, crosshair và readout RSI14/ATR14/ADX14 + Cấu trúc + Biến động (ATR% / LOW·NORMAL·HIGH). Mọi tính toán cấu trúc chỉ trên **nến đã đóng** (loại nến đang hình thành) — không lookahead.
+- **Phase 3 — Watchlist sidebar + live updates**: panel trái hiển thị bid/ask, spread points, %change, mini sparkline; click để chuyển symbol; tự bổ sung symbol từ config/local systems. State được đẩy qua **SSE `/api/stream`** (tự reconnect), có polling 2.5s fallback khi stream mất; nến refresh 6s.
+- **Phase 3 — Tab “Hệ thống”**: trang tổng hợp read-only toàn bộ hệ thống local: trading_web PAPER (auto/positions/PnL/stats), dca-bot live scalpers XAU/BTC (telemetry/state, positions/open slots, floating/realized, last update, running/stale), gold_trading_system daemon (heartbeat, metrics, account, quote, regime), FCC :8082 (health/model/latency), Laya :8090, onchart bridge :8099, MT5 read-only; **unified exposure** PAPER vs THẬT (số vị thế, volume, floating PnL, bảng theo symbol, accounts); feed mới nhất từ `agi_council_feed.jsonl` và `agi_memory.jsonl`; card có status dot + last updated + errors/warnings; auto refresh 5s; thiếu file không crash.
+- **Phase 3 — “Hỏi AGI” chat panel (read-only)**: ô hỏi đáp trên dashboard + chip gợi ý, phím `/` focus nhanh. Backend dựng prompt grounded từ snapshot hiện tại (giá, chỉ báo, cấu trúc, verdict/agents mới nhất, vị thế, risk, bài học) rồi gọi FCC qua client hiện có; hiển thị câu trả lời + model + latency, loading state, lỗi fail-closed rõ ràng; rate-limit 1 câu/10s; lưu lịch sử `ask_history.jsonl`; **không bao giờ đặt lệnh** (chỉ tư vấn).
+- **Phase 3 — Tab “Nhật ký & Hiệu suất”**: stats cards (decisions, paper trades, winrate, total PnL, avg R, profit factor, max drawdown, streak, best/worst streak), equity curve chi tiết có drawdown shading + trục giá/thời gian, bảng hiệu suất theo symbol, bảng **Decision journal** có filter (symbol / action / outcome), tìm kiếm, phân trang, expand chi tiết từng quyết định (agents/risk/execution/outcome), **xuất CSV** `/api/journal.csv` theo bộ lọc, và danh sách bài học memory.
 
 ---
 
@@ -170,7 +178,13 @@ Adapter trong `existing_systems.py` **chống lỗi tuyệt đối**: thiếu fi
 | GET | `/` , `/static/*` | SPA + assets (không CDN) |
 | GET | `/api/health` | Trạng thái app, FCC, mode, MT5 interpreter, skills, memory, pending jobs |
 | GET | `/api/state` | State tổng hợp: market, indicators, account (kèm live_positions/live_orders read-only), positions, orders, closed_trades, equity_curve, risk (limits/current/gates/veto), council (latest/history 50/auto_cycle/fcc/activity/job), **auto**, **live**, safety, journal, systems, errors. Query `?symbol=&timeframe=` để đổi cặp/khung |
-| GET | `/api/candles?symbol=&timeframe=&limit=300&source=auto` | Nến + indicators (ema20/50 arrays, rsi14, atr14, adx14, trend, features) + `levels` + `markers` + metadata nguồn |
+| GET | `/api/candles?symbol=&timeframe=&limit=300&source=auto` | Nến + indicators (ema20/50 arrays, rsi14, atr14, adx14, trend, features) + `levels` (dict giữ nguyên tương thích) + `level_lines[]` (ENTRY/SL/TP) + `markers` + `structure` + metadata nguồn |
+| GET | `/api/structure?symbol=&timeframe=&limit=300&source=auto` | Cấu trúc thị trường từ **nến đã đóng**: `swings` (fractal HH/LH/HL/LL), `events` (BOS/CHoCH), `zones` (SUPPLY/DEMAND), `atr14`, `atr_pct`, `atr_ratio`, `volatility` (LOW/NORMAL/HIGH), `trend`, `bos`, `summary_vi`; kèm `closed_bars`, `lookahead:false` |
+| GET | `/api/watchlist` | Watchlist quotes: từng symbol có `bid`, `ask`, `spread`, `spread_points`, `change_pct`, `sparkline[]` (30 close), `source`, `is_live`, `is_demo`, `active` |
+| GET | `/api/stream?interval=2&once=0` | **SSE** đẩy `event: state` với `{type:"state", ts, state}` (state đầy đủ gồm watchlist + structure + performance) mỗi `interval` giây; `once=1` trả 1 event rồi đóng (tiện test); client tự reconnect |
+| POST | `/api/ask` | `{question, symbol?, timeframe?}` → **202** `{job_id, status:"running", read_only:true}`; **429** kèm `retry_after_sec` khi hỏi quá nhanh (mặc định 1 câu/10s); **400** khi thiếu câu hỏi/symbol sai. Tư vấn read-only, **không bao giờ đặt lệnh** |
+| GET | `/api/ask/status?job_id=` | Trạng thái job hỏi AGI: `running|done|error`, `answer`, `model`, `latency_ms`, `elapsed_ms`, `error` (fail-closed khi FCC offline) |
+| GET | `/api/ask/history?limit=20` | Lịch sử Q/A đã lưu (`ask_history.jsonl`), mới nhất trước, kèm `ok`, `model`, `latency_ms`, `error` |
 | POST | `/api/council/run` | Chạy hội đồng bất đồng bộ: trả **202** `{job_id, status:"running"}`; nếu đang có job cùng cặp → `dedup:true`. Không block UI |
 | GET | `/api/council/status?job_id=` | Trạng thái job: `running|done|error`, `elapsed_ms`, `result` (verdict schema 1.0), `error` |
 | GET | `/api/council/latest?symbol=&timeframe=` | Verdict mới nhất (kể cả sau restart từ `latest_verdicts.json`) |
@@ -182,8 +196,9 @@ Adapter trong `existing_systems.py` **chống lỗi tuyệt đối**: thiếu fi
 | POST | `/api/paper/order` | Mở lệnh PAPER: `{decision_id}` (từ verdict đã duyệt) hoặc `{symbol, side, lot, sl?, tp?}` (manual, chịu hard risk cap nếu có SL) |
 | POST | `/api/paper/close` | `{id}` đóng vị thế PAPER theo giá hiện tại (bid cho BUY / ask cho SELL) |
 | POST | `/api/paper/reset` | `{confirm:true}` đặt lại tài khoản PAPER |
-| GET | `/api/journal` | Bài học memory PAPER + lessons dca-bot + stats (wins/losses/winrate/total_pnl_r/streak) + số dòng `agi_memory.jsonl`/`agi_council_feed.jsonl` |
-| GET | `/api/systems` | Dữ liệu read-only từ dca-bot, gold daemon (heartbeat + sqlite), services health (FCC/Laya/bridge) |
+| GET | `/api/journal?symbol=&action=&outcome=&q=&page=1&limit=50` | Bài học memory PAPER + lessons dca-bot + stats + **`performance`** (decisions, paper_trades, winrate, total_pnl, avg_r, profit_factor, max_drawdown, streak, per_symbol) + **`decisions`** đã lọc & phân trang (`total`, `page`, `pages`, `limit`, `filters`); `outcome=PENDING` lọc quyết định chưa đóng; search `q` trên id/symbol/action/rationale/summary/model/lý do thoát |
+| GET | `/api/journal.csv?symbol=&action=&outcome=&q=` | Xuất CSV (UTF-8 BOM, `Content-Disposition: attachment`) toàn bộ quyết định khớp bộ lọc: id, ts, symbol, timeframe, action, side, entry/sl/tp/lot, confidence, regime, veto, model, outcome, pnl, pnl_r, exit_reason, execution_note, rationale… |
+| GET | `/api/systems` | Aggregate read-only: giữ nguyên `dca_bot`, `gold_daemon`, `services`, `errors` (tương thích) + thêm `cards[]` (status dot/status_label/last_updated/age_sec/summary/metrics/errors/warnings cho paper, dca_XAUUSDc, dca_BTCUSDc, gold_daemon, fcc, laya, onchart, mt5), `exposure` (paper/real/combined/accounts/by_symbol), `feeds` (latest `agi_council_feed.jsonl` + `agi_memory.jsonl`) |
 | GET | `/api/live/status` | Trạng thái LIVE execution: `live_execution_enabled`, `armed`, `armed_until`, risk gates, audit tail (không bao giờ trả token) |
 | GET | `/api/live/positions` | Snapshot MT5 **read-only** (account, positions, orders, quotes) — hoạt động cả khi LIVE execution tắt |
 | GET | `/api/live/audit?limit=30` | Tail audit log LIVE execution (`live_audit.jsonl`) |
@@ -193,7 +208,7 @@ Adapter trong `existing_systems.py` **chống lỗi tuyệt đối**: thiếu fi
 | POST | `/api/live/close` | `{token, ticket}` đóng 1 vị thế thật |
 | POST | `/api/live/close_all` | `{token, confirm:true, symbol?}` đóng tất cả vị thế thật (lọc magic của app) |
 
-Ghi chú: `GET /api/state` trả thêm `auto` (enabled/interval/symbols/next_cycle_at/countdown/backoff), `live` (status + audit tail), `safety` (cờ LIVE execution + phrase), `account.live_orders`, `council.history` (50), `council.job` (tiến độ), `journal` (stats ký ức).
+Ghi chú: `GET /api/state` trả thêm `auto` (enabled/interval/symbols/next_cycle_at/countdown/backoff), `live` (status + audit tail), `safety` (cờ LIVE execution + phrase), `account.live_orders`, `council.history` (50), `council.job` (tiến độ), `journal` (stats ký ức), và từ Phase 3: **`structure`** (cấu trúc nến đóng của symbol đang xem), **`watchlist`** (quotes + sparkline), **`performance`** (analytics PAPER), **`ask`** (`min_interval_sec`, câu hỏi/trả lời gần nhất). Các endpoint cũ giữ nguyên hợp đồng (chỉ thêm trường mới).
 
 Ví dụ:
 
@@ -218,13 +233,16 @@ $env:TRADING_WEB_LIVE_SMOKE="1"; python -m unittest trading_web.tests.test_tradi
 
 Bộ test Phase 2 (`trading_web/tests/test_phase2.py`) bao phủ: auto config (biên 30–600s + lưu/khôi phục), scheduler AUTO mở vị thế PAPER theo verdict, chặn vượt max_positions / trùng decision, HOLD đóng vị thế (COUNCIL_HOLD) + outcome/lesson + liên kết decision history, SL/TP auto-close + streak/winrate/R, persistence sau restart (paper/equity/verdict/memory/auto config), FCC offline backoff/cooldown, dedupe chống chạy trùng, LIVE endpoints trả 403 khi tắt, env bật tắt, arm cần 2 cờ + đúng cụm từ + chế độ LIVE, token sai/hết hạn bị chặn, toàn bộ risk gate (whitelist, SL bắt buộc, volume cap, spread, max positions, daily loss stop, max risk %, SL/TP geometry), mock broker nhận lệnh/đóng lệnh đúng 1 lần + audit log, adapter `LiveBroker` bọc protocol subprocess MT5 + snapshot lỗi an toàn, lịch sử quyết định 50 + chi tiết agent + outcome, đếm dòng `agi_memory.jsonl`/`agi_council_feed.jsonl`, HTTP `/api/auto`, `/api/live/*` 403, `/api/state` mới. **Mọi test dùng mock broker — tuyệt đối không gửi lệnh thật.**
 
-Bằng chứng lưu trong `docs/evidence/` (Phase 2):
-- `phase2_unit_tests.txt` — output toàn bộ unittest/pytest (41+ passed, live smoke skipped)
-- `phase2_demo_*.json` / `phase2_demo_auto.txt` — demo AUTO cycle trên port 8789 (kèm log/state)
-- `phase2_ui_1366.png`, `phase2_ui_1920.png`, `phase2_ui_live_disabled.png`, `phase2_ui_decision_detail.png` — screenshot kiểm chứng UI (Orca embedded browser)
-- `phase2_demo_live_disabled.txt` — minh chứng HTTP 403 khi LIVE execution tắt
-- `phase2_report.md` — báo cáo tổng hợp Phase 2 (files, tests, demo, cách bật LIVE, blockers)
-- Phase 1 evidence cũ vẫn giữ: `trading_web_*.png`, `trading_web_unit_tests.txt`, `trading_web_live_smoke.txt`, `trading_web_http_smoke.txt`, `trading_web_health.json`, `trading_web_live_verdict.json`.
+Bộ test Phase 3 (`trading_web/tests/test_phase3.py`) bao phủ: tính cấu trúc (fractal swings, BOS/CHoCH, supply/demand zones, ATR/volatility, **không lookahead** — sửa nến cuối không đổi swing/event đã xác nhận, cửa sổ nến đóng bỏ nến đang hình thành, shape `/api/structure` + `/api/candles.structure`), performance analytics (winrate, PnL, avg R, profit factor, max drawdown, streak, per-symbol), systems aggregation (cards/status/exposure/feeds/accounts + thiếu file vẫn an toàn + `/api/systems`), watchlist state shape, SSE `/api/stream?once=1`, **ask AGI với FCC mock** (202 + poll, prompt grounded có giá/chỉ báo/cấu trúc/risk/vị thế, lưu history, rate-limit 429, offline fail-closed, **không mở lệnh/không gọi broker/không ghi live audit**), journal filter/search/pagination + outcome link + `/api/journal.csv`, safety (LIVE vẫn tắt mặc định, `/api/live/*` trả 403).
+
+Bằng chứng lưu trong `docs/evidence/` (Phase 3):
+- `phase3_unit_tests.txt` — output toàn bộ pytest/unittest (56+ passed, live smoke skipped)
+- `phase3_http_smoke.txt` / `phase3_smoke_*.json` — smoke HTTP trên port 8789: health, state, structure, watchlist, systems, journal, journal.csv, ask (mock/live FCC), SSE
+- `phase3_ask_live.txt` — smoke `/api/ask` với FCC :8082 thật nếu khả dụng
+- `phase3_ui_1366.png`, `phase3_ui_1920.png`, `phase3_systems_1366.png`, `phase3_journal_1920.png`, `phase3_ask_1920.png` — screenshot kiểm chứng UI/responsive
+- `phase3_report.md` — báo cáo tổng hợp Phase 3 (files, tests, live smoke, endpoints, blockers)
+
+Bằng chứng Phase 2 vẫn giữ: `phase2_unit_tests.txt`, `phase2_demo_*.json` / `phase2_demo_auto.txt`, `phase2_ui_1366.png`, `phase2_ui_1920.png`, `phase2_ui_live_disabled.png`, `phase2_ui_decision_detail.png`, `phase2_demo_live_disabled.txt`, `phase2_report.md`. Phase 1 evidence cũ vẫn giữ: `trading_web_*.png`, `trading_web_unit_tests.txt`, `trading_web_live_smoke.txt`, `trading_web_http_smoke.txt`, `trading_web_health.json`, `trading_web_live_verdict.json`.
 
 ---
 
@@ -241,18 +259,23 @@ trading_web/
   mt5_probe.py         # subprocess read-only MetaTrader5 probe (quotes, bars, account, positions, orders)
   mt5_trade.py         # subprocess executor LIVE (chỉ gọi khi LIVE execution bật + arm + qua risk gate)
   live_broker.py       # LiveBroker + evaluate_live_order (risk gate deterministic) + LiveAuditLog
-  existing_systems.py  # read-only adapters dca-bot / gold daemon / services
-  paper.py             # PaperBroker: positions, orders, SL/TP monitor, close_symbol, equity curve, stats
-  config.json          # cấu hình app (port, symbols, models, risk, auto_cycle, safety, live, sources)
+  existing_systems.py  # read-only adapters dca-bot / gold daemon / services (+ feed recent list)
+  structure.py         # Phase 3: swings, BOS/CHoCH, supply/demand zones, ATR/volatility (closed candles only)
+  performance.py       # Phase 3: analytics winrate/PnL/avg R/profit factor/drawdown/streak/per-symbol
+  systems_view.py      # Phase 3: aggregate cards/exposure/feeds cho tab "Hệ thống"
+  advisor.py           # Phase 3: grounded prompt builder cho "Hỏi AGI" (read-only)
+  paper.py             # PaperBroker: positions, orders, SL/TP monitor, close_symbol, equity curve, stats (+ all_closed/all_equity_curve)
+  config.json          # cấu hình app (port, symbols, models, risk, auto_cycle, safety, live, sources, watchlist, stream, ask)
   onchart_bridge/      # vendored từ onchart_agi/bridge @ 2cfa030 + PROVENANCE.md (memory.py mở rộng Phase 2)
   skills/              # 5 SKILL.md prompts của hội đồng (vendored)
   static/              # index.html, styles.css, app.js, favicon.svg (no-build, no-CDN)
   tests/test_trading_web.py    # Phase 1
   tests/test_phase2.py         # Phase 2
+  tests/test_phase3.py         # Phase 3
   README.md
 ```
 
-State runtime mặc định ở `data/trading_web/` (gitignored): `paper.json`, `auto_config.json`, `latest_verdicts.json`, `live_audit.jsonl`, `live_day_state.json`, `logs/app.log`, `council/decisions.jsonl`, `outcomes.jsonl`, `events.jsonl`, `day_state.json`.
+State runtime mặc định ở `data/trading_web/` (gitignored): `paper.json`, `auto_config.json`, `latest_verdicts.json`, `live_audit.jsonl`, `live_day_state.json`, `ask_history.jsonl`, `logs/app.log`, `council/decisions.jsonl`, `outcomes.jsonl`, `events.jsonl`, `day_state.json`.
 
 ---
 

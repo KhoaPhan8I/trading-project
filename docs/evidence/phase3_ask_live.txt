@@ -1,0 +1,25 @@
+status=done
+model=anthropic/opencode_zen/deepseek-v4.1-flash-free
+latency_ms=16133
+error=None
+
+**Nhận định:** XAUUSDc đang trong trạng thái **giằng co/chuyển tiếp** — xu hướng khung lớn được hệ thống gắn nhãn `TREND_UP`, nhưng cấu trúc ngắn hạn vừa có tín hiệu suy yếu (`CHoCH BEAR`). Hội đồng khuyến nghị **WAIT**, chưa đủ xác nhận để vào lệnh.
+
+**Lý do:**
+- Giá mid **3652.62** nằm dưới EMA20 (**3655.43**) nhưng vẫn trên EMA50 (**3651.84**) — tug-of-war quanh EMA50.
+- RSI14 **44.71** trung tính, ADX14 **34.37** cho thấy xu hướng có độ mạnh nhất định; động lượng chưa rõ phe nào thắng.
+- Cấu trúc: các BOS tăng trước đó (break 3635.205, 3640.186, 3658.449) nhưng sau đó **CHoCH BEAR break 3653.129 tại bar 298** — tức cấu trúc tăng ngắn hạn đã bị phá.
+- Hội đồng: phe giảm 0.4429 dưới ngưỡng 0.45, neutral 0.5571; confidence 0.35, uncertainty 0.62; regime `TREND_DOWN`; risk veto không kích hoạt, approved=True nhưng vẫn chọn đứng ngoài.
+- Các vùng supply/demand trong snapshot đều **active=False**.
+
+**Rủi ro chính:**
+- **Tín hiệu mâu thuẫn:** nhãn xu hướng `TREND_UP` vs regime hội đồng `TREND_DOWN` vs CHoCH BEAR — dễ vào lệnh sai hướng nếu chỉ bám một tín hiệu.
+- **Kháng cự ngay trên:** supply **3653.086–3661.765** (2 touches) sát giá, có thể chặn đà tăng; hỗ trợ gần là EMA50 3651.84, sâu hơn là demand 3601.181–3609.824.
+- **Dữ liệu lý do hội đồng không khớp snapshot hiện tại:** hội đồng viết ADX 14.98, RSI 45.99, "giá quanh EMA200 3602.3", trong khi snapshot hiện tại ADX 34.37, RSI 44.71 và không có EMA200. Cần coi lý do hội đồng là **cũ/thiếu đồng bộ**, không dùng để khẳng định hiện trạng.
+- **Spread 200 points** (0.2) vẫn trong giới hạn max 350 points, nhưng là chi phí cần lưu ý với khung M5.
+- **Danh mục:** paper 0 vị thế, nhưng tài khoản MT5 live có **1 vị thế đang mở** (read-only, không rõ hướng/khối lượng) — cần kiểm tra thủ công nếu liên quan quản trị rủi ro thực.
+
+**Gợi ý theo dõi:**
+- Chờ giá đóng nến xác nhận thoát khỏi vùng EMA20/EMA50 và supply 3653–3661; nếu bị từ chối tại supply, kịch bản giảm củng cố hơn.
+- Theo dõi ADX/RSI và các mức BOS/CHoCH mới; chỉ cân nhắc khi hội đồng đạt ngưỡng confidence ≥ 0.55, uncertainty ≤ 0.6, RR ≥ 1.5 theo risk limits.
+- Không có khuyến nghị vào lệnh; đây chỉ là phân tích từ snapshot, chế độ PAPER, dữ liệu read-only.

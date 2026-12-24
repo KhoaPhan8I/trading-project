@@ -314,6 +314,16 @@ class PaperBroker:
             self._save()
             return {"ok": True, "balance": self.state["balance"]}
 
+    def all_closed(self) -> List[Dict[str, Any]]:
+        """Full bounded closed-trade history (oldest -> newest) for analytics."""
+        with self._lock:
+            return [dict(t) for t in self.state.get("closed", [])]
+
+    def all_equity_curve(self) -> List[Dict[str, Any]]:
+        """Full bounded equity curve (oldest -> newest)."""
+        with self._lock:
+            return [dict(p) for p in self.state.get("equity_curve", [])]
+
     def _enrich(self, pos: Dict[str, Any], quotes: Dict[str, Dict[str, Any]]) -> Dict[str, Any]:
         pnl, mark = self._floating(pos, quotes)
         d = dict(pos)

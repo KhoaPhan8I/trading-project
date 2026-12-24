@@ -6,6 +6,20 @@
   const MONO = "'Cascadia Mono','Consolas','SFMono-Regular',monospace";
   const SANS = "'Inter','Segoe UI',system-ui,sans-serif";
 
+  const LAYER_KEY = "agi_tw_chart_layers_v1";
+  const LAYER_DEFAULTS = { swings: true, events: true, zones: true, levels: true, markers: true, live: true };
+  function loadLayers() {
+    try {
+      const raw = window.localStorage ? window.localStorage.getItem(LAYER_KEY) : null;
+      if (!raw) return Object.assign({}, LAYER_DEFAULTS);
+      const obj = JSON.parse(raw);
+      return Object.assign({}, LAYER_DEFAULTS, obj && typeof obj === "object" ? obj : {});
+    } catch (e) { return Object.assign({}, LAYER_DEFAULTS); }
+  }
+  function saveLayers() {
+    try { if (window.localStorage) window.localStorage.setItem(LAYER_KEY, JSON.stringify(S.layers)); } catch (e) { /* ignore */ }
+  }
+
   const S = {
     state: null,
     candles: null,
@@ -14,6 +28,9 @@
     mode: "PAPER",
     posTab: "positions",
     brainTab: "events",
+    view: "dashboard",
+    layers: loadLayers(),
+    watchlist: null,
     runningJob: null,
     jobSeen: null,
     viewCount: 90,
@@ -25,14 +42,30 @@
     fetchError: null,
     fetchingState: false,
     fetchingCandles: false,
+    sse: null,
+    sseConnected: false,
     modalStep: 1,
     modalMode: null,
     expandedDecisions: {},
+    expandedJournal: {},
     liveToken: null,
     liveModalStep: 1,
     lastRenderJson: {},
     optionsPopulated: false,
     rafPending: false,
+    // phase 3
+    askHistory: [],
+    askLoading: false,
+    askJobId: null,
+    systemsAgg: null,
+    systemsLoading: false,
+    systemsError: null,
+    journalData: null,
+    journalLoading: false,
+    journalError: null,
+    journalFilters: { symbol: "", action: "", outcome: "", q: "", page: 1, limit: 20 },
+    lastJournalFetch: 0,
+    lastSystemsFetch: 0,
   };
 
   // ------------------------------------------------------------- utilities
@@ -140,24 +173,31 @@
   }
 
   // ------------------------------------------------------------- polling
+  function applyState(st) {
+    if (!st || !st.ok) return false;
+    S.state = st;
+    S.mode = st.mode;
+    if (st.watchlist) S.watchlist = st.watchlist;
+    const firstLoad = !S.symbol;
+    if (!S.symbol) S.symbol = st.watched.symbol;
+    if (!S.timeframe) S.timeframe = st.watched.timeframe;
+    S.serverOffset = (num(st.server_epoch, Date.now() / 1000) || Date.now() / 1000) - Date.now() / 1000;
+    const c = st.council || {};
+    if (c.running && c.job && c.job.job_id) {
+      if (S.runningJob !== c.job.job_id) { S.runningJob = c.job.job_id; S.jobSeen = c.job.job_id; }
+    }
+    renderAll();
+    if (firstLoad) { fetchCandles(); }
+    return firstLoad;
+  }
+
   async function fetchState() {
     if (S.fetchingState) return;
     S.fetchingState = true;
     try {
       const st = await api("/api/state");
-      S.state = st;
       S.fetchError = null;
-      S.mode = st.mode;
-      const firstLoad = !S.symbol;
-      if (!S.symbol) S.symbol = st.watched.symbol;
-      if (!S.timeframe) S.timeframe = st.watched.timeframe;
-      S.serverOffset = (num(st.server_epoch, Date.now() / 1000) || Date.now() / 1000) - Date.now() / 1000;
-      const c = st.council || {};
-      if (c.running && c.job && c.job.job_id) {
-        if (S.runningJob !== c.job.job_id) { S.runningJob = c.job.job_id; S.jobSeen = c.job.job_id; }
-      }
-      renderAll();
-      if (firstLoad) { fetchCandles(); }
+      applyState(st);
     } catch (err) {
       S.fetchError = err.message || "Lỗi không xác định";
       renderBanners();
@@ -165,6 +205,27 @@
     } finally {
       S.fetchingState = false;
     }
+  }
+
+  function connectStream() {
+    if (!window.EventSource) { S.sseConnected = false; return; }
+    try {
+      if (S.sse) { try { S.sse.close(); } catch (e) { /* ignore */ } }
+      const es = new EventSource("/api/stream?interval=2");
+      S.sse = es;
+      es.addEventListener("state", (ev) => {
+        try {
+          const payload = JSON.parse(ev.data || "{}");
+          if (payload && payload.state) {
+            S.sseConnected = true;
+            S.fetchError = null;
+            applyState(payload.state);
+          }
+        } catch (e) { /* ignore malformed frame, polling stays as backup */ }
+      });
+      es.onopen = () => { S.sseConnected = true; };
+      es.onerror = () => { S.sseConnected = false; };
+    } catch (e) { S.sseConnected = false; }
   }
 
   async function fetchCandles() {
@@ -418,6 +479,29 @@
     const trendEl = $("ind-trend");
     trendEl.textContent = ind.trend || "—";
     trendEl.style.color = ind.trend === "TREND_UP" ? "#34d399" : ind.trend === "TREND_DOWN" ? "#fb7185" : "#cbd5e1";
+    const stObj = (c && c.structure) || st.structure || {};
+    const stEl = $("ind-structure");
+    if (stEl) {
+      const ev = stObj.last_event || {};
+      const bits = [];
+      if (stObj.trend) bits.push(stObj.trend);
+      if (ev.kind) bits.push(`${ev.kind} ${ev.dir || ""}`.trim());
+      else if (stObj.bos && stObj.bos !== "NONE") bits.push("BOS " + stObj.bos);
+      if ((stObj.zones || []).length) bits.push((stObj.zones || []).length + " zone");
+      stEl.textContent = bits.length ? bits.join(" · ") : "—";
+      stEl.title = stObj.closed_bars ? `${stObj.closed_bars} nến đóng · không lookahead` : "";
+    }
+    const volEl = $("ind-vol");
+    if (volEl) {
+      const vol = stObj.volatility || "—";
+      const ap = stObj.atr_pct !== null && stObj.atr_pct !== undefined ? Number(stObj.atr_pct).toFixed(3) + "%" : "—";
+      volEl.textContent = `${vol} · ATR ${ap}`;
+      volEl.style.color = vol === "HIGH" ? "#fbbf24" : vol === "LOW" ? "#94a3b8" : "#cbd5e1";
+    }
+    document.querySelectorAll('[data-action="toggle-layer"]').forEach((b) => {
+      const layer = b.getAttribute("data-layer");
+      b.classList.toggle("on", S.layers[layer] !== false);
+    });
     const noteEl = $("chart-note");
     noteEl.textContent = (c && c.note) || m.note || "";
     noteEl.className = "chart-note" + (m.is_demo ? " demo" : "");
@@ -495,12 +579,30 @@
       if (ema20[i] !== undefined && ema20[i] !== null) { if (ema20[i] > hi) hi = ema20[i]; if (ema20[i] < lo) lo = ema20[i]; }
       if (ema50[i] !== undefined && ema50[i] !== null) { if (ema50[i] > hi) hi = ema50[i]; if (ema50[i] < lo) lo = ema50[i]; }
     }
-    const levels = (c.levels || []).filter((lv) => num(lv.price) !== null && num(lv.price) > 0);
+    let levelLines = Array.isArray(c.level_lines) ? c.level_lines.slice() : (Array.isArray(c.levels) ? c.levels.slice() : []);
+    if (!levelLines.length && c.levels && typeof c.levels === "object" && !Array.isArray(c.levels)) {
+      const lv = c.levels;
+      [["ENTRY", lv.entry], ["SL", lv.sl], ["TP", lv.tp]].forEach(([kind, p]) => {
+        if (num(p) !== null && Number(p) > 0) levelLines.push({ kind, price: p, action: lv.action, from: lv.from, veto: lv.veto });
+      });
+    }
+    levelLines = levelLines.filter((lv) => num(lv.price) !== null && num(lv.price) > 0);
     let baseRange = hi - lo;
     if (baseRange <= 0) baseRange = Math.abs(hi) * 0.001 || 1;
-    for (const lv of levels) {
+    for (const lv of levelLines) {
       const p = Number(lv.price);
       if (p >= lo - baseRange * 0.6 && p <= hi + baseRange * 0.6) { hi = Math.max(hi, p); lo = Math.min(lo, p); }
+    }
+    const struct = c.structure || {};
+    if (S.layers.zones !== false) {
+      for (const z of (struct.zones || []).slice(0, 6)) {
+        const zt = num(z.top), zb = num(z.bottom);
+        if (zt === null || zb === null) continue;
+        if (zt >= lo - baseRange * 0.5 && zb <= hi + baseRange * 0.5) {
+          hi = Math.max(hi, Math.min(zt, hi + baseRange * 0.25));
+          lo = Math.min(lo, Math.max(zb, lo - baseRange * 0.25));
+        }
+      }
     }
     if (!isFinite(hi) || !isFinite(lo)) return;
     const padRange = (hi - lo) * 0.08 || 0.5;
@@ -547,6 +649,38 @@
       ctx.fillRect(x - bodyW / 2, volBottom - h, bodyW, h);
     }
 
+    // supply / demand zones (derived from closed candles)
+    if (S.layers.zones !== false) {
+      for (const z of (struct.zones || [])) {
+        const zt = num(z.top), zb = num(z.bottom);
+        if (zt === null || zb === null || zt <= zb) continue;
+        const yT = yOf(zt), yB = yOf(zb);
+        if (yB < priceTop || yT > priceBottom) continue;
+        const sIdx = clamp(Math.round(num(z.start_idx, startIdx)), startIdx, endIdx - 1);
+        const x0 = xOf(sIdx) - step / 2;
+        const x1 = xOf(endIdx - 1) + step / 2;
+        const top = clamp(Math.min(yT, yB), priceTop, priceBottom);
+        const bot = clamp(Math.max(yT, yB), priceTop, priceBottom);
+        if (bot - top < 1) continue;
+        const isSupply = z.kind === "SUPPLY";
+        ctx.save();
+        ctx.fillStyle = isSupply ? "rgba(244,63,94,0.085)" : "rgba(16,185,129,0.085)";
+        ctx.strokeStyle = isSupply ? "rgba(251,113,133,0.35)" : "rgba(52,211,153,0.35)";
+        ctx.lineWidth = 1;
+        ctx.setLineDash(isSupply ? [4, 3] : []);
+        ctx.fillRect(x0, top, Math.max(2, x1 - x0), bot - top);
+        ctx.strokeRect(x0 + 0.5, top + 0.5, Math.max(2, x1 - x0) - 1, bot - top - 1);
+        ctx.setLineDash([]);
+        ctx.font = `700 9px ${MONO}`;
+        ctx.textAlign = "left";
+        ctx.fillStyle = isSupply ? "rgba(253,164,175,0.85)" : "rgba(110,231,183,0.85)";
+        const lbl = `${isSupply ? "SUPPLY" : "DEMAND"} ${zt.toFixed(digits)}–${zb.toFixed(digits)}${z.touches > 1 ? " ×" + z.touches : ""}`;
+        const ly = isSupply ? top + 9 : bot - 9;
+        if (ly > priceTop + 8 && ly < priceBottom - 2) ctx.fillText(lbl, Math.max(padL + 4, x0 + 4), ly);
+        ctx.restore();
+      }
+    }
+
     // candles
     for (let i = startIdx; i < endIdx; i++) {
       const b = bars[i];
@@ -579,35 +713,150 @@
     line(ema20, "#22d3ee", 1.5);
     line(ema50, "#f59e0b", 1.5);
 
-    // levels
+    // structure: swing labels (HH/LH/HL/LL)
+    if (S.layers.swings !== false) {
+      for (const sw of (struct.swings || [])) {
+        const idx = num(sw.idx);
+        if (idx === null || idx < startIdx || idx >= endIdx) continue;
+        const p = num(sw.price);
+        if (p === null) continue;
+        const x = xOf(idx);
+        const y = yOf(p);
+        if (y < priceTop + 4 || y > priceBottom - 4) continue;
+        const isHigh = sw.kind === "HIGH";
+        const col = isHigh ? "#fca5a5" : "#86efac";
+        ctx.save();
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        if (isHigh) { ctx.moveTo(x, y - 4); ctx.lineTo(x - 4, y - 11); ctx.lineTo(x + 4, y - 11); }
+        else { ctx.moveTo(x, y + 4); ctx.lineTo(x - 4, y + 11); ctx.lineTo(x + 4, y + 11); }
+        ctx.closePath(); ctx.fill();
+        ctx.font = `700 8.5px ${MONO}`;
+        ctx.textAlign = "center";
+        ctx.fillStyle = isHigh ? "rgba(252,165,165,0.9)" : "rgba(134,239,172,0.9)";
+        ctx.fillText(sw.label || "", x, isHigh ? y - 16 : y + 21);
+        ctx.restore();
+      }
+    }
+
+    // structure: BOS / CHoCH lines + labels
+    if (S.layers.events !== false) {
+      for (const ev of (struct.events || [])) {
+        const idx = num(ev.idx);
+        if (idx === null || idx < startIdx || idx >= endIdx) continue;
+        const p = num(ev.price);
+        if (p === null) continue;
+        const y = yOf(p);
+        if (y < priceTop - 4 || y > priceBottom + 4) continue;
+        const sIdx = clamp(Math.round(num(ev.swing_idx, Math.max(startIdx, idx - 12))), startIdx, idx);
+        const x0 = xOf(sIdx);
+        const x1 = xOf(idx);
+        const col = ev.dir === "BULL" ? (ev.kind === "CHoCH" ? "#c4b5fd" : "#34d399") : (ev.kind === "CHoCH" ? "#f0abfc" : "#fb7185");
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1.3;
+        ctx.setLineDash([3, 3]);
+        ctx.beginPath(); ctx.moveTo(Math.min(x0, x1), Math.round(y) + 0.5); ctx.lineTo(Math.max(x0, x1), Math.round(y) + 0.5); ctx.stroke();
+        ctx.setLineDash([]);
+        const txt = `${ev.kind} ${ev.dir === "BULL" ? "↑" : "↓"}`;
+        ctx.font = `800 9px ${MONO}`;
+        ctx.textAlign = "left";
+        const tw = ctx.measureText(txt).width + 8;
+        const tx = clamp(x1 + 3, padL, W - padR - tw);
+        const ty = clamp(y - 16, priceTop + 1, priceBottom - 14);
+        ctx.fillStyle = "rgba(8,13,22,0.88)";
+        ctx.fillRect(tx, ty, tw, 13);
+        ctx.strokeStyle = col; ctx.lineWidth = 1;
+        ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, 12);
+        ctx.fillStyle = col;
+        ctx.fillText(txt, tx + 4, ty + 7);
+        ctx.restore();
+      }
+    }
+
+    // levels + risk box (entry -> SL red, entry -> TP green) + signal arrow
     const levelColors = { ENTRY: "#60a5fa", SL: "#fb7185", TP: "#34d399" };
-    for (const lv of (c.levels || [])) {
-      const p = num(lv.price);
-      if (p === null || p <= 0) continue;
-      const y = yOf(p);
-      if (y < priceTop - 2 || y > priceBottom + 2) continue;
-      const col = levelColors[lv.kind] || "#94a3b8";
-      ctx.save();
-      ctx.strokeStyle = col;
-      ctx.globalAlpha = 0.9;
-      ctx.lineWidth = 1.2;
-      ctx.setLineDash([5, 4]);
-      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
-      ctx.restore();
-      const action = (c.levels && c.levels[0] && c.levels[0].action) || "";
-      const txt = lv.kind === "ENTRY" ? `${action || "ENTRY"} ${p.toFixed(digits)}` : `${lv.kind} ${p.toFixed(digits)}`;
-      ctx.font = `700 10px ${MONO}`;
-      const tw = ctx.measureText(txt).width + 10;
-      const tx = padL + 4;
-      const ty = clamp(y - 9, priceTop + 2, priceBottom - 18);
-      ctx.fillStyle = "rgba(8,13,22,0.85)";
-      ctx.fillRect(tx, ty, tw, 16);
-      ctx.strokeStyle = col;
-      ctx.lineWidth = 1;
-      ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, 15);
-      ctx.fillStyle = col;
-      ctx.textAlign = "left";
-      ctx.fillText(txt, tx + 5, ty + 8);
+    if (S.layers.levels !== false) {
+      const lvlByKind = {};
+      for (const lv of levelLines) { if (!lvlByKind[lv.kind]) lvlByKind[lv.kind] = lv; }
+      const lvEntry = lvlByKind.ENTRY, lvSl = lvlByKind.SL, lvTp = lvlByKind.TP;
+      const pEntry = lvEntry ? num(lvEntry.price) : null;
+      const pSl = lvSl ? num(lvSl.price) : null;
+      const pTp = lvTp ? num(lvTp.price) : null;
+      const action = (lvEntry && lvEntry.action) || (lvEntry && lvEntry.from) || "";
+      const boxX0 = xOf(clamp(endIdx - Math.min(count, 34), startIdx, endIdx - 1));
+      const boxX1 = W - padR - 2;
+      if (pEntry !== null) {
+        const yE = yOf(pEntry);
+        if (pSl !== null) {
+          const yS = yOf(pSl);
+          const top = clamp(Math.min(yE, yS), priceTop, priceBottom), bot = clamp(Math.max(yE, yS), priceTop, priceBottom);
+          if (bot - top > 0.5) {
+            ctx.save();
+            ctx.fillStyle = "rgba(244,63,94,0.13)";
+            ctx.strokeStyle = "rgba(251,113,133,0.45)";
+            ctx.fillRect(boxX0, top, Math.max(2, boxX1 - boxX0), bot - top);
+            ctx.strokeRect(boxX0 + 0.5, top + 0.5, Math.max(2, boxX1 - boxX0) - 1, bot - top - 1);
+            ctx.restore();
+          }
+        }
+        if (pTp !== null) {
+          const yT = yOf(pTp);
+          const top = clamp(Math.min(yE, yT), priceTop, priceBottom), bot = clamp(Math.max(yE, yT), priceTop, priceBottom);
+          if (bot - top > 0.5) {
+            ctx.save();
+            ctx.fillStyle = "rgba(16,185,129,0.13)";
+            ctx.strokeStyle = "rgba(52,211,153,0.45)";
+            ctx.fillRect(boxX0, top, Math.max(2, boxX1 - boxX0), bot - top);
+            ctx.strokeRect(boxX0 + 0.5, top + 0.5, Math.max(2, boxX1 - boxX0) - 1, bot - top - 1);
+            ctx.restore();
+          }
+        }
+        // signal arrow at the right edge near entry
+        const isBuy = /BUY/i.test(String(action));
+        const isSell = /SELL/i.test(String(action));
+        if ((isBuy || isSell) && yE >= priceTop && yE <= priceBottom) {
+          const ax = clamp(boxX1 - 10, padL + 10, W - padR - 10);
+          const col = isBuy ? "#34d399" : "#fb7185";
+          ctx.save();
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          if (isBuy) { ctx.moveTo(ax, yE - 9); ctx.lineTo(ax - 7, yE + 3); ctx.lineTo(ax + 7, yE + 3); }
+          else { ctx.moveTo(ax, yE + 9); ctx.lineTo(ax - 7, yE - 3); ctx.lineTo(ax + 7, yE - 3); }
+          ctx.closePath(); ctx.fill();
+          ctx.font = `800 9px ${MONO}`;
+          ctx.textAlign = "center";
+          ctx.fillText(isBuy ? "BUY" : "SELL", ax, isBuy ? yE - 14 : yE + 19);
+          ctx.restore();
+        }
+      }
+      for (const lv of levelLines) {
+        const p = num(lv.price);
+        if (p === null || p <= 0) continue;
+        const y = yOf(p);
+        if (y < priceTop - 2 || y > priceBottom + 2) continue;
+        const col = levelColors[lv.kind] || "#94a3b8";
+        ctx.save();
+        ctx.strokeStyle = col;
+        ctx.globalAlpha = 0.9;
+        ctx.lineWidth = 1.2;
+        ctx.setLineDash([5, 4]);
+        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+        ctx.restore();
+        const txt = lv.kind === "ENTRY" ? `${action || "ENTRY"} ${p.toFixed(digits)}` : `${lv.kind} ${p.toFixed(digits)}`;
+        ctx.font = `700 10px ${MONO}`;
+        const tw = ctx.measureText(txt).width + 10;
+        const tx = padL + 4;
+        const ty = clamp(y - 9, priceTop + 2, priceBottom - 18);
+        ctx.fillStyle = "rgba(8,13,22,0.85)";
+        ctx.fillRect(tx, ty, tw, 16);
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 1;
+        ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, 15);
+        ctx.fillStyle = col;
+        ctx.textAlign = "left";
+        ctx.fillText(txt, tx + 5, ty + 8);
+      }
     }
 
     // last price line/tag
@@ -632,27 +881,66 @@
       }
     }
 
-    // markers (trade / signal arrows)
-    for (const m of (c.markers || [])) {
-      const idx = nearestBarIndex(bars, num(m.t, 0));
-      if (idx < startIdx || idx >= endIdx) continue;
-      const x = xOf(idx);
-      const p = num(m.price);
-      const y = p !== null && p > 0 ? clamp(yOf(p), priceTop + 18, priceBottom - 18) : (m.kind === "BUY" ? priceBottom - 18 : priceTop + 18);
-      ctx.font = `700 9.5px ${MONO}`;
-      ctx.textAlign = "center";
-      if (m.kind === "BUY") {
-        ctx.fillStyle = "#34d399";
-        ctx.beginPath(); ctx.moveTo(x, y + 10); ctx.lineTo(x - 5, y + 19); ctx.lineTo(x + 5, y + 19); ctx.closePath(); ctx.fill();
-        ctx.fillText("BUY", x, Math.min(priceBottom + 8, y + 29));
-      } else if (m.kind === "SELL") {
-        ctx.fillStyle = "#fb7185";
-        ctx.beginPath(); ctx.moveTo(x, y - 10); ctx.lineTo(x - 5, y - 19); ctx.lineTo(x + 5, y - 19); ctx.closePath(); ctx.fill();
-        ctx.fillText("SELL", x, Math.max(priceTop + 8, y - 24));
-      } else {
-        ctx.fillStyle = m.outcome === "WIN" ? "#34d399" : (m.outcome === "LOSS" ? "#fb7185" : "#94a3b8");
-        ctx.beginPath(); ctx.arc(x, y, 4, 0, Math.PI * 2); ctx.fill();
-        ctx.fillText(String(m.outcome || "EXIT"), x, Math.max(priceTop + 8, y - 9));
+    // markers (paper trades: entry/exit markers + win/loss)
+    if (S.layers.markers !== false) {
+      for (const m of (c.markers || [])) {
+        const idx = nearestBarIndex(bars, num(m.t, 0));
+        if (idx < startIdx || idx >= endIdx) continue;
+        const x = xOf(idx);
+        const p = num(m.price);
+        const y = p !== null && p > 0 ? clamp(yOf(p), priceTop + 18, priceBottom - 18) : (m.kind === "BUY" ? priceBottom - 18 : priceTop + 18);
+        ctx.font = `700 9.5px ${MONO}`;
+        ctx.textAlign = "center";
+        if (m.kind === "BUY") {
+          ctx.fillStyle = "#34d399";
+          ctx.beginPath(); ctx.moveTo(x, y + 10); ctx.lineTo(x - 5, y + 19); ctx.lineTo(x + 5, y + 19); ctx.closePath(); ctx.fill();
+          ctx.fillText(m.label || "BUY", x, Math.min(priceBottom + 8, y + 29));
+        } else if (m.kind === "SELL") {
+          ctx.fillStyle = "#fb7185";
+          ctx.beginPath(); ctx.moveTo(x, y - 10); ctx.lineTo(x - 5, y - 19); ctx.lineTo(x + 5, y - 19); ctx.closePath(); ctx.fill();
+          ctx.fillText(m.label || "SELL", x, Math.max(priceTop + 8, y - 24));
+        } else {
+          ctx.fillStyle = m.outcome === "WIN" ? "#34d399" : (m.outcome === "LOSS" ? "#fb7185" : "#94a3b8");
+          ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2); ctx.fill();
+          ctx.fillText(m.label ? `${m.outcome || "EXIT"} ${m.label}` : String(m.outcome || "EXIT"), x, Math.max(priceTop + 8, y - 10));
+        }
+      }
+    }
+
+    // real MT5 open-position markers (read-only)
+    if (S.layers.live !== false) {
+      const livePos = ((S.state && S.state.account && S.state.account.live_positions) || []).filter((p) => p && p.symbol === c.symbol);
+      let li = 0;
+      for (const p of livePos) {
+        const pPrice = num(p.entry !== undefined ? p.entry : p.price_open);
+        if (pPrice === null) { li++; continue; }
+        const y = yOf(pPrice);
+        if (y < priceTop || y > priceBottom) { li++; continue; }
+        const side = String(p.side || p.type || "").toUpperCase();
+        const isBuy = /BUY/.test(side);
+        const x = clamp(W - padR - 26 - (li % 5) * 16, padL + 12, W - padR - 12);
+        const col = "#f472b6";
+        ctx.save();
+        ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash([2, 3]); ctx.globalAlpha = 0.65;
+        ctx.beginPath(); ctx.moveTo(padL, Math.round(y) + 0.5); ctx.lineTo(W - padR, Math.round(y) + 0.5); ctx.stroke();
+        ctx.setLineDash([]); ctx.globalAlpha = 1;
+        ctx.fillStyle = col;
+        ctx.beginPath();
+        if (isBuy) { ctx.moveTo(x, y + 8); ctx.lineTo(x - 5, y + 17); ctx.lineTo(x + 5, y + 17); }
+        else { ctx.moveTo(x, y - 8); ctx.lineTo(x - 5, y - 17); ctx.lineTo(x + 5, y - 17); }
+        ctx.closePath(); ctx.fill();
+        const lbl = `MT5 ${isBuy ? "BUY" : "SELL"} ${p.lot !== undefined ? Number(p.lot).toFixed(2) : ""}${p.ticket ? " #" + p.ticket : ""} · ${money(p.profit, "")}`.trim();
+        ctx.font = `700 8.5px ${MONO}`;
+        ctx.textAlign = "right";
+        const tw = ctx.measureText(lbl).width + 8;
+        const ty = clamp(isBuy ? y + 19 : y - 30, priceTop + 2, priceBottom - 14);
+        ctx.fillStyle = "rgba(8,13,22,0.9)";
+        ctx.fillRect(x - tw, ty, tw, 13);
+        ctx.strokeStyle = col; ctx.strokeRect(x - tw + 0.5, ty + 0.5, tw - 1, 12);
+        ctx.fillStyle = "#fbcfe8";
+        ctx.fillText(lbl, x - 4, ty + 7);
+        ctx.restore();
+        li++;
       }
     }
 
@@ -1544,16 +1832,523 @@
     }
   }
 
+  // ------------------------------------------------------------- watchlist
+  function sparkSvg(closes) {
+    const arr = (closes || []).map((v) => num(v)).filter((v) => v !== null);
+    if (arr.length < 2) return `<span class="muted" style="font-size:9px">—</span>`;
+    const lo = Math.min(...arr), hi = Math.max(...arr);
+    const span = hi - lo || 1;
+    const pts = arr.map((v, i) => {
+      const x = (i / (arr.length - 1)) * 64;
+      const y = 19 - ((v - lo) / span) * 17;
+      return `${x.toFixed(1)},${y.toFixed(1)}`;
+    }).join(" ");
+    const up = arr[arr.length - 1] >= arr[0];
+    const col = up ? "#34d399" : "#fb7185";
+    return `<svg class="watch-spark" viewBox="0 0 64 20" preserveAspectRatio="none" aria-hidden="true"><polyline points="${pts}" fill="none" stroke="${col}" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round"/></svg>`;
+  }
+
+  function renderWatchlist() {
+    const body = $("watchlist-body");
+    if (!body) return;
+    const wl = S.watchlist || (S.state && S.state.watchlist) || {};
+    const items = wl.items || [];
+    if (!items.length) {
+      const html = `<div class="empty-state">Chưa có dữ liệu watchlist.</div>`;
+      if (body.dataset.html !== html) { body.innerHTML = html; body.dataset.html = html; }
+      return;
+    }
+    const html = items.map((it) => {
+      const digits = it.digits !== undefined && it.digits !== null ? it.digits : 2;
+      const chg = num(it.change_pct);
+      const chgCls = chg === null ? "flat" : (chg > 0 ? "up" : (chg < 0 ? "down" : "flat"));
+      const srcCls = it.is_live && !it.stale ? "live" : (it.is_demo ? "demo" : "");
+      const spread = it.spread_points !== null && it.spread_points !== undefined ? `${Math.round(Number(it.spread_points))} pts` : "—";
+      const chgTxt = chg === null ? "—" : (chg > 0 ? "+" : "") + chg.toFixed(2) + "%";
+      return `<button class="watch-item ${it.active ? "active" : ""}" data-action="watch-symbol" data-symbol="${esc(it.symbol)}" title="${esc(it.label || it.symbol)} · ${esc(it.source_label || it.source || "")}">
+        <div class="watch-top">
+          <span class="watch-sym"><span class="watch-src ${srcCls}"></span>${esc(it.symbol)}</span>
+          <span class="watch-chg ${chgCls}">${esc(chgTxt)}</span>
+        </div>
+        <div class="watch-prices">
+          <span class="wp-bid">B ${price(it.bid, digits)}</span>
+          <span class="wp-ask">A ${price(it.ask, digits)}</span>
+        </div>
+        <div class="watch-meta"><span>spread ${esc(spread)}</span>${sparkSvg(it.sparkline)}</div>
+      </button>`;
+    }).join("");
+    if (body.dataset.html !== html) { body.innerHTML = html; body.dataset.html = html; }
+    const timeEl = $("watchlist-time");
+    if (timeEl) timeEl.textContent = wl.updated_at ? `cập nhật ${fmtTime(wl.updated_at)} · ${items.length} symbol` : "";
+  }
+
+  // ------------------------------------------------------------- ask AGI
+  function askMsgHtml(row) {
+    const ok = row.ok !== false && !row.error;
+    const cls = ok ? "assistant" : "error";
+    const meta = [row.symbol, row.timeframe, row.model ? shortModel(row.model) : null,
+      row.latency_ms !== undefined && row.latency_ms !== null ? Math.round(row.latency_ms) + "ms" : null,
+      row.ts ? fmtTime(row.ts, true) : null].filter(Boolean).join(" · ");
+    return `<div class="ask-msg user"><div class="ask-q">🧑 ${esc(row.symbol || "")} ${esc(row.timeframe || "")}</div>${esc(row.question || "")}</div>
+      <div class="ask-msg ${cls}"><div class="ask-q">${ok ? "🤖 AGI" : "⚠ AGI (fail-closed)"}</div>${esc(ok ? (row.answer || "") : (row.error || "Không có phản hồi"))}${meta ? `<div class="ask-msg-meta">${esc(meta)}</div>` : ""}</div>`;
+  }
+
+  function renderAsk() {
+    const box = $("ask-messages");
+    if (!box) return;
+    const st = S.state;
+    const ctx = $("ask-ctx");
+    if (ctx && st) ctx.textContent = `${S.symbol || st.watched.symbol} · ${S.timeframe || st.watched.timeframe} · ${st.mode || "PAPER"}`;
+    const rows = (S.askHistory || []).slice().reverse();
+    const parts = [];
+    if (!rows.length && !S.askLoading && !S.askLastError) {
+      parts.push(`<div class="empty-state">Chưa có câu hỏi nào. Nhập câu hỏi bên dưới hoặc bấm gợi ý — AGI sẽ trả lời dựa trên snapshot hiện tại (giá, chỉ báo, cấu trúc, hội đồng, vị thế, rủi ro, ký ức).</div>`);
+    }
+    for (const r of rows) parts.push(askMsgHtml(r));
+    if (S.askLoading && S.askPending) {
+      parts.push(`<div class="ask-msg user"><div class="ask-q">🧑 ${esc(S.askPending.symbol || "")} ${esc(S.askPending.timeframe || "")}</div>${esc(S.askPending.question || "")}</div>
+        <div class="ask-msg loading"><span class="dots-loader"><i></i><i></i><i></i></span> AGI đang đọc snapshot và gọi FCC…</div>`);
+    } else if (S.askLastError) {
+      parts.push(`<div class="ask-msg error"><div class="ask-q">⚠ AGI (fail-closed)</div>${esc(S.askLastError)}</div>`);
+    }
+    const html = parts.join("");
+    if (box.dataset.html !== html) {
+      box.innerHTML = html;
+      box.dataset.html = html;
+      box.scrollTop = box.scrollHeight;
+    }
+    const sendBtn = $("ask-send");
+    if (sendBtn) { sendBtn.disabled = !!S.askLoading; sendBtn.textContent = S.askLoading ? "Đang hỏi…" : "Gửi câu hỏi"; }
+    const metaEl = $("ask-meta");
+    if (metaEl) {
+      const minIv = (st && st.ask && st.ask.min_interval_sec) || 10;
+      const last = rows[rows.length - 1];
+      metaEl.textContent = S.askLoading ? "Đang chờ FCC trả lời (có thể mất vài giây)…"
+        : (last ? `Câu trả lời gần nhất: ${last.ok !== false ? "OK" : "lỗi"} · model ${shortModel(last.model || "—")} · ${Math.round(last.latency_ms || 0)}ms · giới hạn 1 câu / ${minIv}s` : `Giới hạn 1 câu / ${minIv}s · chỉ tư vấn read-only, không đặt lệnh.`);
+    }
+  }
+
+  async function fetchAskHistory() {
+    try {
+      const res = await api("/api/ask/history?limit=20");
+      S.askHistory = res.items || [];
+      S.askLastError = null;
+      renderAsk();
+    } catch (e) { /* keep existing history */ }
+  }
+
+  async function submitAsk(text) {
+    const q = String(text || "").trim();
+    if (!q) return;
+    if (S.askLoading) { toast("AGI đang trả lời câu trước — chờ một chút.", "warn"); return; }
+    const inp = $("ask-input");
+    if (inp) inp.value = "";
+    S.askLoading = true;
+    S.askLastError = null;
+    S.askPending = { question: q, symbol: S.symbol, timeframe: S.timeframe };
+    renderAsk();
+    let jobId = null;
+    try {
+      const res = await api("/api/ask", { method: "POST", body: { question: q, symbol: S.symbol, timeframe: S.timeframe } });
+      jobId = res.job_id;
+    } catch (err) {
+      S.askLoading = false;
+      S.askPending = null;
+      S.askLastError = err.message || "Không gửi được câu hỏi";
+      renderAsk();
+      toast("Không hỏi được AGI: " + S.askLastError, "err", 6000);
+      return;
+    }
+    const deadline = Date.now() + 75000;
+    while (Date.now() < deadline) {
+      let j;
+      try {
+        j = await api("/api/ask/status?job_id=" + encodeURIComponent(jobId));
+      } catch (err) {
+        S.askLoading = false; S.askPending = null; S.askLastError = err.message || "Mất kết nối khi chờ AGI"; renderAsk();
+        break;
+      }
+      if (j.status === "running") {
+        await new Promise((r) => setTimeout(r, 650));
+        continue;
+      }
+      S.askLoading = false;
+      S.askPending = null;
+      S.askLastError = j.status === "error" ? (j.error || "AGI lỗi không rõ nguyên nhân") : null;
+      await fetchAskHistory();
+      if (j.status === "done") toast("AGI đã trả lời" + (j.model ? " · " + shortModel(j.model) : ""), "ok", 3200);
+      else toast("AGI fail-closed: " + String(S.askLastError || "").slice(0, 120), "err", 6000);
+      renderAsk();
+      return;
+    }
+    if (S.askLoading) {
+      S.askLoading = false; S.askPending = null;
+      S.askLastError = "AGI chưa trả lời trong 75s — thử lại sau hoặc kiểm tra FCC.";
+      renderAsk();
+    }
+  }
+
+  // ------------------------------------------------------------- systems view
+  function fmtMetric(v) {
+    if (v === null || v === undefined || v === "") return "—";
+    if (typeof v === "boolean") return v ? "CÓ" : "KHÔNG";
+    if (typeof v === "number") return Number.isInteger(v) ? String(v) : (Math.abs(v) >= 1000 ? v.toFixed(2) : String(Number(v.toFixed(4))));
+    if (Array.isArray(v)) return v.length ? v.join(", ") : "—";
+    if (typeof v === "object") return JSON.stringify(v);
+    return String(v);
+  }
+  const SYS_METRIC_LABELS = {
+    equity: "Equity", balance: "Balance", floating_pnl: "Floating PnL", positions_open: "Vị thế mở",
+    volume_open: "Volume mở", closed_trades: "Lệnh đã đóng", winrate: "Winrate", total_pnl: "Tổng PnL",
+    total_pnl_r: "Tổng R", streak: "Chuỗi", auto_enabled: "Auto", auto_interval_sec: "Chu kỳ (s)",
+    auto_next_cycle_at: "Chu kỳ kế", auto_last_error: "Lỗi auto", lane: "Lane", running: "Đang chạy",
+    last_update: "Cập nhật", positions: "Vị thế", pending_slots: "Pending", realized_today: "Realized hôm nay",
+    effective_lot: "Lot hiệu dụng", trades_today: "Lệnh hôm nay", state_realized: "Realized state",
+    decision: "Quyết định", side: "Hướng", regime: "Regime", htf_bias: "HTF bias", confidence: "Tin cậy",
+    model: "Model", entry_block: "Entry block", rationale: "Lý do", status: "Trạng thái",
+    execution_mode: "Mode", pid: "PID", cycles_completed: "Chu kỳ", live_orders_placed: "Lệnh live",
+    account_login: "Login", account_server: "Server", currency: "Currency", open_positions_count: "Vị thế mở",
+    quote: "Quote", spread_points: "Spread", candidate_action: "Candidate", live_executions: "Live exec",
+    url: "URL", latency_ms: "Latency", http_status: "HTTP", service: "Service", models: "Models",
+    healthy_app_side: "FCC app-side", latency_app_side_ms: "Latency app-side", available: "Khả dụng",
+    python: "Python", source: "Nguồn", read_only: "Read-only", orders: "Lệnh chờ",
+  };
+
+  function sysvCardHtml(c) {
+    const dot = c.status === "ok" ? "ok" : (c.status === "warn" ? "warn" : "bad");
+    const badgeCls = c.status === "ok" ? "ok" : (c.status === "warn" ? "warn" : "bad");
+    const kv = Object.keys(c.metrics || {})
+      .filter((k) => c.metrics[k] !== null && c.metrics[k] !== undefined && c.metrics[k] !== "" && k !== "rationale")
+      .map((k) => `<dt>${esc(SYS_METRIC_LABELS[k] || k)}</dt><dd title="${esc(fmtMetric(c.metrics[k]))}">${esc(fmtMetric(c.metrics[k]))}</dd>`).join("");
+    const upd = c.last_updated ? `cập nhật ${fmtTime(c.last_updated, true)}${c.age_sec !== null && c.age_sec !== undefined ? " · " + ageStr(c.age_sec) + " trước" : ""}` : "không có mốc thời gian";
+    const errs = (c.errors || []).map((e) => `<div class="sysv-err">⛔ ${esc(e)}</div>`).join("");
+    const warns = (c.warnings || []).filter((w) => w && !(c.errors || []).includes(w)).map((w) => `<div class="sysv-warn">⚠ ${esc(w)}</div>`).join("");
+    return `<div class="sysv-card ${dot}">
+      <div class="sysv-head">
+        <span class="sys-dot ${dot}"></span><span class="sys-name">${esc(c.name || c.id)}</span>
+        <span class="badge sm ${badgeCls}">${esc(c.status_label || c.status)}</span>
+        <span class="sysv-updated">${esc(upd)}</span>
+      </div>
+      ${c.summary ? `<div class="sysv-summary">${esc(c.summary)}</div>` : ""}
+      ${c.metrics && c.metrics.rationale ? `<div class="sys-reason">${esc(c.metrics.rationale)}</div>` : ""}
+      <dl class="sys-kv">${kv}</dl>
+      ${errs}${warns}
+    </div>`;
+  }
+
+  function renderSystemsView() {
+    const expEl = $("sysv-exposure");
+    const cardsEl = $("sysv-cards");
+    const feedsEl = $("sysv-feeds");
+    const errEl = $("sysv-errors");
+    if (!expEl || !cardsEl) return;
+    const agg = S.systemsAgg;
+    if (S.systemsError && !agg) {
+      expEl.innerHTML = `<div class="banner danger">Không tải được /api/systems: ${esc(S.systemsError)}</div>`;
+      cardsEl.innerHTML = `<div class="empty-state">Lỗi tải dữ liệu hệ thống.</div>`;
+      return;
+    }
+    if (!agg) return;
+    const e = agg.exposure || {};
+    const p = e.paper || {}, r = e.real || {}, comb = e.combined || {};
+    const cur = "USD";
+    const accounts = (e.accounts || []).map((a) => `<div>${esc(a.source)} · ${esc(a.login || "?")}@${esc(a.server || "?")} · ${esc(a.currency || "")} balance ${money(a.balance, "").trim()} · equity ${money(a.equity, "").trim()}</div>`).join("");
+    const bySym = (e.by_symbol || []).length
+      ? `<table class="exposure-table"><thead><tr><th>Symbol</th><th>PAPER</th><th>PAPER vol</th><th>PAPER PnL</th><th>REAL</th><th>REAL vol</th><th>REAL PnL</th></tr></thead><tbody>${(e.by_symbol || []).map((s) => `<tr><td>${esc(s.symbol)}</td><td>${s.paper_positions}</td><td>${Number(s.paper_volume || 0).toFixed(2)}</td><td class="${pnlClass(s.paper_pnl)}">${signedStr(s.paper_pnl, 2)}</td><td>${s.real_positions}</td><td>${Number(s.real_volume || 0).toFixed(2)}</td><td class="${pnlClass(s.real_pnl)}">${signedStr(s.real_pnl, 2)}</td></tr>`).join("")}</tbody></table>`
+      : `<div class="muted small" style="margin-top:6px">Không có vị thế mở (PAPER hoặc thật).</div>`;
+    expEl.innerHTML = `
+      <div class="exposure-card">
+        <h4><span class="sys-dot ok"></span>PAPER (mô phỏng)</h4>
+        <div class="exposure-big">${p.positions_count || 0} <span class="small muted">vị thế</span> · ${Number(p.volume || 0).toFixed(2)} lot</div>
+        <div class="exposure-sub"><span>Floating <b class="${pnlClass(p.floating_pnl)}">${signedStr(p.floating_pnl, 2)}</b></span><span>Balance <b>${money(p.balance, cur)}</b></span><span>Equity <b>${money(p.equity, cur)}</b></span><span>Realized <b class="${pnlClass(p.realized_pnl)}">${signedStr(p.realized_pnl, 2)}</b></span></div>
+      </div>
+      <div class="exposure-card">
+        <h4><span class="sys-dot ${r.positions_count ? "warn" : "ok"}"></span>THẬT (MT5 / gold daemon · read-only)</h4>
+        <div class="exposure-big">${r.positions_count || 0} <span class="small muted">vị thế</span> · ${Number(r.volume || 0).toFixed(2)} lot</div>
+        <div class="exposure-sub"><span>Floating <b class="${pnlClass(r.floating_pnl)}">${signedStr(r.floating_pnl, 2)}</b></span><span>Nguồn <b>${esc(r.source || "—")}</b></span></div>
+        ${accounts ? `<div class="exposure-sub" style="display:block;line-height:1.6">${accounts}</div>` : ""}
+      </div>
+      <div class="exposure-card">
+        <h4><span class="sys-dot ok"></span>TỔNG HỢP EXPOSURE</h4>
+        <div class="exposure-big">${comb.positions_count || 0} <span class="small muted">vị thế</span> · ${Number(comb.volume || 0).toFixed(2)} lot</div>
+        <div class="exposure-sub"><span>PAPER <b>${comb.paper_positions_count || 0}</b></span><span>THẬT <b>${comb.real_positions_count || 0}</b></span><span>Floating tổng <b class="${pnlClass(comb.floating_pnl)}">${signedStr(comb.floating_pnl, 2)}</b></span></div>
+        ${bySym}
+      </div>`;
+    const cards = agg.cards || [];
+    const html = cards.map(sysvCardHtml).join("");
+    if (cardsEl.dataset.html !== html) { cardsEl.innerHTML = html; cardsEl.dataset.html = html; }
+    const okN = cards.filter((c) => c.status === "ok").length;
+    const cnt = $("sysv-count");
+    if (cnt) cnt.textContent = `${okN}/${cards.length} hệ thống OK · read-only`;
+    const timeEl = $("sysv-time");
+    if (timeEl) timeEl.textContent = `cập nhật ${fmtTime(agg.generated_at || agg.collected_at, true)}`;
+    if (errEl) {
+      const errs = agg.errors || [];
+      const warns = agg.warnings || [];
+      errEl.innerHTML = errs.map((x) => `<div class="banner danger">⛔ ${esc(x)}</div>`).join("") + warns.slice(0, 6).map((x) => `<div class="banner warn">⚠ ${esc(x)}</div>`).join("");
+    }
+    if (feedsEl) {
+      const feeds = agg.feeds || {};
+      const cf = feeds.council_feed || {};
+      const mem = feeds.memory || {};
+      const cfRows = (cf.latest || []).map((r) => `<div class="feed-line"><span class="ft">${esc(fmtTime(r.ts, true))}</span><span class="fx"><b>${esc(r.symbol || "")}</b> · ${esc(r.judge_decision || "—")} ${esc(r.side || "")} · ${esc(shortModel(r.model_used))}${r.confidence !== null && r.confidence !== undefined ? " · " + Math.round(Number(r.confidence) * 100) + "%" : ""} · ${esc((r.judge_rationale || "").slice(0, 130))}</span></div>`).join("");
+      const memRows = (mem.latest || []).map((m) => `<div class="feed-line"><span class="ft">${esc(fmtTime(m.ts, true))}</span><span class="fx">${esc(m.symbol || "")} ${esc(m.side || "")} · ${esc((m.lesson || "").slice(0, 150))}</span></div>`).join("");
+      const fhtml = `<div class="feed-box"><h4>agi_council_feed.jsonl · ${cf.count !== null && cf.count !== undefined ? cf.count : "—"} dòng · mới nhất ${(cf.latest || []).length}</h4>${cfRows || `<div class="feed-line"><span class="fx">Chưa có dữ liệu feed (file thiếu hoặc dca-bot chưa chạy).</span></div>`}</div>
+        <div class="feed-box"><h4>agi_memory.jsonl · ${mem.count !== null && mem.count !== undefined ? mem.count : "—"} dòng · mới nhất ${(mem.latest || []).length}</h4>${memRows || `<div class="feed-line"><span class="fx">Chưa có dữ liệu ký ức (file thiếu hoặc dca-bot chưa chạy).</span></div>`}</div>`;
+      if (feedsEl.dataset.html !== fhtml) { feedsEl.innerHTML = fhtml; feedsEl.dataset.html = fhtml; }
+    }
+  }
+
+  async function fetchSystems() {
+    if (S.systemsLoading) return;
+    S.systemsLoading = true;
+    S.lastSystemsFetch = Date.now();
+    try {
+      const res = await api("/api/systems");
+      S.systemsAgg = res;
+      S.systemsError = null;
+    } catch (err) {
+      S.systemsError = err.message || "lỗi tải systems";
+    } finally {
+      S.systemsLoading = false;
+      renderSystemsView();
+    }
+  }
+
+  // ------------------------------------------------------------- journal view
+  function perfCard(label, value, sub, cls) {
+    return `<div class="perf-card"><div class="pk">${esc(label)}</div><div class="pv ${cls || ""}">${value}</div>${sub ? `<div class="ps">${esc(sub)}</div>` : ""}</div>`;
+  }
+
+  function drawJournalEquity(curve, initial, currency) {
+    const canvas = $("journal-equity-canvas");
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const W = Math.max(240, rect.width), H = Math.max(120, rect.height || 190);
+    const dpr = window.devicePixelRatio || 1;
+    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
+      canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
+    }
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.clearRect(0, 0, W, H);
+    const pts = (curve || []).map((p) => ({ t: p.t, v: num(p.equity) })).filter((p) => p.v !== null);
+    if (pts.length === 1) pts.push({ t: pts[0].t + 60, v: pts[0].v });
+    if (pts.length < 2) {
+      ctx.fillStyle = "#64748b"; ctx.font = `11px ${MONO}`; ctx.fillText("Chưa có đường vốn", 10, H / 2); return;
+    }
+    const padL = 56, padR = 12, padT = 12, padB = 22;
+    const plotW = W - padL - padR, plotH = H - padT - padB;
+    let lo = Math.min(...pts.map((p) => p.v)), hi = Math.max(...pts.map((p) => p.v));
+    if (initial && initial > 0) { lo = Math.min(lo, initial); hi = Math.max(hi, initial); }
+    if (hi - lo < 0.01) { hi += 1; lo -= 1; }
+    const pad = (hi - lo) * 0.12; hi += pad; lo -= pad;
+    const xOf = (i) => padL + (i / (pts.length - 1)) * plotW;
+    const yOf = (v) => padT + ((hi - v) / (hi - lo)) * plotH;
+    // grid + y labels
+    ctx.font = `9.5px ${MONO}`; ctx.textBaseline = "middle";
+    for (let g = 0; g <= 3; g++) {
+      const val = lo + (hi - lo) * (g / 3);
+      const y = Math.round(yOf(val)) + 0.5;
+      ctx.strokeStyle = "rgba(148,163,184,0.10)"; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
+      ctx.fillStyle = "#7f90a8"; ctx.textAlign = "right";
+      ctx.fillText(val.toFixed(2), padL - 6, y);
+    }
+    // baseline initial
+    if (initial && initial > lo && initial < hi) {
+      const y = yOf(initial);
+      ctx.strokeStyle = "rgba(148,163,184,0.3)"; ctx.setLineDash([4, 3]);
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke(); ctx.setLineDash([]);
+    }
+    // drawdown shading: fill between running peak and equity
+    let peak = pts[0].v;
+    const peaks = pts.map((p) => { if (p.v > peak) peak = p.v; return peak; });
+    ctx.beginPath();
+    pts.forEach((p, i) => { if (i === 0) ctx.moveTo(xOf(i), yOf(peaks[i])); else ctx.lineTo(xOf(i), yOf(peaks[i])); });
+    for (let i = pts.length - 1; i >= 0; i--) ctx.lineTo(xOf(i), yOf(pts[i].v));
+    ctx.closePath();
+    ctx.fillStyle = "rgba(244,63,94,0.10)";
+    ctx.fill();
+    // equity area
+    const first = pts[0].v, last = pts[pts.length - 1].v;
+    const col = last >= first ? "#34d399" : "#fb7185";
+    const grad = ctx.createLinearGradient(0, padT, 0, padT + plotH);
+    grad.addColorStop(0, last >= first ? "rgba(52,211,153,0.30)" : "rgba(251,113,133,0.30)");
+    grad.addColorStop(1, "rgba(15,23,42,0)");
+    ctx.beginPath(); ctx.moveTo(xOf(0), padT + plotH);
+    pts.forEach((p, i) => ctx.lineTo(xOf(i), yOf(p.v)));
+    ctx.lineTo(xOf(pts.length - 1), padT + plotH); ctx.closePath();
+    ctx.fillStyle = grad; ctx.fill();
+    ctx.beginPath();
+    pts.forEach((p, i) => { if (i === 0) ctx.moveTo(xOf(i), yOf(p.v)); else ctx.lineTo(xOf(i), yOf(p.v)); });
+    ctx.strokeStyle = col; ctx.lineWidth = 1.9; ctx.stroke();
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(xOf(pts.length - 1), yOf(last), 3.2, 0, Math.PI * 2); ctx.fill();
+    // x labels
+    ctx.fillStyle = "#65758d"; ctx.font = `9.5px ${MONO}`; ctx.textAlign = "left"; ctx.textBaseline = "alphabetic";
+    ctx.fillText(fmtTime(new Date(pts[0].t * 1000).toISOString(), true), padL, H - 5);
+    ctx.textAlign = "right";
+    ctx.fillText(fmtTime(new Date(pts[pts.length - 1].t * 1000).toISOString(), true), W - padR, H - 5);
+    const statsEl = $("journal-equity-stats");
+    if (statsEl) statsEl.textContent = `${pts.length} điểm · ${money(first, currency)} → ${money(last, currency)}`;
+  }
+
+  function renderJournalView() {
+    const d = S.journalData || {};
+    const perf = d.performance || (S.state && S.state.performance) || {};
+    const cur = (S.state && S.state.account && S.state.account.currency) || "USD";
+    const perfEl = $("perf-cards");
+    if (perfEl) {
+      const streak = num(perf.streak, 0) || 0;
+      perfEl.innerHTML = [
+        perfCard("QUYẾT ĐỊNH", perf.decisions !== undefined ? perf.decisions : "—", "tổng lịch sử hội đồng"),
+        perfCard("LỆNH PAPER ĐÓNG", perf.paper_trades !== undefined ? perf.paper_trades : "—", `${perf.wins || 0} thắng · ${perf.losses || 0} thua · ${perf.be || 0} hoà`),
+        perfCard("WINRATE", perf.winrate !== undefined ? Math.round((num(perf.winrate, 0) || 0) * 100) + "%" : "—", "WIN / (WIN+LOSS)"),
+        perfCard("TỔNG PNL", signedStr(perf.total_pnl || 0, 2), `${signedStr(perf.total_pnl_r || 0, 2)}R`, pnlClass(perf.total_pnl)),
+        perfCard("AVG R", signedStr(perf.avg_r || 0, 2) + "R", `thắng lớn nhất ${signedStr(perf.largest_win || 0, 2)}`),
+        perfCard("PROFIT FACTOR", esc(perf.profit_factor_label || (perf.profit_factor === null ? "∞" : (perf.profit_factor !== undefined ? Number(perf.profit_factor).toFixed(2) : "—"))), `gross +${signedStr(perf.gross_profit || 0, 2)} / -${(num(perf.gross_loss, 0) || 0).toFixed(2)}`),
+        perfCard("MAX DRAWDOWN", `${(num(perf.max_drawdown_pct, 0) || 0).toFixed(2)}%`, `-${money(perf.max_drawdown_abs || 0, cur).replace("-", "")}`),
+        perfCard("CHUỖI HIỆN TẠI", streak > 0 ? `+${streak} thắng` : (streak < 0 ? `${streak} thua` : "0"), `tốt nhất +${perf.best_win_streak || 0} · xấu nhất ${perf.worst_loss_streak || 0}`),
+      ].join("");
+    }
+    const curve = (S.state && S.state.equity_curve) || [];
+    const init = (S.state && S.state.account && S.state.account.initial_balance) || 0;
+    drawJournalEquity(curve, init, cur);
+    const symEl = $("perf-symbols");
+    if (symEl) {
+      const rows = perf.per_symbol || [];
+      symEl.innerHTML = rows.length ? `<table class="data-table"><thead><tr><th>Symbol</th><th class="num">Lệnh</th><th class="num">WR</th><th class="num">PnL</th><th class="num">R</th><th class="num">Avg R</th><th class="num">PF</th></tr></thead><tbody>${rows.map((r) => `<tr><td>${esc(r.symbol)}</td><td class="num">${r.trades}</td><td class="num">${Math.round((num(r.winrate, 0) || 0) * 100)}%</td><td class="num ${pnlClass(r.total_pnl)}">${signedStr(r.total_pnl, 2)}</td><td class="num ${pnlClass(r.total_pnl_r)}">${signedStr(r.total_pnl_r, 2)}</td><td class="num">${signedStr(r.avg_r, 2)}</td><td class="num">${esc(r.profit_factor_label || "—")}</td></tr>`).join("")}</tbody></table>` : `<div class="empty-state">Chưa có lệnh PAPER đóng — chưa có thống kê theo symbol.</div>`;
+    }
+    // filters reflect state
+    const f = S.journalFilters;
+    [["jf-symbol", "symbol"], ["jf-action", "action"], ["jf-outcome", "outcome"]].forEach(([id, key]) => {
+      const el = $(id);
+      if (el && el !== document.activeElement) el.value = f[key] || "";
+    });
+    const qEl = $("jf-q");
+    if (qEl && qEl !== document.activeElement) qEl.value = f.q || "";
+    const lEl = $("jf-limit");
+    if (lEl && lEl !== document.activeElement) lEl.value = String(f.limit || 20);
+    const csvBtn = $("journal-csv-btn");
+    if (csvBtn) {
+      const qp = new URLSearchParams();
+      if (f.symbol) qp.set("symbol", f.symbol);
+      if (f.action) qp.set("action", f.action);
+      if (f.outcome) qp.set("outcome", f.outcome);
+      if (f.q) qp.set("q", f.q);
+      const qs = qp.toString();
+      csvBtn.setAttribute("href", "/api/journal.csv" + (qs ? "?" + qs : ""));
+    }
+    const tableEl = $("journal-table");
+    if (tableEl) {
+      if (S.journalError && !d.decisions) {
+        tableEl.innerHTML = `<div class="banner danger">Không tải được nhật ký: ${esc(S.journalError)}</div>`;
+      } else if (S.journalLoading && !d.decisions) {
+        tableEl.innerHTML = `<div class="skeleton-row"></div><div class="skeleton-row"></div>`;
+      } else {
+        const rows = d.decisions || [];
+        const digits = (S.state && S.state.market && S.state.market.digits !== undefined) ? S.state.market.digits : 2;
+        const body = rows.map((x) => {
+          const oc = x.outcome || null;
+          const risk = x.risk || {};
+          const did = x.id || "";
+          const open = !!S.expandedJournal[did];
+          const oTxt = oc ? `<span class="outcome-pill ${esc(oc.outcome || "BE")}">${esc(oc.outcome || "BE")}</span> ${signedStr(oc.pnl_r, 2)}R · ${signedStr(oc.pnl, 2)}` : `<span class="src-tag">chưa đóng</span>`;
+          return `<tr>
+            <td>${esc(fmtTime(x.ts || x.created_at, true))}</td>
+            <td><span class="side-pill ${esc(x.action || "WAIT")}">${esc(x.action || "WAIT")}</span>${risk.veto ? ' <span class="veto-chip">VETO</span>' : ""}</td>
+            <td>${esc(x.symbol || "")} <span class="src-tag">${esc(x.timeframe || "")}</span></td>
+            <td class="num">${x.confidence !== null && x.confidence !== undefined ? Math.round(Number(x.confidence) * 100) + "%" : "—"}</td>
+            <td class="txt">${esc(x.regime || "—")}</td>
+            <td class="txt">${esc(shortModel(x.model_used || (x.fcc && x.fcc.model_used) || "—"))}</td>
+            <td class="txt">${oTxt}</td>
+            <td class="txt">${esc(String(x.summary_vi || x.rationale || "").slice(0, 110))}</td>
+            <td><button class="btn btn-sm btn-ghost" data-action="toggle-journal-decision" data-id="${esc(did)}">${open ? "▾ Ẩn" : "▸ Chi tiết"}</button></td>
+          </tr>${open ? `<tr class="dec-expand-row"><td colspan="9">${decisionDetailHtml(x)}</td></tr>` : ""}`;
+        }).join("");
+        tableEl.innerHTML = `<table class="data-table"><thead><tr><th>Thời gian</th><th>Hành động</th><th>Symbol</th><th class="num">Tin cậy</th><th>Regime</th><th>Model</th><th>Kết quả</th><th>Lý do</th><th></th></tr></thead><tbody>${body || `<tr class="empty-row"><td colspan="9">Không có quyết định khớp bộ lọc. Hãy chạy hội đồng hoặc xoá lọc.</td></tr>`}</tbody></table>`;
+      }
+    }
+    const cnt = $("journal-count");
+    if (cnt) cnt.textContent = `${d.total !== undefined ? d.total : (d.decisions || []).length} quyết định · trang ${d.page || 1}/${d.pages || 1} · ${S.state ? S.state.errors && S.state.errors.length ? "" : "" : ""}`;
+    const pager = $("journal-pager");
+    if (pager) {
+      const page = d.page || 1, pages = d.pages || 1, total = d.total || 0, limit = d.limit || 20;
+      const from = total ? (page - 1) * limit + 1 : 0, to = Math.min(total, page * limit);
+      pager.innerHTML = `<span>Hiển thị ${from}–${to} / ${total} · ${limit}/trang</span>
+        <div class="pager-btns">
+          <button class="btn btn-sm btn-ghost" data-action="journal-page" data-page="${Math.max(1, page - 1)}" ${page <= 1 ? "disabled" : ""}>‹ Trước</button>
+          <span>Trang ${page}/${pages}</span>
+          <button class="btn btn-sm btn-ghost" data-action="journal-page" data-page="${Math.min(pages, page + 1)}" ${page >= pages ? "disabled" : ""}>Sau ›</button>
+        </div>`;
+    }
+    const lessonsEl = $("journal-lessons");
+    if (lessonsEl) {
+      const items = [];
+      for (const mo of (d.memory_lessons || []).slice(0, 12)) {
+        items.push({ tag: "PAPER outcome", outcome: mo.outcome, symbol: mo.symbol, side: mo.side, ts: mo.ts, text: mo.lesson || "", pnl_r: mo.pnl_r });
+      }
+      for (const dl of (d.lessons || []).slice(0, 12)) {
+        const pnl = num(dl.pnl_usc, 0) || 0;
+        items.push({ tag: "dca-bot", outcome: pnl > 0 ? "WIN" : (pnl < 0 ? "LOSS" : "BE"), symbol: dl.symbol, side: dl.side, ts: dl.ts, text: dl.lesson || dl.root_cause || "", pnl_r: null });
+      }
+      lessonsEl.innerHTML = items.length ? items.map((it) => `<div class="lesson-card">
+        <div class="lh"><span class="outcome-pill ${esc(it.outcome || "BE")}">${esc(it.outcome || "BE")}</span><span class="src-tag">${esc(it.tag)}</span><span>${esc(it.symbol || "")} ${esc(it.side || "")}</span>${it.pnl_r !== null && it.pnl_r !== undefined ? `<span>${signedStr(it.pnl_r, 2)}R</span>` : ""}<span class="src-tag">${esc(fmtTime(it.ts, true))}</span></div>
+        <div class="lt">${esc(it.text || "—")}</div></div>`).join("") : `<div class="empty-state">Chưa có bài học. Đóng lệnh PAPER hoặc chạy hội đồng để tích luỹ ký ức.</div>`;
+    }
+  }
+
+  async function fetchJournal() {
+    if (S.journalLoading) return;
+    S.journalLoading = true;
+    S.lastJournalFetch = Date.now();
+    const f = S.journalFilters;
+    const qp = new URLSearchParams();
+    if (f.symbol) qp.set("symbol", f.symbol);
+    if (f.action) qp.set("action", f.action);
+    if (f.outcome) qp.set("outcome", f.outcome);
+    if (f.q) qp.set("q", f.q);
+    qp.set("page", String(f.page || 1));
+    qp.set("limit", String(f.limit || 20));
+    try {
+      const res = await api("/api/journal?" + qp.toString());
+      S.journalData = res;
+      S.journalError = null;
+      if (res.page) S.journalFilters.page = res.page;
+    } catch (err) {
+      S.journalError = err.message || "lỗi tải nhật ký";
+    } finally {
+      S.journalLoading = false;
+      renderJournalView();
+    }
+  }
+
+  function setView(view) {
+    const views = ["dashboard", "systems", "journal"];
+    if (views.indexOf(view) < 0) view = "dashboard";
+    S.view = view;
+    views.forEach((v) => { const el = $("view-" + v); if (el) el.classList.toggle("hidden", v !== view); });
+    document.querySelectorAll('[data-action="set-view"]').forEach((b) => b.classList.toggle("active", b.getAttribute("data-view") === view));
+    try { if (window.history && window.history.replaceState) window.history.replaceState(null, "", "#/" + view); } catch (e) { /* ignore */ }
+    if (view === "systems") { renderSystemsView(); fetchSystems(); }
+    if (view === "journal") { renderJournalView(); fetchJournal(); }
+    if (view === "dashboard") { scheduleChartDraw(); }
+  }
+
   // ------------------------------------------------------------- render all
   function renderAll() {
     if (!S.state) return;
     renderHeader();
     renderBanners();
     renderChartMeta();
+    renderWatchlist();
     drawChart();
     renderBrain();
     renderPositions();
     renderRisk();
+    renderAsk();
     renderLiveExec();
     renderSystems();
     updatePosTabHighlight();
@@ -1937,6 +2732,41 @@
         if (S.candles && S.candles.bars) { S.viewCount = Math.min(90, S.candles.bars.length); S.rightOffset = 0; }
         scheduleChartDraw(); return;
       }
+      if (action === "set-view") { setView(el.getAttribute("data-view") || "dashboard"); return; }
+      if (action === "watch-symbol") {
+        const sym = el.getAttribute("data-symbol") || "";
+        if (sym && sym !== S.symbol) setSelection(sym, S.timeframe);
+        return;
+      }
+      if (action === "toggle-layer") {
+        const layer = el.getAttribute("data-layer") || "";
+        if (layer) { S.layers[layer] = S.layers[layer] === false; saveLayers(); renderChartMeta(); scheduleChartDraw(); }
+        return;
+      }
+      if (action === "ask-suggest") {
+        const q = el.getAttribute("data-q") || "";
+        const inp = $("ask-input");
+        if (inp) inp.value = q;
+        submitAsk(q);
+        return;
+      }
+      if (action === "refresh-systems") { fetchSystems(); return; }
+      if (action === "refresh-journal") { fetchJournal(); return; }
+      if (action === "toggle-journal-decision") {
+        const did = el.getAttribute("data-id") || "";
+        if (did) { S.expandedJournal[did] = !S.expandedJournal[did]; renderJournalView(); }
+        return;
+      }
+      if (action === "journal-page") {
+        const p = parseInt(el.getAttribute("data-page") || "1", 10);
+        if (Number.isFinite(p) && p >= 1) { S.journalFilters.page = p; fetchJournal(); }
+        return;
+      }
+      if (action === "journal-clear") {
+        S.journalFilters = { symbol: "", action: "", outcome: "", q: "", page: 1, limit: S.journalFilters.limit || 20 };
+        fetchJournal();
+        return;
+      }
       if (action === "open-mode-modal") { openModeModal(); return; }
       if (action === "close-modal") { closeModal(); return; }
       if (action === "mode-to-paper") { setModeToPaper(); return; }
@@ -1965,17 +2795,46 @@
         if (btn) btn.disabled = !t.checked;
       } else if (t.id === "live-ack2") {
         updateLiveExecModalState();
+      } else if (t.id === "jf-symbol" || t.id === "jf-action" || t.id === "jf-outcome") {
+        const key = t.id.slice(3);
+        S.journalFilters[key] = t.value || "";
+        S.journalFilters.page = 1;
+        fetchJournal();
+      } else if (t.id === "jf-limit") {
+        S.journalFilters.limit = parseInt(t.value, 10) || 20;
+        S.journalFilters.page = 1;
+        fetchJournal();
       }
     });
     document.addEventListener("input", (ev) => {
       const t = ev.target;
-      if (t && t.id === "modal-phrase") updateModalStep2State();
-      else if (t && t.id === "live-exec-phrase") updateLiveExecModalState();
+      if (!t) return;
+      if (t.id === "modal-phrase") updateModalStep2State();
+      else if (t.id === "live-exec-phrase") updateLiveExecModalState();
+      else if (t.id === "jf-q") {
+        clearTimeout(S._journalQTimer);
+        S._journalQTimer = setTimeout(() => {
+          S.journalFilters.q = t.value || "";
+          S.journalFilters.page = 1;
+          fetchJournal();
+        }, 280);
+      }
+    });
+    const askForm = $("ask-form");
+    if (askForm) askForm.addEventListener("submit", (ev) => {
+      ev.preventDefault();
+      const inp = $("ask-input");
+      submitAsk(inp ? inp.value : "");
     });
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") {
         const root = $("modal-root");
         if (root && !root.classList.contains("hidden")) closeModal();
+      } else if (ev.key === "/" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
+        const tag = (ev.target && ev.target.tagName) || "";
+        if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable)) return;
+        const inp = $("ask-input");
+        if (inp) { ev.preventDefault(); if (S.view !== "dashboard") setView("dashboard"); inp.focus(); inp.select && inp.select(); }
       }
     });
 
@@ -1991,18 +2850,29 @@
         scheduleChartDraw();
       });
     }
-    window.addEventListener("resize", () => { scheduleChartDraw(); drawEquity((S.state && S.state.equity_curve) || [], (S.state && S.state.account && S.state.account.initial_balance) || 0, (S.state && S.state.account && S.state.account.currency) || "USD"); });
+    window.addEventListener("resize", () => {
+      scheduleChartDraw();
+      drawEquity((S.state && S.state.equity_curve) || [], (S.state && S.state.account && S.state.account.initial_balance) || 0, (S.state && S.state.account && S.state.account.currency) || "USD");
+      if (S.view === "journal") drawJournalEquity((S.state && S.state.equity_curve) || [], (S.state && S.state.account && S.state.account.initial_balance) || 0, (S.state && S.state.account && S.state.account.currency) || "USD");
+    });
   }
 
   // ------------------------------------------------------------- boot
   async function boot() {
     bindEvents();
+    const hashView = (window.location.hash || "").replace(/^#\/?/, "");
+    if (hashView === "systems" || hashView === "journal" || hashView === "dashboard") setView(hashView);
     await fetchState();
     if (S.symbol) await fetchCandles();
-    setInterval(fetchState, 2500);
+    fetchAskHistory();
+    connectStream();
+    // SSE pushes state; polling stays as automatic fallback when the stream is down.
+    setInterval(() => { if (!S.sseConnected) fetchState(); }, 2500);
     setInterval(fetchCandles, 6000);
     setInterval(pollJob, 700);
     setInterval(tickCountdown, 500);
+    setInterval(() => { if (S.view === "systems") fetchSystems(); }, 5000);
+    setInterval(() => { if (S.view === "journal") fetchJournal(); }, 8000);
   }
 
   if (document.readyState === "loading") {

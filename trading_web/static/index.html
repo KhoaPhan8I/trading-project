@@ -52,9 +52,26 @@
       </div>
     </header>
 
+    <nav class="view-nav" id="view-nav" role="tablist" aria-label="Chế độ xem">
+      <button class="view-tab active" data-action="set-view" data-view="dashboard" role="tab">📊 Bảng điều khiển</button>
+      <button class="view-tab" data-action="set-view" data-view="systems" role="tab">🖥 Hệ thống</button>
+      <button class="view-tab" data-action="set-view" data-view="journal" role="tab">📈 Nhật ký &amp; Hiệu suất</button>
+      <span class="view-nav-hint muted small">Phím tắt: <b>/</b> hỏi AGI · <b>Esc</b> đóng modal</span>
+    </nav>
+
     <div id="banner-stack" class="banner-stack" aria-live="polite"></div>
 
-    <main class="layout">
+    <main class="layout" id="view-dashboard">
+      <aside class="panel watchlist-panel" id="watchlist-panel">
+        <div class="panel-head">
+          <div class="panel-title"><span class="spark"></span>WATCHLIST <span class="muted small">live · bấm để chuyển</span></div>
+        </div>
+        <div id="watchlist-body" class="watchlist-body">
+          <div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div>
+        </div>
+        <div class="watchlist-foot muted small" id="watchlist-time"></div>
+      </aside>
+
       <section class="panel chart-panel">
         <div class="panel-head chart-head">
           <div class="chart-title">
@@ -65,6 +82,12 @@
             <span id="chart-updated" class="muted small"></span>
           </div>
           <div class="chart-tools">
+            <button class="layer-btn" data-action="toggle-layer" data-layer="swings" title="Bật/tắt nhãn Swing HH/HL/LH/LL">SWING</button>
+            <button class="layer-btn" data-action="toggle-layer" data-layer="events" title="Bật/tắt BOS / CHoCH">BOS/CHoCH</button>
+            <button class="layer-btn" data-action="toggle-layer" data-layer="zones" title="Bật/tắt vùng Supply/Demand">ZONE</button>
+            <button class="layer-btn" data-action="toggle-layer" data-layer="levels" title="Bật/tắt Entry/SL/TP + risk box">RISK</button>
+            <button class="layer-btn" data-action="toggle-layer" data-layer="markers" title="Bật/tắt marker lệnh PAPER/tín hiệu">SIGNAL</button>
+            <button class="layer-btn" data-action="toggle-layer" data-layer="live" title="Bật/tắt marker vị thế MT5 (read-only)">MT5</button>
             <button class="icon-btn" data-action="chart-zoom-in" title="Zoom in (+)">＋</button>
             <button class="icon-btn" data-action="chart-zoom-out" title="Zoom out (−)">−</button>
             <button class="icon-btn" data-action="chart-reset" title="Về mặc định">⟲</button>
@@ -77,6 +100,8 @@
           <div class="ind-item"><span class="ind-k">ATR14</span><span class="ind-v" id="ind-atr">—</span></div>
           <div class="ind-item"><span class="ind-k">ADX14</span><span class="ind-v" id="ind-adx">—</span></div>
           <div class="ind-item"><span class="ind-k">XU HƯỚNG</span><span class="ind-v" id="ind-trend">—</span></div>
+          <div class="ind-item"><span class="ind-k">CẤU TRÚC</span><span class="ind-v" id="ind-structure">—</span></div>
+          <div class="ind-item"><span class="ind-k">BIẾN ĐỘNG</span><span class="ind-v" id="ind-vol">—</span></div>
         </div>
         <div class="chart-wrap" id="chart-wrap">
           <canvas id="chart-canvas" aria-label="Biểu đồ nến"></canvas>
@@ -91,6 +116,10 @@
             <span><i class="lg lg-entry"></i>Entry</span>
             <span><i class="lg lg-sl"></i>SL</span>
             <span><i class="lg lg-tp"></i>TP</span>
+            <span><i class="lg lg-zone-demand"></i>Demand</span>
+            <span><i class="lg lg-zone-supply"></i>Supply</span>
+            <span><i class="lg lg-bos"></i>BOS/CHoCH</span>
+            <span><i class="lg lg-live"></i>MT5 live</span>
           </div>
           <div class="chart-note" id="chart-note"></div>
         </div>
@@ -174,6 +203,31 @@
         <div id="journal-list" class="journal-list"></div>
       </aside>
 
+      <section class="panel ask-panel" id="ask-panel">
+        <div class="panel-head">
+          <div class="panel-title"><span class="spark"></span>HỎI AGI <span class="badge sm info">TƯ VẤN READ-ONLY</span>
+            <span class="muted small" id="ask-ctx">—</span>
+          </div>
+          <span class="muted small">Không đặt lệnh · giới hạn 1 câu / 10s · phím <b>/</b></span>
+        </div>
+        <div class="ask-body">
+          <div class="ask-suggest" id="ask-suggest">
+            <button class="ask-chip" data-action="ask-suggest" data-q="Phân tích XAUUSDc bây giờ: cấu trúc, xu hướng, vùng giá quan trọng?">Phân tích XAUUSDc bây giờ</button>
+            <button class="ask-chip" data-action="ask-suggest" data-q="Vì sao hội đồng AGI đang WAIT hoặc VETO? Giải thích ngắn gọn.">Vì sao WAIT/VETO?</button>
+            <button class="ask-chip" data-action="ask-suggest" data-q="Rủi ro hiện tại của tài khoản PAPER và vị thế đang mở là gì?">Rủi ro hiện tại?</button>
+            <button class="ask-chip" data-action="ask-suggest" data-q="Tóm tắt kế hoạch Entry/SL/TP mới nhất và các mốc cần theo dõi.">Kế hoạch Entry/SL/TP</button>
+          </div>
+          <div id="ask-messages" class="ask-messages">
+            <div class="empty-state">Chưa có câu hỏi nào. Nhập câu hỏi bên dưới hoặc bấm gợi ý — AGI sẽ trả lời dựa trên snapshot hiện tại (giá, chỉ báo, cấu trúc, hội đồng, vị thế, rủi ro, ký ức).</div>
+          </div>
+          <form id="ask-form" class="ask-form" autocomplete="off">
+            <input id="ask-input" class="ask-input" type="text" maxlength="2000" placeholder="Hỏi AGI… ví dụ: phân tích XAUUSDc bây giờ, vì sao WAIT?" aria-label="Câu hỏi cho AGI">
+            <button class="btn btn-primary" type="submit" id="ask-send">Gửi câu hỏi</button>
+          </form>
+          <div id="ask-meta" class="ask-meta muted small"></div>
+        </div>
+      </section>
+
       <section class="panel live-exec-panel" id="live-exec-panel">
         <div class="panel-head">
           <div class="panel-title">LIVE EXECUTION · MT5 (THẬT)
@@ -199,8 +253,112 @@
       </section>
     </main>
 
+    <main class="view-page hidden" id="view-systems">
+      <section class="panel view-hero">
+        <div class="panel-head">
+          <div class="panel-title">🖥 HỆ THỐNG LOCAL — TỔNG HỢP READ-ONLY
+            <span class="muted small">trading_web PAPER · dca-bot · gold_trading_system · FCC · Laya · onchart bridge</span>
+          </div>
+          <div class="view-actions">
+            <span class="muted small" id="sysv-time">—</span>
+            <button class="btn btn-sm btn-ghost" data-action="refresh-systems">⟲ Làm mới</button>
+          </div>
+        </div>
+        <div class="view-body">
+          <div class="panel-subhead" style="padding-left:0">EXPOSURE TỔNG HỢP (PAPER vs THẬT)</div>
+          <div id="sysv-exposure" class="exposure-grid">
+            <div class="skeleton-block"></div><div class="skeleton-block"></div><div class="skeleton-block"></div>
+          </div>
+          <div id="sysv-errors" class="sysv-alerts"></div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head">
+          <div class="panel-title">TRẠNG THÁI TỪNG HỆ THỐNG <span class="muted small">status dot · last updated · lỗi</span></div>
+          <span class="muted small" id="sysv-count"></span>
+        </div>
+        <div id="sysv-cards" class="sysv-cards">
+          <div class="skeleton-block"></div><div class="skeleton-block"></div><div class="skeleton-block"></div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head">
+          <div class="panel-title">FEED &amp; KÝ ỨC GẦN NHẤT <span class="muted small">agi_council_feed.jsonl · agi_memory.jsonl</span></div>
+        </div>
+        <div class="view-body">
+          <div id="sysv-feeds" class="systems-feed" style="padding:0">
+            <div class="skeleton-block"></div><div class="skeleton-block"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <main class="view-page hidden" id="view-journal">
+      <section class="panel">
+        <div class="panel-head">
+          <div class="panel-title">📈 HIỆU SUẤT GIAO DỊCH &amp; NHẬT KÝ QUYẾT ĐỊNH
+            <span class="muted small">PAPER · read-only</span>
+          </div>
+          <div class="view-actions">
+            <button class="btn btn-sm btn-ghost" data-action="refresh-journal">⟲ Làm mới</button>
+            <a class="btn btn-sm" id="journal-csv-btn" href="/api/journal.csv" download title="Tải CSV theo bộ lọc hiện tại">⬇ Xuất CSV</a>
+          </div>
+        </div>
+        <div class="view-body">
+          <div id="perf-cards" class="perf-grid">
+            <div class="skeleton-block"></div><div class="skeleton-block"></div><div class="skeleton-block"></div><div class="skeleton-block"></div>
+          </div>
+          <div class="journal-two-col">
+            <div class="equity-big-box">
+              <div class="equity-head"><span class="muted small">ĐƯỜNG VỐN PAPER (equity curve · drawdown)</span><span class="small" id="journal-equity-stats">—</span></div>
+              <canvas id="journal-equity-canvas" aria-label="Đường vốn chi tiết"></canvas>
+            </div>
+            <div class="perf-symbols-box">
+              <div class="equity-head"><span class="muted small">HIỆU SUẤT THEO SYMBOL</span></div>
+              <div id="perf-symbols"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head">
+          <div class="panel-title">LỊCH SỬ QUYẾT ĐỊNH <span class="muted small" id="journal-count">—</span></div>
+        </div>
+        <div class="view-body">
+          <div class="journal-filters" id="journal-filters">
+            <label>Symbol
+              <select id="jf-symbol" class="mini-select"><option value="">Tất cả</option><option value="XAUUSDc">XAUUSDc</option><option value="BTCUSDc">BTCUSDc</option></select>
+            </label>
+            <label>Hành động
+              <select id="jf-action" class="mini-select"><option value="">Tất cả</option><option value="BUY">BUY</option><option value="SELL">SELL</option><option value="HOLD">HOLD</option><option value="WAIT">WAIT</option><option value="CLOSE">CLOSE</option></select>
+            </label>
+            <label>Kết quả
+              <select id="jf-outcome" class="mini-select"><option value="">Tất cả</option><option value="WIN">WIN</option><option value="LOSS">LOSS</option><option value="BE">BE</option><option value="PENDING">Chưa đóng</option></select>
+            </label>
+            <label class="jf-search">Tìm kiếm
+              <input id="jf-q" class="mini-input" type="search" placeholder="id, lý do, model…" aria-label="Tìm trong nhật ký">
+            </label>
+            <label>Hiển thị
+              <select id="jf-limit" class="mini-select"><option value="10">10 / trang</option><option value="20" selected>20 / trang</option><option value="50">50 / trang</option></select>
+            </label>
+            <button class="btn btn-sm btn-ghost" data-action="journal-clear">Xoá lọc</button>
+          </div>
+          <div id="journal-table" class="journal-table-wrap">
+            <div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div>
+          </div>
+          <div id="journal-pager" class="journal-pager"></div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head">
+          <div class="panel-title">BÀI HỌC &amp; KÝ ỨC GIAO DỊCH <span class="muted small">outcome lessons + dca-bot agi_memory.jsonl</span></div>
+        </div>
+        <div class="view-body"><div id="journal-lessons" class="lessons-grid"></div></div>
+      </section>
+    </main>
+
     <footer class="footer">
-      <span>AGI Trading Terminal v2.0.0 · cục bộ trên 127.0.0.1 · PAPER mặc định · LIVE execution tắt an toàn</span>
+      <span>AGI Trading Terminal v2.1.0 · cục bộ trên 127.0.0.1 · PAPER mặc định · LIVE execution tắt an toàn</span>
       <span id="footer-status">—</span>
     </footer>
   </div>

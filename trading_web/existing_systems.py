@@ -264,31 +264,36 @@ def _collect_dca_bot(cfg: Dict[str, Any], now: float) -> Dict[str, Any]:
 
     feed_path = os.path.join(dca_dir, "agi_council_feed.jsonl")
     feed_count = _count_lines_cached(feed_path, ttl)
-    feed = read_jsonl_last(feed_path, n=3)
+    feed = read_jsonl_last(feed_path, n=10)
+
+    def _feed_row(row: Dict[str, Any]) -> Dict[str, Any]:
+        return {
+            "ts": row.get("ts"),
+            "symbol": row.get("symbol"),
+            "judge_decision": row.get("judge_decision"),
+            "side": row.get("side"),
+            "confidence": _num(row.get("confidence")),
+            "model_used": row.get("model_used"),
+            "fallback": row.get("fallback"),
+            "regime": row.get("regime"),
+            "judge_rationale": (str(row.get("judge_rationale") or ""))[:240] or None,
+        }
+
     out["council_feed_lines"] = feed_count
+    out["council_feed_recent"] = [_feed_row(r) for r in feed]
     if feed:
         last = feed[-1]
         out["council_feed"] = {
             "count_last_read": len(feed),
             "total_lines": feed_count,
-            "last": {
-                "ts": last.get("ts"),
-                "symbol": last.get("symbol"),
-                "judge_decision": last.get("judge_decision"),
-                "side": last.get("side"),
-                "confidence": _num(last.get("confidence")),
-                "model_used": last.get("model_used"),
-                "fallback": last.get("fallback"),
-                "regime": last.get("regime"),
-                "judge_rationale": (str(last.get("judge_rationale") or ""))[:240] or None,
-            },
+            "last": _feed_row(last),
         }
     else:
         out["council_feed"] = None
 
     mem_path = os.path.join(dca_dir, "agi_memory.jsonl")
     mem_count = _count_lines_cached(mem_path, ttl)
-    mem = read_jsonl_last(mem_path, n=8)
+    mem = read_jsonl_last(mem_path, n=10)
     if mem:
         lessons = []
         for m in reversed(mem):

@@ -12,6 +12,11 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
+import csv
+import io
+import math
+
+from . import advisor, performance, structure, systems_view
 from .existing_systems import ExistingSystems
 from .live_broker import LiveAuditLog, LiveBroker, evaluate_live_order
 from .market import MarketService, TF_SECONDS
@@ -22,7 +27,7 @@ from .onchart_bridge.skills_loader import SkillLoader
 from .paper import PaperBroker
 
 APP_NAME = "AGI Trading Terminal"
-APP_VERSION = "2.0.0"
+APP_VERSION = "2.1.0"
 _MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
 AUTO_MIN_INTERVAL = 30
 AUTO_MAX_INTERVAL = 600
@@ -175,6 +180,15 @@ class TradingWebApp:
         self._fcc_fail_streak = int(self.auto_cycle.get("consecutive_failures") or 0)
         self._fcc_cooldown_until = float(self.auto_cycle.get("cooldown_until") or 0.0)
         self._executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="tw-council")
+        # Phase 3: read-only "Hỏi AGI" advisory jobs + history, watchlist cache.
+        self._ask_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="tw-ask")
+        self._ask_jobs: Dict[str, Dict[str, Any]] = {}
+        self._ask_order: List[str] = []
+        self._ask_history_path = os.path.join(self.state_dir, "ask_history.jsonl")
+        self._ask_history: List[Dict[str, Any]] = []
+        self._load_ask_history()
+        self._last_ask_at = 0.0
+        self._watchlist_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
         self._scheduler: Optional[threading.Thread] = None
         if start_scheduler:
             self._scheduler = threading.Thread(target=self._scheduler_loop, name="tw-auto-cycle", daemon=True)
@@ -188,6 +202,46 @@ class TradingWebApp:
             with self._log_lock:
                 with open(os.path.join(self._log_dir, "app.log"), "a", encoding="utf-8") as fh:
                     fh.write(line)
+        except OSError:
+            pass
+
+    # ------------------------------------------------------------ ask helpers
+    def _ask_cfg(self) -> Dict[str, Any]:
+        acfg = dict(self.cfg.get("ask") or {})
+        acfg.setdefault("min_interval_sec", 10.0)
+        acfg.setdefault("max_tokens", 1200)
+        acfg.setdefault("timeout_sec", 30.0)
+        acfg.setdefault("history_limit", 100)
+        return acfg
+
+    def _load_ask_history(self) -> None:
+        rows: List[Dict[str, Any]] = []
+        try:
+            if os.path.isfile(self._ask_history_path):
+                with open(self._ask_history_path, "r", encoding="utf-8") as fh:
+                    for line in fh:
+                        line = line.strip()
+                        if not line:
+                            continue
+                        try:
+                            obj = json.loads(line)
+                            if isinstance(obj, dict):
+                                rows.append(obj)
+                        except ValueError:
+                            continue
+        except OSError:
+            rows = []
+        limit = int(self._ask_cfg().get("history_limit", 100) or 100)
+        self._ask_history = rows[-limit:]
+
+    def _save_ask_history(self) -> None:
+        try:
+            os.makedirs(self.state_dir, exist_ok=True)
+            tmp = self._ask_history_path + ".tmp"
+            with open(tmp, "w", encoding="utf-8") as fh:
+                for row in self._ask_history:
+                    fh.write(json.dumps(row, ensure_ascii=False, default=str) + "\n")
+            os.replace(tmp, self._ask_history_path)
         except OSError:
             pass
 
@@ -412,6 +466,15 @@ class TradingWebApp:
         pv = self.paper.view(quotes)
         latest = self._latest.get(self._key(symbol, timeframe))
         levels, markers = self._levels_and_markers(symbol, timeframe, md, pv, latest)
+        level_lines: List[Dict[str, Any]] = []
+        if isinstance(levels, dict):
+            for kind, key in (("ENTRY", "entry"), ("SL", "sl"), ("TP", "tp")):
+                val = levels.get(key)
+                if val is not None and float(val or 0) > 0:
+                    level_lines.append({"kind": kind, "price": val, "action": levels.get("action"),
+                                        "from": levels.get("from"), "veto": bool(levels.get("veto"))})
+        closed_bars = structure.closed_bars_from_market(md)
+        struct = structure.compute_structure(closed_bars, float(md.get("point") or 0.01), int(md.get("digits") or 2))
         return 200, {
             "ok": True, "symbol": md["symbol"], "timeframe": md["timeframe"],
             "source": md["source"], "source_label": md["source_label"], "quote_source": md["quote_source"],
@@ -420,9 +483,33 @@ class TradingWebApp:
             "bid": md["bid"], "ask": md["ask"], "mid": md.get("mid"), "last": md.get("mid"),
             "spread": md["spread"], "spread_points": md["spread_points"],
             "digits": md["digits"], "point": md["point"], "bars": md["bars"],
-            "indicators": md["indicators"], "levels": levels, "markers": markers,
+            "indicators": md["indicators"], "levels": levels, "level_lines": level_lines,
+            "markers": markers, "structure": struct,
             "fetched_at": md["fetched_at"], "latency_ms": md["latency_ms"],
             "forming_last": md["forming_last"],
+        }
+
+    def get_structure(self, symbol: str, timeframe: str, limit: int = 300,
+                      source: str = "auto") -> Tuple[int, Dict[str, Any]]:
+        """GET /api/structure — swings, BOS/CHoCH, supply/demand zones, ATR context (closed candles only)."""
+        err = self._validate_symbol_tf(symbol, timeframe)
+        if err:
+            return 400, {"ok": False, "error": err}
+        try:
+            md = self.market.get_market(symbol, timeframe, max(60, min(int(limit or 300), 600)), source=source)
+        except Exception as exc:  # noqa: BLE001
+            return 500, {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
+        closed = structure.closed_bars_from_market(md)
+        st = structure.compute_structure(closed, float(md.get("point") or 0.01), int(md.get("digits") or 2))
+        return 200, {
+            "ok": True, "symbol": md["symbol"], "timeframe": md["timeframe"],
+            "source": md["source"], "source_label": md["source_label"],
+            "is_live": md["is_live"], "is_demo": md["is_demo"], "stale": md["stale"],
+            "as_of": md["as_of"], "digits": md.get("digits"), "point": md.get("point"),
+            "forming_last": md.get("forming_last"), "closed_bars": len(closed),
+            "summary_vi": structure.structure_summary_text(st),
+            "structure": st,
+            "disclaimer": "Chỉ tính trên nến đã đóng (loại nến đang hình thành) — không lookahead.",
         }
 
     def _levels_and_markers(self, symbol: str, tf: str, md: Dict[str, Any], pv: Dict[str, Any],
@@ -1388,6 +1475,22 @@ class TradingWebApp:
         council_block = self._council_block(existing, fcc, now)
         latest = council_block.get("latest")
         auto_block = self._auto_view(now)
+        structure_block: Dict[str, Any] = {}
+        if md:
+            try:
+                structure_block = structure.compute_structure(
+                    structure.closed_bars_from_market(md), float(md.get("point") or 0.01), int(md.get("digits") or 2))
+            except Exception:  # noqa: BLE001
+                structure_block = {}
+        try:
+            perf = self._performance_block()
+        except Exception:  # noqa: BLE001
+            perf = {}
+        try:
+            watch = self.get_watchlist(md=md, existing=existing)
+        except Exception:  # noqa: BLE001
+            watch = {"ok": False, "items": [], "error": "watchlist unavailable"}
+        ask_cfg = self._ask_cfg()
         return {
             "ok": True, "app": {"name": APP_NAME, "version": APP_VERSION},
             "server_time": _iso(time.time()), "server_epoch": time.time(),
@@ -1401,6 +1504,8 @@ class TradingWebApp:
             "timeframes": self.timeframes,
             "market": market_view,
             "indicators": indicators,
+            "structure": structure_block,
+            "watchlist": watch,
             "account": {
                 "mode": self.mode, "currency": pv["currency"], "balance": pv["balance"], "equity": pv["equity"],
                 "floating_pnl": pv["floating_pnl"], "initial_balance": pv["initial_balance"],
@@ -1413,6 +1518,9 @@ class TradingWebApp:
             "closed_trades": pv["closed"],
             "equity_curve": pv["equity_curve"],
             "paper_stats": pv["stats"],
+            "performance": perf,
+            "ask": {"min_interval_sec": float(ask_cfg.get("min_interval_sec", 10.0)),
+                    "last": self._ask_history[-1] if self._ask_history else None},
             "risk": self._risk_block(pv, md, latest, symbol),
             "council": council_block,
             "journal": self._journal(pv, existing),
@@ -1427,7 +1535,97 @@ class TradingWebApp:
             "errors": errors,
         }
 
-    def get_journal(self) -> Dict[str, Any]:
+    # ---------------------------------------------------------- phase 3 data
+    def _performance_block(self) -> Dict[str, Any]:
+        try:
+            closed = self.paper.all_closed()
+            curve = self.paper.all_equity_curve()
+            init = float(getattr(self.paper, "initial_balance", 0.0) or 0.0)
+            decisions_n = int((self.memory.stats() or {}).get("decisions") or 0)
+            return performance.compute_performance(closed, curve, init, decisions_n)
+        except Exception:  # noqa: BLE001
+            return performance.compute_performance([], [], 0.0, 0)
+
+    def get_watchlist(self, md: Optional[Dict[str, Any]] = None,
+                      existing: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Live quotes + %change + sparkline for watched symbols (config + local systems)."""
+        now = self.clock()
+        cache = self._watchlist_cache.get("data")
+        if (md is None and existing is None and cache
+                and (now - float(self._watchlist_cache.get("ts") or 0.0)) < 2.5):
+            return copy.deepcopy(cache)
+        tf = self.watched["timeframe"]
+        active = self.watched["symbol"]
+        symbols: List[str] = []
+        cfg_list = self.cfg.get("watchlist")
+        if isinstance(cfg_list, list) and cfg_list:
+            symbols.extend(str(s) for s in cfg_list)
+        else:
+            symbols.extend(str(s["symbol"]) for s in self.cfg.get("symbols", []))
+        try:
+            dca_syms = ((existing or {}).get("dca_bot") or {}).get("symbols") or {}
+            for sym in dca_syms.keys():
+                if sym not in symbols and sym in self.symbols:
+                    symbols.append(str(sym))
+        except Exception:  # noqa: BLE001
+            pass
+        symbols = [s for s in symbols if s in self.symbols]
+        if active in self.symbols and active not in symbols:
+            symbols.insert(0, active)
+        if md is None:
+            try:
+                md = self.market.get_market(active, tf, 120, source="auto")
+            except Exception:  # noqa: BLE001
+                md = None
+        other_quotes = (md or {}).get("other_quotes") or {}
+        items: List[Dict[str, Any]] = []
+        for sym in symbols:
+            scfg = self.symbols.get(sym) or {}
+            digits = int(scfg.get("digits") or 2)
+            data: Optional[Dict[str, Any]] = None
+            if md and md.get("symbol") == sym:
+                data = md
+            else:
+                try:
+                    data = self.market.get_market(sym, tf, 60, source="auto")
+                except Exception:  # noqa: BLE001
+                    data = None
+            item: Dict[str, Any] = {
+                "symbol": sym, "label": scfg.get("label", sym), "timeframe": tf,
+                "active": sym == active, "digits": digits,
+                "bid": None, "ask": None, "spread": None, "spread_points": None,
+                "change_pct": None, "source": None, "source_label": None,
+                "is_live": False, "is_demo": False, "stale": False, "sparkline": [],
+            }
+            if data:
+                closes = [float(b["c"]) for b in (data.get("bars") or [])[-30:]]
+                item.update({
+                    "digits": int(data.get("digits") or digits),
+                    "bid": data.get("bid"), "ask": data.get("ask"), "spread": data.get("spread"),
+                    "spread_points": data.get("spread_points"), "change_pct": data.get("change_pct"),
+                    "source": data.get("source"), "source_label": data.get("source_label"),
+                    "is_live": bool(data.get("is_live")), "is_demo": bool(data.get("is_demo")),
+                    "stale": bool(data.get("stale")), "sparkline": closes,
+                    "mid": data.get("mid"), "note": data.get("note"),
+                })
+            elif sym in other_quotes:
+                q = other_quotes[sym] or {}
+                item.update({
+                    "bid": q.get("bid"), "ask": q.get("ask"), "mid": q.get("mid"),
+                    "spread_points": q.get("spread_points"),
+                    "spread": (round(float(q.get("ask") or 0) - float(q.get("bid") or 0), digits + 2)
+                               if q.get("bid") and q.get("ask") else None),
+                    "source": q.get("source"), "source_label": "MT5 LIVE",
+                    "is_live": bool(q.get("is_live")), "is_demo": False, "stale": False,
+                })
+            items.append(item)
+        out = {"ok": True, "items": items, "count": len(items), "active": active,
+               "timeframe": tf, "updated_at": _iso(now)}
+        self._watchlist_cache = {"ts": now, "data": copy.deepcopy(out)}
+        return out
+
+    def get_journal(self, params: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        params = params or {}
         md = None
         try:
             md = self.market.get_market(self.watched["symbol"], self.watched["timeframe"], 120, source="auto")
@@ -1439,19 +1637,353 @@ class TradingWebApp:
             existing = self.existing.collect()
         except Exception:  # noqa: BLE001
             existing = {}
-        return {"ok": True, **self._journal(pv, existing)}
+        base = self._journal(pv, existing)
+        try:
+            perf = self._performance_block()
+        except Exception:  # noqa: BLE001
+            perf = {}
+        try:
+            page = max(1, int(params.get("page") or 1))
+        except (TypeError, ValueError):
+            page = 1
+        try:
+            limit = max(1, min(200, int(params.get("limit") or 50)))
+        except (TypeError, ValueError):
+            limit = 50
+        f_symbol = str(params.get("symbol") or "").strip()
+        f_action = str(params.get("action") or "").strip().upper()
+        f_outcome = str(params.get("outcome") or "").strip().upper()
+        q = str(params.get("q") or params.get("search") or "").strip().lower()
+        rows = self._filter_decisions(f_symbol, f_action, f_outcome, q)
+        total = len(rows)
+        pages = max(1, int(math.ceil(total / limit))) if total else 1
+        page = min(page, pages)
+        start = (page - 1) * limit
+        return {
+            "ok": True, **base,
+            "performance": perf,
+            "decisions": rows[start:start + limit],
+            "total": total, "page": page, "limit": limit, "pages": pages,
+            "filters": {"symbol": f_symbol, "action": f_action, "outcome": f_outcome, "q": q},
+            "lesson_count": len(base.get("memory_lessons") or []),
+        }
+
+    def _filter_decisions(self, f_symbol: str = "", f_action: str = "",
+                          f_outcome: str = "", q: str = "") -> List[Dict[str, Any]]:
+        rows = list(reversed(self.memory.recent_decisions(200)))
+        out: List[Dict[str, Any]] = []
+        for d in rows:
+            if not isinstance(d, dict):
+                continue
+            if f_symbol and str(d.get("symbol") or "").lower() != f_symbol.lower():
+                continue
+            if f_action and str(d.get("action") or "").upper() != f_action:
+                continue
+            outcome_obj = d.get("outcome") if isinstance(d.get("outcome"), dict) else None
+            outcome_val = str((outcome_obj or {}).get("outcome") or "").upper()
+            if f_outcome:
+                if f_outcome in ("PENDING", "NONE", "OPEN"):
+                    if outcome_val:
+                        continue
+                elif outcome_val != f_outcome:
+                    continue
+            if q:
+                ex = d.get("execution") if isinstance(d.get("execution"), dict) else {}
+                hay = " ".join(str(x or "") for x in (
+                    d.get("id"), d.get("symbol"), d.get("timeframe"), d.get("action"), d.get("side"),
+                    d.get("regime"), d.get("rationale"), d.get("summary_vi"), d.get("model_used"),
+                    ex.get("note"), (outcome_obj or {}).get("exit_reason"), outcome_val,
+                )).lower()
+                if q not in hay:
+                    continue
+            out.append(d)
+        return out
+
+    def journal_csv(self, params: Optional[Dict[str, Any]] = None) -> Tuple[str, str]:
+        """Build CSV text for filtered decisions (GET /api/journal.csv)."""
+        params = params or {}
+        rows = self._filter_decisions(
+            str(params.get("symbol") or "").strip(), str(params.get("action") or "").strip().upper(),
+            str(params.get("outcome") or "").strip().upper(),
+            str(params.get("q") or params.get("search") or "").strip().lower())
+        buf = io.StringIO()
+        cols = ["id", "ts", "created_at", "symbol", "timeframe", "action", "side", "entry", "sl", "tp", "lot",
+                "confidence", "uncertainty", "regime", "veto", "veto_reasons", "auto_cycle", "model_used",
+                "outcome", "pnl", "pnl_r", "exit_reason", "closed_at", "execution_note", "rationale", "summary_vi"]
+        writer = csv.DictWriter(buf, fieldnames=cols, extrasaction="ignore")
+        writer.writeheader()
+        for d in rows:
+            oc = d.get("outcome") if isinstance(d.get("outcome"), dict) else {}
+            risk = d.get("risk") if isinstance(d.get("risk"), dict) else {}
+            ex = d.get("execution") if isinstance(d.get("execution"), dict) else {}
+            fcc = d.get("fcc") if isinstance(d.get("fcc"), dict) else {}
+            writer.writerow({
+                "id": d.get("id"), "ts": d.get("ts"), "created_at": d.get("created_at"),
+                "symbol": d.get("symbol"), "timeframe": d.get("timeframe"),
+                "action": d.get("action"), "side": d.get("side"),
+                "entry": d.get("entry"), "sl": d.get("sl"), "tp": d.get("tp"), "lot": d.get("lot"),
+                "confidence": d.get("confidence"), "uncertainty": d.get("uncertainty"),
+                "regime": d.get("regime"), "veto": risk.get("veto"),
+                "veto_reasons": "; ".join(str(x) for x in (d.get("veto_reasons") or risk.get("veto_reasons") or [])),
+                "auto_cycle": bool(d.get("auto_cycle")), "model_used": d.get("model_used") or fcc.get("model_used"),
+                "outcome": oc.get("outcome"), "pnl": oc.get("pnl"), "pnl_r": oc.get("pnl_r"),
+                "exit_reason": oc.get("exit_reason"), "closed_at": oc.get("closed_at"),
+                "execution_note": ex.get("note"), "rationale": d.get("rationale"),
+                "summary_vi": d.get("summary_vi"),
+            })
+        filename = "journal_decisions.csv"
+        return filename, "\ufeff" + buf.getvalue()
 
     def get_systems(self) -> Dict[str, Any]:
         try:
             existing = self.existing.collect()
         except Exception as exc:  # noqa: BLE001
-            return {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
-        return {"ok": True, **existing}
+            existing = {"collected_at": None, "read_only": True, "errors": [f"{type(exc).__name__}: {exc}"[:200]],
+                        "dca_bot": {"available": False, "symbols": {}}, "gold_daemon": {"available": False},
+                        "services": {}}
+        md = None
+        try:
+            md = self.market.get_market(self.watched["symbol"], self.watched["timeframe"], 120, source="auto")
+        except Exception:  # noqa: BLE001
+            md = None
+        quotes = self._paper_quotes(md)
+        pv = self.paper.view(quotes)
+        fcc = self._refresh_fcc_health(force=False)
+        live_positions = (md.get("live_positions") or []) if md else []
+        live_account = md.get("live_account") if md else None
+        mt5_info = {
+            "python": self.market.find_mt5_python() if hasattr(self.market, "find_mt5_python") else None,
+            "available": bool(md and md.get("quote_source") == "MT5_LIVE"),
+            "source": md.get("source") if md else None,
+            "error": getattr(self.market, "_last_error", None),
+            "read_only": True,
+            "orders": (md.get("live_orders") or []) if md else [],
+        }
+        now = self.clock()
+        return systems_view.aggregate_systems(
+            existing, paper=pv, fcc=fcc, mt5=mt5_info, live_account=live_account,
+            live_positions=live_positions, auto=self._auto_view(now), now_ts=now, now_iso=_iso(now))
+
+    # ------------------------------------------------------------- ask AGI
+    def _build_ask_snapshot(self, symbol: str, tf: str, md: Dict[str, Any]) -> Dict[str, Any]:
+        """Read-only snapshot for the advisor (does NOT mark/close paper positions)."""
+        quotes = self._paper_quotes(md)
+        quotes.setdefault(symbol, md)
+        pv = self.paper.view(quotes)
+        try:
+            existing = self.existing.collect()
+        except Exception:  # noqa: BLE001
+            existing = {}
+        with self._lock:
+            latest = self._latest.get(self._key(symbol, tf))
+        now = self.clock()
+        st = structure.compute_structure(structure.closed_bars_from_market(md),
+                                         float(md.get("point") or 0.01), int(md.get("digits") or 2))
+        return {
+            "server_time": _iso(time.time()), "mode": self.mode,
+            "watched": {"symbol": symbol, "timeframe": tf},
+            "market": {k: md.get(k) for k in (
+                "symbol", "timeframe", "source", "source_label", "is_live", "is_demo", "stale", "age_sec",
+                "bid", "ask", "mid", "spread", "spread_points", "change_pct", "note", "digits", "point")},
+            "indicators": md.get("indicators") or {},
+            "structure": st,
+            "council": {"latest": latest},
+            "account": {
+                "currency": pv["currency"], "balance": pv["balance"], "equity": pv["equity"],
+                "floating_pnl": pv["floating_pnl"], "initial_balance": pv["initial_balance"],
+                "live_positions": (md.get("live_positions") or []),
+            },
+            "positions": pv["positions"],
+            "paper_stats": pv["stats"],
+            "risk": self._risk_block(pv, md, latest, symbol),
+            "auto": self._auto_view(now),
+            "systems": {"mt5": {"available": bool(md.get("quote_source") == "MT5_LIVE")}},
+            "journal": {"memory_lessons": self.memory.lessons(5) if hasattr(self.memory, "lessons") else []},
+        }
+
+    def ask_async(self, payload: Optional[Dict[str, Any]] = None) -> Tuple[int, Dict[str, Any]]:
+        """POST /api/ask — async read-only advisory question (never trades)."""
+        payload = payload or {}
+        question = str(payload.get("question") or "").strip()
+        if not question:
+            return 400, {"ok": False, "error": "thiếu câu hỏi (question)"}
+        if len(question) > 2000:
+            question = question[:2000]
+        symbol = str(payload.get("symbol") or self.watched["symbol"]).strip()
+        tf = str(payload.get("timeframe") or payload.get("tf") or self.watched["timeframe"]).strip().upper()
+        err = self._validate_symbol_tf(symbol, tf)
+        if err:
+            return 400, {"ok": False, "error": err}
+        acfg = self._ask_cfg()
+        min_interval = float(acfg.get("min_interval_sec", 10.0) or 0.0)
+        now = self.clock()
+        with self._lock:
+            if min_interval > 0 and self._last_ask_at and (now - self._last_ask_at) < min_interval:
+                retry = max(1, int(math.ceil(min_interval - (now - self._last_ask_at))))
+                return 429, {
+                    "ok": False, "error": f"Vui lòng chờ {retry}s trước khi hỏi AGI tiếp (giới hạn 1 câu / {int(min_interval)}s).",
+                    "rate_limited": True, "retry_after_sec": retry,
+                }
+            self._last_ask_at = now
+            self._seq += 1
+            job_id = "ask_" + uuid.uuid4().hex[:10]
+            job = {
+                "job_id": job_id, "status": "running", "question": question,
+                "symbol": symbol, "timeframe": tf, "created_at": _iso(time.time()),
+                "started_ts": now, "finished_ts": None, "finished_at": None,
+                "answer": None, "model": None, "latency_ms": 0, "error": None,
+                "read_only": True, "seq": self._seq,
+            }
+            self._ask_jobs[job_id] = job
+            self._ask_order.append(job_id)
+            while len(self._ask_order) > 30:
+                old = self._ask_order.pop(0)
+                self._ask_jobs.pop(old, None)
+        try:
+            self.memory.record_event("info", f"Hỏi AGI ({symbol} {tf}): {question[:100]}", symbol)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            self._ask_executor.submit(self._run_ask_job, job_id, symbol, tf, question)
+        except RuntimeError as exc:
+            with self._lock:
+                job.update({"status": "error", "error": f"executor unavailable: {exc}",
+                            "finished_ts": self.clock(), "finished_at": _iso(time.time())})
+            return 503, {"ok": False, "error": f"ask executor unavailable: {exc}"}
+        return 202, {"ok": True, "accepted": True, "job_id": job_id, "status": "running",
+                     "running": True, "symbol": symbol, "timeframe": tf,
+                     "read_only": True, "note": "Tư vấn read-only — hệ thống không đặt lệnh."}
+
+    def _ask_complete(self, system: str, user: str) -> Tuple[str, str, int]:
+        """Call FCC via the existing client. Returns (answer, model, latency_ms) or raises RuntimeError."""
+        acfg = self._ask_cfg()
+        max_tokens = int(acfg.get("max_tokens", 1200) or 1200)
+        timeout = float(acfg.get("timeout_sec", 30.0) or 30.0)
+        try:
+            health = self.client.health() if hasattr(self.client, "health") else {"healthy": True}
+        except Exception as exc:  # noqa: BLE001
+            health = {"healthy": False, "error": f"{type(exc).__name__}: {exc}"}
+        if not health.get("healthy"):
+            raise RuntimeError(f"FCC không khả dụng: {health.get('error') or 'offline'}")
+        models_cfg = self.cfg.get("models") or {}
+        models: List[str] = []
+        for bucket in ("judge", "analyst", "risk"):
+            for m in models_cfg.get(bucket) or []:
+                if m and m not in models:
+                    models.append(str(m))
+        if not models:
+            models = ["anthropic/opencode_zen/deepseek-v4.1-flash-free"]
+        last_err = "no model available"
+        for model in models[:6]:
+            try:
+                if hasattr(self.client, "complete"):
+                    text, latency_ms = self.client.complete(model, system, user, max_tokens=max_tokens,
+                                                            temperature=0.2, timeout=timeout)
+                    if text and str(text).strip():
+                        return str(text).strip(), model, int(latency_ms or 0)
+                    last_err = "empty completion"
+                    continue
+                res = self.client.complete_json([model], system, user, max_tokens=max_tokens, timeout=timeout)
+                if res and res.get("ok"):
+                    data = res.get("data") if isinstance(res.get("data"), dict) else {}
+                    txt = data.get("answer") or data.get("text") or data.get("response")
+                    if txt and str(txt).strip():
+                        return str(txt).strip(), str(res.get("model_used") or model), int(res.get("latency_ms") or 0)
+                    last_err = "empty completion"
+                else:
+                    last_err = str((res or {}).get("error") or "unknown error")
+            except Exception as exc:  # noqa: BLE001
+                last_err = f"{type(exc).__name__}: {exc}"[:240]
+        raise RuntimeError(last_err)
+
+    def _run_ask_job(self, job_id: str, symbol: str, tf: str, question: str) -> None:
+        t0 = time.time()
+        answer: Optional[str] = None
+        model = ""
+        latency_ms = 0
+        error: Optional[str] = None
+        try:
+            try:
+                md = self.market.get_market(symbol, tf, 300, source="auto", force=True)
+                snap = self._build_ask_snapshot(symbol, tf, md)
+                lessons = self.memory.lessons(5) if hasattr(self.memory, "lessons") else []
+                system, user = advisor.build_ask_prompt(snap, question, lessons)
+                answer, model, latency_ms = self._ask_complete(system, user)
+            except Exception as exc:  # noqa: BLE001
+                error = f"{type(exc).__name__}: {exc}"[:300]
+                friendly = ("Không thể hỏi AGI lúc này — FCC/nguồn dữ liệu không khả dụng "
+                            f"({error}). Đây là tư vấn read-only, hệ thống không thực hiện lệnh nào.")
+                with self._lock:
+                    job = self._ask_jobs.get(job_id)
+                    if job is not None:
+                        job.update({"status": "error", "error": friendly, "answer": None,
+                                    "finished_ts": self.clock(), "finished_at": _iso(time.time()),
+                                    "latency_ms": int((time.time() - t0) * 1000)})
+                self._append_ask_history({
+                    "id": job_id, "ts": _iso(time.time()), "question": question, "symbol": symbol,
+                    "timeframe": tf, "answer": None, "model": model or None,
+                    "latency_ms": int((time.time() - t0) * 1000), "ok": False, "error": friendly,
+                })
+                self._log("warn", f"ask error {symbol} {tf}: {error}")
+                return
+            total_ms = int((time.time() - t0) * 1000)
+            with self._lock:
+                job = self._ask_jobs.get(job_id)
+                if job is not None:
+                    job.update({"status": "done", "answer": answer, "model": model,
+                                "latency_ms": latency_ms or total_ms, "error": None,
+                                "finished_ts": self.clock(), "finished_at": _iso(time.time()),
+                                "elapsed_ms": total_ms})
+            self._append_ask_history({
+                "id": job_id, "ts": _iso(time.time()), "question": question, "symbol": symbol,
+                "timeframe": tf, "answer": answer, "model": model,
+                "latency_ms": latency_ms or total_ms, "ok": True, "error": None,
+                "read_only": True,
+            })
+            try:
+                self.memory.record_event("info", f"AGI đã trả lời câu hỏi về {symbol}: {answer[:120]}", symbol)
+            except Exception:  # noqa: BLE001
+                pass
+            self._log("info", f"ask done {symbol} {tf} model={model} latency_ms={latency_ms}")
+        except Exception as exc:  # noqa: BLE001
+            traceback.print_exc()
+            with self._lock:
+                job = self._ask_jobs.get(job_id)
+                if job is not None:
+                    job.update({"status": "error", "error": f"LỖI HỆ THỐNG: {exc}"[:300],
+                                "finished_ts": self.clock(), "finished_at": _iso(time.time())})
+
+    def _append_ask_history(self, row: Dict[str, Any]) -> None:
+        limit = int(self._ask_cfg().get("history_limit", 100) or 100)
+        with self._lock:
+            self._ask_history.append(row)
+            self._ask_history = self._ask_history[-limit:]
+            self._save_ask_history()
+
+    def ask_status(self, job_id: str) -> Tuple[int, Dict[str, Any]]:
+        with self._lock:
+            job = self._ask_jobs.get(job_id)
+            if job is None:
+                return 404, {"ok": False, "error": f"job không tồn tại: {job_id}"}
+            out = dict(job)
+            now = self.clock()
+            out["elapsed_ms"] = int(out.get("elapsed_ms") or ((out.get("finished_ts") or now) - float(out.get("started_ts") or now)) * 1000)
+            return 200, {"ok": True, **out}
+
+    def ask_history(self, limit: int = 20) -> Dict[str, Any]:
+        limit = max(1, min(100, int(limit or 20)))
+        with self._lock:
+            rows = list(reversed(self._ask_history[-limit:]))
+        return {"ok": True, "items": rows, "count": len(rows), "read_only": True}
 
     # -------------------------------------------------------------- shutdown
     def shutdown(self) -> None:
         self._stop.set()
         try:
             self._executor.shutdown(wait=False, cancel_futures=True)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            self._ask_executor.shutdown(wait=False, cancel_futures=True)
         except Exception:  # noqa: BLE001
             pass

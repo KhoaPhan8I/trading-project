@@ -141,6 +141,38 @@ class TradingWebHandler(BaseHTTPRequestHandler):
             if path == "/api/health":
                 self._json(200, self.app.health())
                 return
+            if path == "/api/stream":
+                self._handle_stream(query)
+                return
+            if path == "/api/structure":
+                symbol = query.get("symbol") or self.app.watched["symbol"]
+                tf = (query.get("timeframe") or query.get("tf") or self.app.watched["timeframe"]).upper()
+                try:
+                    limit = int(query.get("limit") or 300)
+                except ValueError:
+                    limit = 300
+                code, res = self.app.get_structure(symbol, tf, max(60, min(limit, 600)),
+                                                   query.get("source") or "auto")
+                self._json(code, res)
+                return
+            if path == "/api/watchlist":
+                self._json(200, self.app.get_watchlist())
+                return
+            if path == "/api/ask/history":
+                try:
+                    limit = int(query.get("limit") or 20)
+                except ValueError:
+                    limit = 20
+                self._json(200, self.app.ask_history(limit))
+                return
+            if path == "/api/ask/status":
+                job_id = query.get("job_id") or ""
+                if not job_id:
+                    self._error(400, "thiếu tham số job_id")
+                    return
+                code, res = self.app.ask_status(job_id)
+                self._json(code, res)
+                return
             if path == "/api/state":
                 if "symbol" in query or "timeframe" in query:
                     upd = {k: query[k] for k in ("symbol", "timeframe") if k in query}
@@ -215,7 +247,12 @@ class TradingWebHandler(BaseHTTPRequestHandler):
                 self._json(200, {"ok": True, "decision": row})
                 return
             if path == "/api/journal":
-                self._json(200, self.app.get_journal())
+                self._json(200, self.app.get_journal(query))
+                return
+            if path == "/api/journal.csv":
+                filename, text = self.app.journal_csv(query)
+                self._send(200, text.encode("utf-8"), "text/csv; charset=utf-8", cache="no-store",
+                           extra={"Content-Disposition": f'attachment; filename="{filename}"'})
                 return
             if path == "/api/systems":
                 self._json(200, self.app.get_systems())
@@ -242,6 +279,10 @@ class TradingWebHandler(BaseHTTPRequestHandler):
                 code, res = self.app.run_council_async(
                     symbol=(body or {}).get("symbol"), timeframe=(body or {}).get("timeframe"),
                     source=(body or {}).get("source") or "auto")
+                self._json(code, res)
+                return
+            if path == "/api/ask":
+                code, res = self.app.ask_async(body or {})
                 self._json(code, res)
                 return
             if path == "/api/auto":
@@ -297,6 +338,65 @@ class TradingWebHandler(BaseHTTPRequestHandler):
         except Exception as exc:  # noqa: BLE001
             traceback.print_exc()
             self._error(500, f"{type(exc).__name__}: {exc}"[:300])
+
+    def _handle_stream(self, query: Dict[str, str]) -> None:
+        """Server-Sent Events: push compact state snapshots to the browser."""
+        try:
+            interval = float(query.get("interval") or 2.0)
+        except ValueError:
+            interval = 2.0
+        interval = max(0.25, min(interval, 10.0))
+        once = str(query.get("once") or "").lower() in ("1", "true", "yes")
+        try:
+            max_events = int(query.get("events") or 0)
+        except ValueError:
+            max_events = 0
+        if once:
+            max_events = 1
+        try:
+            max_seconds = float(query.get("max_seconds") or 120.0)
+        except ValueError:
+            max_seconds = 120.0
+        max_seconds = max(0.2, min(max_seconds, 900.0))
+        try:
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-cache, no-transform")
+            self.send_header("X-Accel-Buffering", "no")
+            self.send_header("X-Content-Type-Options", "nosniff")
+            self.send_header("Connection", "close")
+            self.end_headers()
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, OSError):
+            return
+        self.close_connection = True
+        start = time.time()
+        sent = 0
+        try:
+            self.wfile.write(b"retry: 3000\n\n")
+            self.wfile.flush()
+            while True:
+                try:
+                    state = self.app.get_state()
+                    payload = {"type": "state", "ts": time.time(), "state": state}
+                    data = json.dumps(payload, ensure_ascii=False, default=str)
+                except Exception as exc:  # noqa: BLE001
+                    data = json.dumps({"type": "error", "error": f"{type(exc).__name__}: {exc}"[:200]})
+                    self.wfile.write(("event: error\ndata: " + data + "\n\n").encode("utf-8"))
+                    self.wfile.flush()
+                    break
+                self.wfile.write(("event: state\ndata: " + data + "\n\n").encode("utf-8"))
+                self.wfile.flush()
+                sent += 1
+                if max_events and sent >= max_events:
+                    break
+                if (time.time() - start) >= max_seconds:
+                    break
+                remaining = max_seconds - (time.time() - start)
+                time.sleep(min(interval, max(0.0, remaining)))
+                if (time.time() - start) >= max_seconds:
+                    break
+        except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, OSError):
+            pass
 
     def do_HEAD(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
