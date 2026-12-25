@@ -39,7 +39,8 @@ def _now_iso() -> str:
 
 
 def build_context_text(snapshot: Dict[str, Any], features: Dict[str, Any],
-                       lessons: List[Dict[str, Any]], rcfg: Dict[str, Any]) -> str:
+                       lessons: List[Dict[str, Any]], rcfg: Dict[str, Any],
+                       evolution_lessons: Optional[List[Dict[str, Any]]] = None) -> str:
     """Grounded plain-text context shared by every council agent."""
     market = snapshot.get("market") or {}
     acct = snapshot.get("account") or {}
@@ -82,6 +83,12 @@ def build_context_text(snapshot: Dict[str, Any], features: Dict[str, Any],
             )
     else:
         lines.append("MEMORY_LESSONS: (chưa có bài học quá khứ)")
+    if evolution_lessons:
+        lines.append("EVOLUTION_LESSONS (bài học tự tiến hóa từ FCC reflection):")
+        for l in evolution_lessons[:6]:
+            txt = l.get("lesson") if isinstance(l, dict) else str(l)
+            if txt:
+                lines.append(f"  - {str(txt)[:300]}")
     return "\n".join(lines)
 
 
@@ -252,7 +259,13 @@ def run_council(
         return verdict
 
     lessons = memory.recall(symbol, "", features.get("trend", ""), k=cfg.get("memory", {}).get("recall_k", 4)) if memory else []
-    context_text = build_context_text(snap, features, lessons, rcfg)
+    evo_lessons: List[Dict[str, Any]] = []
+    if memory is not None and hasattr(memory, "evolution_lessons"):
+        try:
+            evo_lessons = memory.evolution_lessons(6)
+        except Exception:  # noqa: BLE001
+            evo_lessons = []
+    context_text = build_context_text(snap, features, lessons, rcfg, evolution_lessons=evo_lessons)
 
     analyst_models = list(models_cfg.get("analyst", []))
     judge_models = list(models_cfg.get("judge", []))

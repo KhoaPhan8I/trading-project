@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import sys
 import time
+from datetime import datetime, timedelta
 
 SENTINEL = "__TW_JSON__"
 
@@ -204,6 +205,47 @@ def _close_one(mt5, pos, payload):
     }
 
 
+def _deal_dict(d):
+    x = d._asdict() if hasattr(d, "_asdict") else dict(d)
+    return {
+        "ticket": x.get("ticket"),
+        "order": x.get("order"),
+        "position_id": x.get("position_id"),
+        "symbol": x.get("symbol"),
+        "type": int(x.get("type") or 0),
+        "entry": int(x.get("entry") or 0),
+        "volume": _f(x.get("volume")),
+        "price": _f(x.get("price")),
+        "profit": _f(x.get("profit")),
+        "swap": _f(x.get("swap")),
+        "commission": _f(x.get("commission")),
+        "fee": _f(x.get("fee")),
+        "time": int(x.get("time") or 0),
+        "magic": x.get("magic"),
+        "comment": str(x.get("comment") or "")[:80],
+        "reason": int(x.get("reason") or 0),
+    }
+
+
+def _history(mt5, payload):
+    """Read-only deal history for our magic (used to sync closed live trades)."""
+    since = _f(payload.get("since"), 0.0)
+    magic = int(payload.get("magic") or 0)
+    start = datetime.fromtimestamp(since if since > 0 else time.time() - 30 * 86400)
+    end = datetime.now() + timedelta(days=1)
+    try:
+        deals = mt5.history_deals_get(start, end) or []
+    except Exception as exc:  # noqa: BLE001
+        return {"ok": False, "deals": [], "error": f"{type(exc).__name__}: {exc}"[:200]}
+    rows = []
+    for d in deals:
+        row = _deal_dict(d)
+        if magic and int(row.get("magic") or 0) != magic:
+            continue
+        rows.append(row)
+    return {"ok": True, "deals": rows, "count": len(rows), "read_only": True}
+
+
 def handle(mt5, payload):
     action = str(payload.get("action") or "snapshot")
     if action == "snapshot":
@@ -230,6 +272,8 @@ def handle(mt5, payload):
         return out
     if action == "place_order":
         return _place(mt5, payload)
+    if action == "history":
+        return _history(mt5, payload)
     if action == "close_position":
         ticket = int(payload.get("ticket") or 0)
         if ticket <= 0:
@@ -237,7 +281,13 @@ def handle(mt5, payload):
         found = mt5.positions_get(ticket=ticket) or []
         if not found:
             return {"ok": False, "error": f"position not found: {ticket}"}
-        return _close_one(mt5, _position_dict(found[0]), payload)
+        pd = _position_dict(found[0])
+        req_magic = int(payload.get("magic") or 0)
+        # Guard: never close another EA's position when a magic scope is given.
+        if req_magic and int(pd.get("magic") or 0) != req_magic:
+            return {"ok": False, "error": f"magic_mismatch: position magic={pd.get('magic')} requested={req_magic}",
+                    "ticket": ticket}
+        return _close_one(mt5, pd, payload)
     if action == "close_all":
         symbol = str(payload.get("symbol") or "")
         magic = payload.get("magic")

@@ -192,9 +192,10 @@ def evaluate_live_order(
         vpp = contract_size or 1.0
     risk_amount = abs(entry - sl) * volume * vpp if (entry > 0 and sl > 0 and volume > 0) else 0.0
     risk_pct = (risk_amount / equity * 100.0) if equity > 0 else 999.0
-    max_risk_pct = _f(live_cfg.get("max_risk_pct"), 0.5)
+    hard_max_risk_pct = min(1.0, _f(live_cfg.get("hard_max_risk_pct"), 1.0) or 1.0)
+    max_risk_pct = min(_f(live_cfg.get("max_risk_pct"), 0.5), hard_max_risk_pct)
     check("max_risk_pct", entry > 0 and sl > 0 and volume > 0 and risk_pct <= max_risk_pct + 1e-9,
-          f"risk_pct={risk_pct:.3f}% limit={max_risk_pct:.3f}%")
+          f"risk_pct={risk_pct:.3f}% limit={max_risk_pct:.3f}% hard_cap={hard_max_risk_pct:.3f}%")
     rr = (abs(tp - entry) / abs(entry - sl)) if (tp > 0 and entry > 0 and sl > 0 and abs(entry - sl) > 0) else 0.0
 
     return {
@@ -327,6 +328,16 @@ class LiveBroker:
         res = self._call({"action": "close_all", "symbol": str(symbol or ""), "magic": int(magic)})
         self._invalidate()
         return res
+
+    def history(self, since_ts: float, magic: int = 0) -> Dict[str, Any]:
+        """Read-only MT5 deal history (closed positions) when supported by the runner."""
+        res = self._call({"action": "history", "since": float(since_ts), "magic": int(magic)})
+        if not isinstance(res, dict):
+            return {"ok": False, "deals": [], "error": "runner returned non-dict"}
+        if res.get("ok"):
+            deals = res.get("deals") if isinstance(res.get("deals"), list) else []
+            return {"ok": True, "deals": deals, "error": None}
+        return {"ok": False, "deals": [], "error": res.get("error") or "history unavailable"}
 
     def _invalidate(self) -> None:
         with self._lock:

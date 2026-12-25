@@ -56,6 +56,7 @@
       <button class="view-tab active" data-action="set-view" data-view="dashboard" role="tab">📊 Bảng điều khiển</button>
       <button class="view-tab" data-action="set-view" data-view="systems" role="tab">🖥 Hệ thống</button>
       <button class="view-tab" data-action="set-view" data-view="journal" role="tab">📈 Nhật ký &amp; Hiệu suất</button>
+      <button class="view-tab" data-action="set-view" data-view="evolution" role="tab">🧬 Tiến hóa &amp; LIVE AUTO</button>
       <span class="view-nav-hint muted small">Phím tắt: <b>/</b> hỏi AGI · <b>Esc</b> đóng modal</span>
     </nav>
 
@@ -243,6 +244,21 @@
         <div id="live-exec-body" class="live-exec-body"></div>
       </section>
 
+      <section class="panel live-auto-panel" id="live-auto-panel">
+        <div class="panel-head">
+          <div class="panel-title">🔥 LIVE AUTO · TỰ ĐỘNG THẬT (VÒNG LẶP AUTO)
+            <span class="badge sm" id="live-auto-badge">…</span>
+            <span class="muted small" id="live-auto-headline"></span>
+          </div>
+          <div class="live-exec-actions">
+            <button class="btn btn-sm btn-danger" id="btn-live-auto-arm" data-action="open-live-auto-modal" title="Arm LIVE AUTO">ARM LIVE AUTO</button>
+            <button class="btn btn-sm btn-ghost" id="btn-live-auto-disarm" data-action="live-auto-disarm" title="Tắt LIVE AUTO (dừng tự động gửi lệnh thật)">DISARM</button>
+            <button class="btn btn-sm btn-ghost hidden" id="btn-live-auto-reset-circuit" data-action="live-auto-reset-circuit" title="Mở khoá circuit breaker LIVE AUTO">MỞ KHOÁ CIRCUIT</button>
+          </div>
+        </div>
+        <div id="live-auto-body" class="live-exec-body"></div>
+      </section>
+
       <section class="panel systems-panel">
         <div class="panel-head">
           <div class="panel-title">HỆ THỐNG CÓ SẴN TRÊN MÁY <span class="muted small">(read-only adapters · dca-bot · gold_trading_system · services)</span></div>
@@ -354,6 +370,22 @@
           <div class="panel-title">BÀI HỌC &amp; KÝ ỨC GIAO DỊCH <span class="muted small">outcome lessons + dca-bot agi_memory.jsonl</span></div>
         </div>
         <div class="view-body"><div id="journal-lessons" class="lessons-grid"></div></div>
+      </section>
+    </main>
+
+    <main class="view-page hidden" id="view-evolution">
+      <section class="panel">
+        <div class="panel-head">
+          <div class="panel-title">🔥 LIVE AUTO · MT5 THẬT <span class="muted small">tự chạy không cần ngồi máy · arm bền + risk gate + circuit breaker + audit</span></div>
+          <div class="view-actions"><span class="muted small" id="evo-live-auto-time">—</span></div>
+        </div>
+        <div class="view-body"><div id="evo-live-auto"><div class="skeleton-block"></div></div></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head">
+          <div class="panel-title">🧬 TIẾN HÓA CHIẾN LƯỢC <span class="muted small">genome bounded · replay evaluator · LLM reflection từ FCC · promote có bằng chứng</span></div>
+        </div>
+        <div class="view-body"><div id="evo-evolution"><div class="skeleton-block"></div></div></div>
       </section>
     </main>
 

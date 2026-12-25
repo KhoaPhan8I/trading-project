@@ -639,3 +639,28 @@ button { cursor: pointer; }
   .risk-grid { grid-template-columns: 1fr 1fr; }
   .brand-sub { display: none; }
 }
+
+/* phase 4: evolution + live auto */
+.evo-live-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 8px; }
+.evo-live-actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 10px; }
+.evo-live-form { margin-top: 10px; padding: 10px; border: 1px dashed var(--border, #334155); border-radius: 8px; display: flex; flex-direction: column; gap: 8px; }
+.evo-live-form .chk { display: flex; align-items: flex-start; gap: 8px; font-size: 12px; }
+.evo-live-form-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.evo-metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.evo-metrics .metric { padding: 10px; border: 1px solid var(--border, #334155); border-radius: 8px; }
+.evo-metrics .m-label { font-size: 10px; opacity: 0.7; letter-spacing: 0.04em; }
+.evo-metrics .m-val { font-size: 18px; font-weight: 700; margin-top: 2px; }
+.evo-sub { margin: 3px 0; word-break: break-word; }
+.evo-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin: 12px 0; }
+.evo-genome { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 10px; margin-bottom: 10px; }
+.evo-gene { padding: 8px 10px; border: 1px solid var(--border, #334155); border-radius: 8px; }
+.evo-gene-top { display: flex; justify-content: space-between; gap: 8px; align-items: baseline; }
+.evo-gene-name { font-size: 11px; opacity: 0.8; }
+.evo-gene-val { font-weight: 700; font-size: 14px; }
+.evo-gene-bar { height: 6px; background: rgba(148, 163, 184, 0.25); border-radius: 999px; margin: 6px 0 3px; overflow: hidden; }
+.evo-gene-bar i { display: block; height: 100%; background: linear-gradient(90deg, #34d399, #fbbf24); border-radius: 999px; }
+.evo-gene-range { display: flex; justify-content: space-between; font-size: 10px; }
+.live-notice.err { border-color: #f43f5e; color: #fda4af; }
+.live-auto-panel { grid-column: 1 / -1; }
+.src-tag.ok-tag { color: #a7f3d0; border-color: rgba(16,185,129,.35); background: rgba(16,185,129,.10); }
+.src-tag.warn-tag { color: #fde68a; border-color: rgba(245,158,11,.35); background: rgba(245,158,11,.08); }

@@ -16,7 +16,7 @@ import csv
 import io
 import math
 
-from . import advisor, performance, structure, systems_view
+from . import advisor, evolution, live_auto, performance, structure, systems_view
 from .existing_systems import ExistingSystems
 from .live_broker import LiveAuditLog, LiveBroker, evaluate_live_order
 from .market import MarketService, TF_SECONDS
@@ -88,6 +88,9 @@ def load_config(path: Optional[str] = None, overrides: Optional[Dict[str, Any]] 
     live_env = os.environ.get("TRADING_WEB_LIVE_EXECUTION_ENABLED")
     if live_env is not None:
         cfg.setdefault("safety", {})["live_execution_enabled"] = _truthy(live_env)
+    evo_env = os.environ.get("TRADING_WEB_EVOLUTION_ENABLED")
+    if evo_env is not None:
+        cfg.setdefault("evolution", {})["enabled"] = _truthy(evo_env)
     if overrides:
         cfg = _deep_merge(cfg, overrides)
     cfg["_config_path"] = cfg_path
@@ -148,6 +151,18 @@ class TradingWebApp:
         self._live_token_expires = 0.0
         self._live_armed_at = 0.0
         self._live_day_path = os.path.join(self.state_dir, "live_day_state.json")
+        # Phase 4: persistent LIVE AUTO arm/circuit state + live-only performance tracking.
+        self._live_auto_path = os.path.join(self.state_dir, "live_auto_state.json")
+        self._live_perf_path = os.path.join(self.state_dir, "live_performance.json")
+        self._live_auto_lock = threading.RLock()
+        self._live_auto_state = live_auto.load_live_auto_state(self._live_auto_path, self.clock())
+        self._live_perf = live_auto.load_live_perf(self._live_perf_path, self.clock())
+        # Expire any stale arm on startup and persist the transition.
+        try:
+            live_auto.save_live_auto_state(self._live_auto_path, self._live_auto_state)
+            live_auto.save_live_perf(self._live_perf_path, self._live_perf, self.clock())
+        except Exception:  # noqa: BLE001
+            pass
 
         acfg = cfg.get("auto_cycle") or {}
         self.auto_cycle = {
@@ -189,6 +204,9 @@ class TradingWebApp:
         self._load_ask_history()
         self._last_ask_at = 0.0
         self._watchlist_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
+        # Phase 4: self-evolution engine (bounded genome + evaluator + FCC reflection).
+        self.evolution = evolution.EvolutionEngine(self.cfg, self.state_dir, memory=self.memory,
+                                                   client=self.client, clock=self.clock)
         self._scheduler: Optional[threading.Thread] = None
         if start_scheduler:
             self._scheduler = threading.Thread(target=self._scheduler_loop, name="tw-auto-cycle", daemon=True)
@@ -324,6 +342,7 @@ class TradingWebApp:
             "cooldown_remaining_sec": max(0, int(round(cool - now))) if cool and cool > now else 0,
             "backing_off": bool(cool and cool > now),
             "last_error": ac.get("last_error"),
+            "evolution": ac.get("evolution"),
             "min_interval_sec": AUTO_MIN_INTERVAL, "max_interval_sec": AUTO_MAX_INTERVAL,
         }
 
@@ -347,6 +366,14 @@ class TradingWebApp:
         out = dict(self.cfg.get("risk") or {})
         overrides = (self.cfg.get("risk_by_symbol") or {}).get(symbol) or {}
         out.update(overrides)
+        # Phase 4: active evolution genome overrides the risk/council thresholds
+        # for BOTH PAPER and LIVE (bounded 0.25..1.0% risk, hard cap ≤ 1%).
+        evo = getattr(self, "evolution", None)
+        if evo is not None:
+            try:
+                out.update(evo.risk_overrides())
+            except Exception:  # noqa: BLE001
+                pass
         return out
 
     def _validate_symbol_tf(self, symbol: str, timeframe: str) -> Optional[str]:
@@ -401,13 +428,35 @@ class TradingWebApp:
         return quotes
 
     def _record_paper_trade(self, trade: Dict[str, Any]) -> None:
+        # Attach the decision features so the evolution evaluator can replay
+        # confidence / uncertainty / rr / regime / vote alignment.
+        feats: Dict[str, Any] = {}
+        did = trade.get("decision_id")
+        if did and hasattr(self.memory, "decision_by_id"):
+            try:
+                dec = self.memory.decision_by_id(str(did))
+                if isinstance(dec, dict):
+                    f = dec.get("features") if isinstance(dec.get("features"), dict) else {}
+                    feats = {
+                        "confidence": f.get("confidence", dec.get("confidence")),
+                        "uncertainty": f.get("uncertainty", dec.get("uncertainty")),
+                        "rr": f.get("rr", (dec.get("risk") or {}).get("rr") if isinstance(dec.get("risk"), dict) else None),
+                        "regime": f.get("regime", dec.get("regime")),
+                        "vote_alignment": f.get("vote_alignment"),
+                        "symbol": dec.get("symbol") or trade.get("symbol"),
+                    }
+            except Exception:  # noqa: BLE001
+                feats = {}
         try:
             self.memory.record_outcome({
                 "symbol": trade.get("symbol"), "side": trade.get("side"), "action": "PAPER",
-                "regime": trade.get("regime") or "",
+                "regime": trade.get("regime") or feats.get("regime") or "",
                 "outcome": trade.get("outcome"), "pnl": trade.get("pnl"),
                 "pnl_r": trade.get("pnl_r"), "exit_reason": trade.get("exit_reason"),
-                "decision_id": trade.get("decision_id"),
+                "decision_id": did,
+                "confidence": feats.get("confidence"), "uncertainty": feats.get("uncertainty"),
+                "rr": feats.get("rr"), "vote_alignment": feats.get("vote_alignment"),
+                "features": feats if feats else None,
                 "note": f"PAPER {trade.get('id')} entry={trade.get('entry')} exit={trade.get('exit')} lot={trade.get('lot')}",
             })
         except Exception:  # noqa: BLE001
@@ -448,6 +497,10 @@ class TradingWebApp:
             "memory": self.memory.stats() if hasattr(self.memory, "stats") else {},
             "auto": self._auto_view(self.clock()),
             "live_session_armed": self._live_session_armed(),
+            "live_auto": self.live_auto_status(),
+            "evolution": {"enabled": bool(getattr(self.evolution, "enabled", True)),
+                          "generation": int(getattr(self.evolution, "state", {}).get("generation") or 0)}
+            if getattr(self, "evolution", None) is not None else None,
             "server_time": _iso(time.time()),
         }
 
@@ -742,6 +795,8 @@ class TradingWebApp:
         if not bool(self.auto_cycle.get("auto_execute", True)):
             out["note"] = "auto_execute đang tắt"
             return out
+        if self.mode == "LIVE":
+            return self._process_live_auto_verdict(verdict, md)
         if self.mode != "PAPER":
             out["note"] = "không ở chế độ PAPER — bỏ qua thực thi"
             return out
@@ -801,6 +856,830 @@ class TradingWebApp:
             return out
         out["note"] = f"{action} — không có hành động PAPER"
         return out
+
+    # ------------------------------------------------------- phase 4 LIVE AUTO
+    def _live_auto_magic(self) -> int:
+        try:
+            return int(self.live_cfg.get("magic", live_auto.DEFAULT_MAGIC) or live_auto.DEFAULT_MAGIC)
+        except (TypeError, ValueError):
+            return live_auto.DEFAULT_MAGIC
+
+    def _live_auto_ttl(self) -> int:
+        try:
+            ttl = int(self.live_cfg.get("auto_arm_ttl_sec", live_auto.DEFAULT_ARM_TTL_SEC) or live_auto.DEFAULT_ARM_TTL_SEC)
+            return max(30, min(365 * 24 * 3600, ttl))
+        except (TypeError, ValueError):
+            return live_auto.DEFAULT_ARM_TTL_SEC
+
+    def _persist_live_auto_state(self) -> None:
+        live_auto.save_live_auto_state(self._live_auto_path, self._live_auto_state)
+
+    def _persist_live_perf(self, now: Optional[float] = None) -> None:
+        live_auto.save_live_perf(self._live_perf_path, self._live_perf, self.clock() if now is None else now)
+
+    def _live_perf_ensure_day(self, now: Optional[float] = None) -> Dict[str, Any]:
+        now = self.clock() if now is None else float(now)
+        today = live_auto.day_str(now)
+        day = self._live_perf.setdefault("day", {})
+        if day.get("date") != today:
+            streak = int(day.get("consecutive_losses") or 0)
+            self._live_perf["day"] = {
+                "date": today, "trades": 0, "realized_pnl": 0.0,
+                "consecutive_losses": streak, "errors": 0, "last_attempt_ts": {},
+            }
+        return self._live_perf["day"]
+
+    def _trip_live_auto_circuit(self, reason: str, detail: Optional[Dict[str, Any]] = None,
+                                now: Optional[float] = None) -> None:
+        now = self.clock() if now is None else float(now)
+        today = live_auto.day_str(now)
+        with self._live_auto_lock:
+            st = self._live_auto_state
+            already = bool(st.get("circuit_open")) and st.get("circuit_date") == today and st.get("circuit_reason") == reason
+            was_armed = bool(st.get("armed"))
+            st.update({
+                "armed": False, "circuit_open": True, "circuit_reason": reason,
+                "circuit_date": today, "circuit_tripped_at": live_auto.iso_utc(now),
+                "updated_at": live_auto.iso_utc(now),
+            })
+            self._persist_live_auto_state()
+        if not already:
+            self.live_audit.append("live_auto_circuit_breaker", {
+                "reason": reason, "date": today, "detail": detail or {}, "was_armed": was_armed,
+                "auto_disarmed": True,
+            })
+            try:
+                self.memory.record_event("warn", f"LIVE AUTO CIRCUIT BREAKER ({reason}) — đã tự disarm và khoá LIVE AUTO hết ngày {today}", "")
+            except Exception:  # noqa: BLE001
+                pass
+            self._log("warn", f"live auto circuit breaker reason={reason} date={today} detail={detail}")
+
+    def _refresh_live_auto_state(self, now: Optional[float] = None, audit: bool = True) -> Dict[str, Any]:
+        now = self.clock() if now is None else float(now)
+        today = live_auto.day_str(now)
+        events: List[Tuple[str, Dict[str, Any]]] = []
+        with self._live_auto_lock:
+            st = self._live_auto_state
+            # 1) expiry auto-disarm
+            if st.get("armed"):
+                try:
+                    exp = float(st.get("expires_at") or 0.0)
+                except (TypeError, ValueError):
+                    exp = 0.0
+                if exp <= 0 or now >= exp:
+                    st["armed"] = False
+                    st["last_expired_at"] = live_auto.iso_utc(now)
+                    st["updated_at"] = live_auto.iso_utc(now)
+                    events.append(("live_auto_expired", {"expires_at": st.get("expires_at")}))
+            # 2) new day clears circuit breaker lock
+            if st.get("circuit_open") and st.get("circuit_date") != today:
+                st.update({"circuit_open": False, "circuit_reason": None,
+                           "circuit_date": None, "circuit_tripped_at": None})
+                st["updated_at"] = live_auto.iso_utc(now)
+                events.append(("live_auto_circuit_reset_new_day", {"date": today}))
+            # 3) streak/error breaker from persisted live performance
+            day = self._live_perf_ensure_day(now)
+            max_losses = int(float(self.live_cfg.get("max_consecutive_losses", 2) or 2))
+            max_errors = int(float(self.live_cfg.get("max_errors", 5) or 5))
+            breaker_reason = None
+            if int(day.get("consecutive_losses") or 0) >= max_losses:
+                breaker_reason = "max_consecutive_losses"
+            elif int(day.get("errors") or 0) >= max_errors:
+                breaker_reason = "too_many_errors"
+            if breaker_reason and not (st.get("circuit_open") and st.get("circuit_date") == today):
+                st.update({
+                    "armed": False, "circuit_open": True, "circuit_reason": breaker_reason,
+                    "circuit_date": today, "circuit_tripped_at": live_auto.iso_utc(now),
+                    "updated_at": live_auto.iso_utc(now),
+                })
+                if not any(e[0] == "live_auto_circuit_breaker" for e in events):
+                    events.append(("live_auto_circuit_breaker", {
+                        "reason": breaker_reason, "date": today,
+                        "consecutive_losses": day.get("consecutive_losses"), "errors": day.get("errors"),
+                    }))
+            self._persist_live_auto_state()
+        if audit:
+            for ev, data in events:
+                self.live_audit.append(ev, data)
+                if ev == "live_auto_expired":
+                    try:
+                        self.memory.record_event("warn", "LIVE AUTO đã hết hạn arm — tự động disarm", "")
+                    except Exception:  # noqa: BLE001
+                        pass
+                    self._log("warn", "live auto arm expired — auto-disarmed")
+            if events:
+                self._persist_live_perf(now)
+        with self._live_auto_lock:
+            return copy.deepcopy(self._live_auto_state)
+
+    def _live_auto_armed(self, now: Optional[float] = None) -> bool:
+        st = self._refresh_live_auto_state(now=now, audit=True)
+        try:
+            exp = float(st.get("expires_at") or 0.0)
+        except (TypeError, ValueError):
+            exp = 0.0
+        now = self.clock() if now is None else float(now)
+        return bool(st.get("armed") and not st.get("circuit_open") and exp > now)
+
+    def _check_live_circuit_breakers(self, account: Dict[str, Any], now: Optional[float] = None) -> bool:
+        """Trip (and persist) circuit breaker on daily loss stop / streak / errors.
+        Returns True when the live auto lock is active."""
+        now = self.clock() if now is None else float(now)
+        st = self._refresh_live_auto_state(now=now, audit=True)
+        today = live_auto.day_str(now)
+        if st.get("circuit_open") and st.get("circuit_date") == today:
+            return True
+        day_state = self._live_day_state(account)
+        start_eq = float(day_state.get("start_equity") or 0.0)
+        equity = float(account.get("equity") or account.get("balance") or 0.0)
+        limit = float(self.live_cfg.get("daily_loss_stop_pct", 3.0) or 3.0)
+        daily_loss_pct = max(0.0, (start_eq - equity) / start_eq * 100.0) if start_eq > 0 else 0.0
+        if daily_loss_pct >= limit:
+            self._trip_live_auto_circuit("daily_loss_stop", {
+                "daily_loss_pct": round(daily_loss_pct, 3), "limit": limit,
+                "start_equity": start_eq, "equity": equity,
+            }, now=now)
+            return True
+        max_losses = int(float(self.live_cfg.get("max_consecutive_losses", 2) or 2))
+        max_errors = int(float(self.live_cfg.get("max_errors", 5) or 5))
+        day = self._live_perf_ensure_day(now)
+        if int(day.get("consecutive_losses") or 0) >= max_losses:
+            self._trip_live_auto_circuit("max_consecutive_losses", {
+                "consecutive_losses": day.get("consecutive_losses"), "limit": max_losses}, now=now)
+            return True
+        if int(day.get("errors") or 0) >= max_errors:
+            self._trip_live_auto_circuit("too_many_errors", {"errors": day.get("errors"), "limit": max_errors}, now=now)
+            return True
+        return False
+
+    def _record_live_closed_trade(self, trade: Dict[str, Any], perf: Dict[str, Any],
+                                  now: Optional[float] = None) -> None:
+        now = self.clock() if now is None else float(now)
+        closed = dict(trade)
+        closed["closed_at"] = live_auto.iso_utc(now)
+        closed["closed_ts"] = now
+        perf["closed"].append(closed)
+        perf["closed"] = perf["closed"][-1000:]
+        day = self._live_perf_ensure_day(now)
+        pnl = float(closed.get("pnl") or 0.0)
+        day["realized_pnl"] = round(float(day.get("realized_pnl") or 0.0) + pnl, 4)
+        oc = str(closed.get("outcome") or "").upper()
+        if oc == "LOSS":
+            day["consecutive_losses"] = int(day.get("consecutive_losses") or 0) + 1
+        elif oc == "WIN":
+            day["consecutive_losses"] = 0
+        self.live_audit.append("live_auto_trade_closed", {
+            "ticket": closed.get("ticket"), "symbol": closed.get("symbol"), "side": closed.get("side"),
+            "lot": closed.get("lot"), "pnl": closed.get("pnl"), "pnl_r": closed.get("pnl_r"),
+            "outcome": closed.get("outcome"), "exit_reason": closed.get("exit_reason"),
+            "source": closed.get("source", "LIVE_AUTO"), "magic": closed.get("magic"),
+        })
+        try:
+            self.memory.record_event("outcome" if oc != "LOSS" else "warn",
+                                     f"LIVE AUTO đóng {closed.get('symbol')} {closed.get('side')} {oc} {pnl:+.2f} ({closed.get('exit_reason')})",
+                                     str(closed.get("symbol") or ""))
+        except Exception:  # noqa: BLE001
+            pass
+        self._log("trade", f"LIVE AUTO CLOSED {closed.get('symbol')} {closed.get('side')} ticket={closed.get('ticket')} "
+                           f"{oc} pnl={pnl} R={closed.get('pnl_r')} reason={closed.get('exit_reason')}")
+        max_losses = int(float(self.live_cfg.get("max_consecutive_losses", 2) or 2))
+        if oc == "LOSS" and int(day.get("consecutive_losses") or 0) >= max_losses:
+            self._trip_live_auto_circuit("max_consecutive_losses", {
+                "consecutive_losses": day.get("consecutive_losses"), "limit": max_losses,
+                "ticket": closed.get("ticket")}, now=now)
+
+    def _sync_live_performance(self, snap: Optional[Dict[str, Any]] = None, now: Optional[float] = None,
+                               force: bool = False) -> Dict[str, Any]:
+        """Sync tracked LIVE AUTO trades with broker positions/deal history.
+
+        Broker-side SL/TP closes are detected when a tracked ticket disappears
+        from our magic's open positions; PnL comes from MT5 deal history when
+        available, else inferred from the last quote.  PAPER stats untouched.
+        """
+        now = self.clock() if now is None else float(now)
+        if not force:
+            last = float(getattr(self, "_live_perf_last_sync", 0.0) or 0.0)
+            if last and (now - last) < 1.5:
+                return live_auto.compute_perf_summary(self._live_perf, now)
+        self._live_perf_last_sync = now
+        magic = self._live_auto_magic()
+        perf = self._live_perf
+        with self._live_auto_lock:
+            self._live_perf_ensure_day(now)
+            if snap is None:
+                try:
+                    snap = self.live_broker.snapshot(force=False)
+                except Exception as exc:  # noqa: BLE001
+                    return live_auto.compute_perf_summary(perf, now)
+            if not isinstance(snap, dict) or not snap.get("ok"):
+                return live_auto.compute_perf_summary(perf, now)
+            positions = [p for p in (snap.get("positions") or []) if isinstance(p, dict)]
+            own_positions = []
+            for p in positions:
+                try:
+                    if int(float(p.get("magic") or 0)) == int(magic):
+                        own_positions.append(p)
+                except (TypeError, ValueError):
+                    continue
+            open_tickets = set()
+            for p in own_positions:
+                try:
+                    open_tickets.add(int(p.get("ticket")))
+                except (TypeError, ValueError):
+                    pass
+            quotes = snap.get("quotes") or {}
+            tracked = list(perf.get("open") or [])
+            to_close: List[Dict[str, Any]] = []
+            changed = False
+            for tr in tracked:
+                if not isinstance(tr, dict):
+                    continue
+                try:
+                    tid = int(tr.get("ticket")) if tr.get("ticket") is not None else None
+                except (TypeError, ValueError):
+                    tid = None
+                if tid is not None and tid in open_tickets:
+                    if not tr.get("seen_open"):
+                        tr["seen_open"] = True
+                        changed = True
+                    q = quotes.get(str(tr.get("symbol") or "")) or {}
+                    bid = float(q.get("bid") or 0.0)
+                    ask = float(q.get("ask") or 0.0)
+                    if bid > 0 and ask > 0:
+                        tr["last_mark"] = round((bid + ask) / 2.0, 8)
+                    continue
+                # Not present in our magic's open positions → candidate closed.
+                to_close.append(tr)
+            if not to_close:
+                if changed:
+                    self._persist_live_perf(now)
+                return live_auto.compute_perf_summary(perf, now)
+            deals: List[Dict[str, Any]] = []
+            hist_ok = False
+            history_fn = getattr(self.live_broker, "history", None)
+            if callable(history_fn):
+                try:
+                    since = min([float(t.get("opened_ts") or now) for t in to_close] + [now]) - 300.0
+                    hres = history_fn(since, magic)
+                    if isinstance(hres, dict) and hres.get("ok") and isinstance(hres.get("deals"), list):
+                        deals = hres["deals"]
+                        hist_ok = True
+                    elif isinstance(hres, list):
+                        deals = hres
+                        hist_ok = True
+                except Exception:  # noqa: BLE001
+                    hist_ok = False
+            for tr in to_close:
+                tid = tr.get("ticket")
+                deal = live_auto.summarize_deals_for_position(deals, tid) if (hist_ok and tid is not None) else None
+                age = now - float(tr.get("opened_ts") or now)
+                if deal is None and not tr.get("seen_open") and age < 300.0:
+                    # Grace period: mock/exotic brokers may not echo positions for a new order.
+                    continue
+                symbol = str(tr.get("symbol") or "")
+                side = str(tr.get("side") or "").upper()
+                lot = float(tr.get("lot") or tr.get("volume") or 0.0)
+                entry = float(tr.get("entry") or 0.0)
+                sl = float(tr.get("sl") or 0.0)
+                tp = float(tr.get("tp") or 0.0)
+                vpp = float(tr.get("vpp") or 100.0)
+                risk_amount = float(tr.get("risk_amount") or 0.0)
+                if deal is not None:
+                    pnl = float(deal.get("pnl") or 0.0)
+                    exit_price = float(deal.get("exit") or 0.0)
+                    exit_reason = "BROKER_SL_TP_OR_CLOSE"
+                else:
+                    q = quotes.get(symbol) or {}
+                    bid = float(q.get("bid") or 0.0)
+                    ask = float(q.get("ask") or 0.0)
+                    exit_price = bid if side == "BUY" else ask
+                    if exit_price <= 0:
+                        exit_price = float(tr.get("last_mark") or entry)
+                    direction = 1.0 if side == "BUY" else -1.0
+                    pnl = (exit_price - entry) * direction * lot * vpp
+                    exit_reason = "BROKER_CLOSED"
+                    if side == "BUY":
+                        if sl > 0 and exit_price <= sl + 1e-9:
+                            exit_reason = "SL_HIT"
+                        elif tp > 0 and exit_price >= tp - 1e-9:
+                            exit_reason = "TP_HIT"
+                    else:
+                        if sl > 0 and exit_price >= sl - 1e-9:
+                            exit_reason = "SL_HIT"
+                        elif tp > 0 and exit_price <= tp + 1e-9:
+                            exit_reason = "TP_HIT"
+                pnl = round(pnl, 4)
+                if pnl > 0.0001:
+                    outcome = "WIN"
+                elif pnl < -0.0001:
+                    outcome = "LOSS"
+                else:
+                    outcome = "BE"
+                pnl_r = round(pnl / risk_amount, 4) if risk_amount > 0 else 0.0
+                closed_row = {
+                    "id": "lt_" + uuid.uuid4().hex[:10],
+                    "ticket": tid, "symbol": symbol, "side": side, "lot": lot,
+                    "entry": entry, "exit": exit_price, "sl": sl, "tp": tp,
+                    "pnl": pnl, "pnl_r": pnl_r, "outcome": outcome,
+                    "exit_reason": exit_reason, "magic": magic,
+                    "decision_id": tr.get("decision_id"), "source": "LIVE_AUTO",
+                    "opened_ts": tr.get("opened_ts"), "opened_at": tr.get("opened_at"),
+                }
+                self._record_live_closed_trade(closed_row, perf, now=now)
+                try:
+                    perf["open"].remove(tr)
+                except ValueError:
+                    pass
+                changed = True
+            if changed:
+                self._persist_live_perf(now)
+            return live_auto.compute_perf_summary(perf, now)
+
+    def _live_perf_summary(self, now: Optional[float] = None) -> Dict[str, Any]:
+        with self._live_auto_lock:
+            summary = live_auto.compute_perf_summary(self._live_perf, self.clock() if now is None else now)
+        st = self._live_auto_state
+        summary["circuit_breaker"] = {
+            "open": bool(st.get("circuit_open")),
+            "reason": st.get("circuit_reason"),
+            "date": st.get("circuit_date"),
+            "tripped_at": st.get("circuit_tripped_at"),
+            "locked_for_day": bool(st.get("circuit_open") and st.get("circuit_date") == live_auto.day_str(now if now is not None else self.clock())),
+        }
+        return summary
+
+    def live_auto_status(self) -> Dict[str, Any]:
+        now = self.clock()
+        st = self._refresh_live_auto_state(now=now, audit=True)
+        # Best-effort sync of closed broker-side trades (throttled; no forced subprocess)
+        # and proactive daily-loss circuit breaker check while armed.
+        try:
+            if self.live_execution_enabled and (st.get("armed") or self._live_perf.get("open")):
+                self._sync_live_performance(now=now, force=False)
+                snap = self.live_broker.snapshot(force=False)
+                if isinstance(snap, dict) and snap.get("ok") and isinstance(snap.get("account"), dict):
+                    if self._check_live_circuit_breakers(snap["account"], now=now):
+                        st = self._refresh_live_auto_state(now=now, audit=True)
+                else:
+                    st = self._refresh_live_auto_state(now=now, audit=True)
+        except Exception:  # noqa: BLE001
+            pass
+        enabled = bool(self.live_execution_enabled)
+        mode_live = self.mode == "LIVE"
+        circuit = bool(st.get("circuit_open"))
+        armed = bool(st.get("armed")) and not circuit
+        try:
+            exp = float(st.get("expires_at") or 0.0)
+        except (TypeError, ValueError):
+            exp = 0.0
+        active = bool(enabled and mode_live and armed and exp > now)
+        can_arm = bool(enabled and mode_live and not circuit)
+        if not enabled:
+            arm_blocked_reason = "LIVE EXECUTION đang tắt để an toàn (live_execution_enabled=false)."
+        elif not mode_live:
+            arm_blocked_reason = "Phải chuyển sang chế độ LIVE (xác nhận 2 lớp) trước khi arm LIVE AUTO."
+        elif circuit:
+            arm_blocked_reason = f"LIVE AUTO đang bị KHÓA CIRCUIT BREAKER ({st.get('circuit_reason')}) cho hôm nay {st.get('circuit_date')}."
+        else:
+            arm_blocked_reason = None
+        perf = self._live_perf_summary(now=now)
+        magic = self._live_auto_magic()
+        return {
+            "ok": True,
+            "enabled": enabled,
+            "mode": self.mode,
+            "armed": armed,
+            "active": active,
+            "armed_at": st.get("armed_at"),
+            "armed_at_iso": live_auto.iso_utc(float(st["armed_at"])) if st.get("armed_at") else None,
+            "expires_at": exp if armed else None,
+            "expires_at_iso": live_auto.iso_utc(exp) if (armed and exp > 0) else None,
+            "remaining_sec": max(0, int(exp - now)) if (armed and exp > 0) else 0,
+            "ttl_sec": self._live_auto_ttl(),
+            "armed_by": st.get("armed_by"),
+            "note": st.get("note") or "",
+            "last_expired_at": st.get("last_expired_at"),
+            "circuit_breaker": {
+                "open": circuit,
+                "reason": st.get("circuit_reason"),
+                "date": st.get("circuit_date"),
+                "tripped_at": st.get("circuit_tripped_at"),
+                "locked_for_day": bool(circuit and st.get("circuit_date") == live_auto.day_str(now)),
+            },
+            "can_arm": can_arm,
+            "arm_blocked_reason": arm_blocked_reason,
+            "status_label": ("KHÓA CIRCUIT BREAKER" if circuit else
+                             ("ĐÃ ARM" if armed else "TẮT")),
+            "magic": magic,
+            "confirm_phrase_required": self.live_execution_phrase,
+            "requires_confirm_auto_risk": True,
+            "risk_gates": {
+                "symbol_whitelist": list(self.live_cfg.get("symbol_whitelist") or []),
+                "max_risk_pct": float(self.live_cfg.get("max_risk_pct", 0.5)),
+                "hard_max_risk_pct": min(1.0, float(self.live_cfg.get("hard_max_risk_pct", 1.0) or 1.0)),
+                "daily_loss_stop_pct": float(self.live_cfg.get("daily_loss_stop_pct", 3.0)),
+                "max_positions": int(self.live_cfg.get("max_positions", 2)),
+                "max_positions_per_symbol": int(self.live_cfg.get("max_positions_per_symbol", 1) or 1),
+                "max_spread_points": float(self.live_cfg.get("max_spread_points", 350.0)),
+                "max_volume": float(self.live_cfg.get("max_volume", 1.0)),
+                "max_daily_trades": int(self.live_cfg.get("max_daily_trades", 5) or 5),
+                "max_consecutive_losses": int(self.live_cfg.get("max_consecutive_losses", 2) or 2),
+                "max_errors": int(self.live_cfg.get("max_errors", 5) or 5),
+                "order_retry_cooldown_sec": float(self.live_cfg.get("order_retry_cooldown_sec", 60.0) or 60.0),
+                "magic": magic,
+            },
+            "performance": perf,
+            "audit_tail": [e for e in self.live_audit.tail(200) if str(e.get("event", "")).startswith("live_auto")][-12:],
+        }
+
+    def arm_live_auto(self, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
+        payload = payload or {}
+        now = self.clock()
+        if not self.live_execution_enabled:
+            self.live_audit.append("live_auto_arm_rejected_disabled", {"reason": "live_execution_enabled=false"})
+            return 403, {**self._live_disabled_error(), "live_auto": self.live_auto_status()}
+        if self.mode != "LIVE":
+            self.live_audit.append("live_auto_arm_rejected_mode", {"mode": self.mode})
+            return 403, {"ok": False, "error": "Phải chuyển sang chế độ LIVE (xác nhận 2 lớp) trước khi arm LIVE AUTO.",
+                         "mode": self.mode, "live_auto": self.live_auto_status()}
+        st = self._refresh_live_auto_state(now=now, audit=True)
+        today = live_auto.day_str(now)
+        if st.get("circuit_open") and st.get("circuit_date") == today:
+            self.live_audit.append("live_auto_arm_rejected_circuit", {
+                "reason": st.get("circuit_reason"), "date": st.get("circuit_date")})
+            return 423, {"ok": False,
+                         "error": f"LIVE AUTO đang bị KHÓA CIRCUIT BREAKER ({st.get('circuit_reason')}) cho hôm nay {today}. "
+                                  "Tự mở khoá vào ngày mai hoặc xử lý thủ công (/api/live/auto-disarm {reset_circuit:true}).",
+                         "circuit_breaker": {"open": True, "reason": st.get("circuit_reason"), "date": st.get("circuit_date")},
+                         "live_auto": self.live_auto_status()}
+        phrase = str(payload.get("confirm_phrase") or "").strip().upper()
+        confirm_risk = payload.get("confirm_auto_risk") is True
+        confirm_live_ok = payload.get("confirm_live") is not False  # accepted if omitted or true
+        if not (confirm_risk and confirm_live_ok and phrase == self.live_execution_phrase.strip().upper()):
+            self.live_audit.append("live_auto_arm_rejected_confirm", {
+                "confirm_auto_risk": payload.get("confirm_auto_risk") is True,
+                "confirm_live": payload.get("confirm_live"),
+                "phrase_ok": phrase == self.live_execution_phrase.strip().upper()})
+            return 400, {"ok": False,
+                         "error": "Cần xác nhận: confirm_auto_risk=true, cụm từ xác nhận đúng (và confirm_live không phải false).",
+                         "required_phrase": self.live_execution_phrase,
+                         "requires_confirm_auto_risk": True}
+        ttl = self._live_auto_ttl()
+        with self._live_auto_lock:
+            st = self._live_auto_state
+            st.update({
+                "armed": True, "armed_at": now, "expires_at": now + ttl,
+                "armed_by": str(payload.get("armed_by") or payload.get("by") or "owner")[:80],
+                "note": str(payload.get("note") or "")[:300],
+                "updated_at": live_auto.iso_utc(now),
+            })
+            self._persist_live_auto_state()
+        row = self.live_audit.append("live_auto_armed", {
+            "ttl_sec": ttl, "expires_at": live_auto.iso_utc(now + ttl),
+            "armed_by": st.get("armed_by"), "note": st.get("note"), "magic": self._live_auto_magic(),
+        })
+        try:
+            self.memory.record_event("warn", f"LIVE AUTO đã ARM tới {live_auto.iso_utc(now + ttl)} (magic {self._live_auto_magic()}) — AUTO sẽ gửi lệnh THẬT khi mode LIVE", "")
+        except Exception:  # noqa: BLE001
+            pass
+        self._log("warn", f"live auto armed ttl={ttl}s audit={row.get('id')}")
+        return 200, {"ok": True, "armed": True, "expires_at": live_auto.iso_utc(now + ttl),
+                     "expires_at_epoch": now + ttl, "ttl_sec": ttl, "audit_id": row.get("id"),
+                     "magic": self._live_auto_magic(), "live_auto": self.live_auto_status()}
+
+    def disarm_live_auto(self, payload: Optional[Dict[str, Any]] = None) -> Tuple[int, Dict[str, Any]]:
+        payload = payload or {}
+        now = self.clock()
+        with self._live_auto_lock:
+            st = self._live_auto_state
+            was_armed = bool(st.get("armed"))
+            st["armed"] = False
+            st["updated_at"] = live_auto.iso_utc(now)
+            reset_cb = bool(payload.get("reset_circuit") or payload.get("reset_circuit_breaker"))
+            if reset_cb:
+                st.update({"circuit_open": False, "circuit_reason": None,
+                           "circuit_date": None, "circuit_tripped_at": None})
+            self._persist_live_auto_state()
+            if reset_cb:
+                with self._live_auto_lock:
+                    day = self._live_perf_ensure_day(now)
+                    day["consecutive_losses"] = 0
+                    day["errors"] = 0
+                    day["last_attempt_ts"] = {}
+                    self._persist_live_perf(now)
+                # manual circuit reset also re-baselines the daily loss reference
+                try:
+                    if os.path.isfile(self._live_day_path):
+                        os.remove(self._live_day_path)
+                except OSError:
+                    pass
+        reason = str(payload.get("reason") or "user")
+        self.live_audit.append("live_auto_disarmed", {
+            "reason": reason, "was_armed": was_armed,
+            "reset_circuit": bool(payload.get("reset_circuit") or payload.get("reset_circuit_breaker"))})
+        if was_armed:
+            try:
+                self.memory.record_event("info", f"LIVE AUTO đã disarm ({reason})", "")
+            except Exception:  # noqa: BLE001
+                pass
+            self._log("info", f"live auto disarmed reason={reason}")
+        return 200, {"ok": True, "armed": False,
+                     "live_execution_enabled": self.live_execution_enabled,
+                     "live_auto": self.live_auto_status()}
+
+    def _live_auto_block(self, reason: str, data: Optional[Dict[str, Any]] = None,
+                         audit_event: str = "live_auto_blocked") -> None:
+        payload = {"reason": reason, **(data or {})}
+        self.live_audit.append(audit_event, payload)
+        self._log("warn", f"LIVE AUTO blocked: {reason} {str(data or '')[:200]}")
+
+    def _process_live_auto_verdict(self, verdict: Dict[str, Any], md: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Execute an AUTO verdict on real MT5 — ONLY when LIVE AUTO armed + all gates pass.
+
+        Only positions/orders carrying our ``live.magic`` are ever managed.
+        Other EAs' positions (magic 0 etc.) are always left untouched.
+        """
+        now = self.clock()
+        symbol = str(verdict.get("symbol") or "")
+        action = str(verdict.get("action") or "WAIT").upper()
+        magic = self._live_auto_magic()
+        out: Dict[str, Any] = {"auto": True, "opened": False, "closed": [], "note": "",
+                               "live": True, "live_auto": True, "magic": magic}
+        if not bool(self.auto_cycle.get("enabled")):
+            out["note"] = "auto_cycle đang tắt — LIVE AUTO không chạy"
+            return out
+        if not self.live_execution_enabled:
+            self._live_auto_block("live_execution_disabled", {"symbol": symbol, "action": action})
+            out["note"] = "LIVE EXECUTION đang tắt để an toàn — không gửi lệnh thật"
+            return out
+        if self.mode != "LIVE":
+            self._live_auto_block("mode_not_live", {"symbol": symbol, "action": action, "mode": self.mode})
+            out["note"] = "không ở chế độ LIVE — không gửi lệnh thật"
+            return out
+        st = self._refresh_live_auto_state(now=now, audit=True)
+        today = live_auto.day_str(now)
+        if st.get("circuit_open") and st.get("circuit_date") == today:
+            self._live_auto_block("circuit_breaker", {
+                "symbol": symbol, "action": action, "circuit_reason": st.get("circuit_reason"),
+                "circuit_date": st.get("circuit_date")})
+            out["note"] = f"LIVE AUTO KHÓA CIRCUIT BREAKER ({st.get('circuit_reason')}) — không gửi lệnh thật"
+            return out
+        if not self._live_auto_armed(now):
+            self._live_auto_block("live_auto_not_armed", {"symbol": symbol, "action": action, "expires_at": st.get("expires_at")})
+            out["note"] = "LIVE AUTO chưa arm hoặc đã hết hạn — không gửi lệnh thật"
+            return out
+        snap = self.live_broker.snapshot(force=True)
+        if not snap.get("ok") or not isinstance(snap.get("account"), dict):
+            day = self._live_perf_ensure_day(now)
+            day["errors"] = int(day.get("errors") or 0) + 1
+            self._persist_live_perf(now)
+            self._live_auto_block("broker_snapshot_failed", {"symbol": symbol, "error": snap.get("error")})
+            max_errors = int(float(self.live_cfg.get("max_errors", 5) or 5))
+            if day["errors"] >= max_errors:
+                self._trip_live_auto_circuit("too_many_errors", {"errors": day["errors"], "limit": max_errors}, now=now)
+            out["note"] = f"Không đọc được tài khoản MT5: {snap.get('error') or 'unknown'}"
+            return out
+        account = snap["account"]
+        positions = [p for p in (snap.get("positions") or []) if isinstance(p, dict)]
+        own_positions = []
+        for p in positions:
+            try:
+                if int(float(p.get("magic") or 0)) == magic:
+                    own_positions.append(p)
+            except (TypeError, ValueError):
+                continue
+        quotes = snap.get("quotes") or {}
+        quote = quotes.get(symbol) or {}
+        # Sync tracked LIVE trades first (broker-side SL/TP closes, circuit breaker).
+        self._sync_live_performance(snap=snap, now=now, force=True)
+        if self._check_live_circuit_breakers(account, now=now):
+            st2 = self._live_auto_state
+            self._live_auto_block("circuit_breaker", {
+                "symbol": symbol, "action": action, "circuit_reason": st2.get("circuit_reason"),
+                "circuit_date": st2.get("circuit_date")})
+            out["note"] = f"LIVE AUTO KHÓA CIRCUIT BREAKER ({st2.get('circuit_reason')}) — không gửi lệnh thật"
+            return out
+        fcc = self._refresh_fcc_health(force=False)
+        v_fcc = verdict.get("fcc") if isinstance(verdict.get("fcc"), dict) else {}
+        fcc_ok = bool(fcc.get("healthy")) and bool(v_fcc.get("healthy", True))
+        if not fcc_ok:
+            self._live_auto_block("fcc_offline", {
+                "symbol": symbol, "action": action,
+                "fcc_error": fcc.get("error") or v_fcc.get("error") or "FCC offline"})
+            out["note"] = "FCC OFFLINE — LIVE AUTO không gửi lệnh thật"
+            return out
+        day = self._live_perf_ensure_day(now)
+        out["live_auto"] = {"armed": True, "expires_at": self._live_auto_state.get("expires_at"),
+                            "magic": magic, "action": action}
+
+        def _close_own(pos: Dict[str, Any], reason_txt: str) -> Tuple[bool, Dict[str, Any]]:
+            try:
+                ticket = int(pos.get("ticket") or 0)
+            except (TypeError, ValueError):
+                ticket = 0
+            if ticket <= 0:
+                return False, {"ok": False, "error": "invalid_ticket"}
+            # Double-check magic immediately before calling the broker.
+            try:
+                if int(float(pos.get("magic") or 0)) != magic:
+                    return False, {"ok": False, "error": "magic_mismatch"}
+            except (TypeError, ValueError):
+                return False, {"ok": False, "error": "magic_mismatch"}
+            self.live_audit.append("live_auto_close_attempt", {
+                "ticket": ticket, "symbol": pos.get("symbol"), "magic": magic, "reason": reason_txt})
+            res = self.live_broker.close_position(ticket, magic=magic)
+            self.live_audit.append("live_auto_close_result", {"ticket": ticket, "result": res, "reason": reason_txt})
+            self._log("warn" if res.get("ok") else "error",
+                      f"LIVE AUTO close ticket={ticket} reason={reason_txt} -> ok={res.get('ok')} {res.get('error') or ''}")
+            if not res.get("ok"):
+                day["errors"] = int(day.get("errors") or 0) + 1
+                day.setdefault("last_attempt_ts", {})[symbol] = now
+                self._persist_live_perf(now)
+                max_errors = int(float(self.live_cfg.get("max_errors", 5) or 5))
+                if day["errors"] >= max_errors:
+                    self._trip_live_auto_circuit("too_many_errors", {"errors": day["errors"], "limit": max_errors}, now=now)
+            return bool(res.get("ok")), res
+
+        if action in ("CLOSE", "HOLD"):
+            if action == "HOLD":
+                out["note"] = "HOLD — LIVE AUTO giữ nguyên vị thế (SL/TP bảo vệ phía broker)"
+                return out
+            own_symbol = [p for p in own_positions if str(p.get("symbol") or "") == symbol]
+            if not own_symbol:
+                out["note"] = "CLOSE — không có vị thế LIVE của app (magic) cho symbol này để đóng"
+                return out
+            closed = []
+            for p in own_symbol:
+                ok_c, res = _close_own(p, "council_close")
+                closed.append({"ticket": p.get("ticket"), "ok": ok_c, "result": res})
+                if ok_c:
+                    out["closed"].append(p.get("ticket"))
+            out["close_results"] = closed
+            out["note"] = (f"LIVE AUTO đóng {len(out['closed'])}/{len(own_symbol)} vị thế của app (magic {magic})"
+                           if out["closed"] else "LIVE AUTO CLOSE thất bại — xem audit")
+            return out
+        if action not in ("BUY", "SELL"):
+            out["note"] = f"{action} — LIVE AUTO không có hành động"
+            return out
+
+        # Reverse: close own opposite positions on the same symbol first.
+        own_symbol = [p for p in own_positions if str(p.get("symbol") or "") == symbol]
+        opposite = [p for p in own_symbol if str(p.get("side") or "").upper() != action]
+        if opposite:
+            failed = False
+            for p in opposite:
+                ok_c, res = _close_own(p, "reverse_before_entry")
+                if ok_c:
+                    out["closed"].append(p.get("ticket"))
+                    try:
+                        own_positions.remove(p)
+                    except ValueError:
+                        pass
+                else:
+                    failed = True
+            if failed:
+                out["note"] = "LIVE AUTO không đóng được vị thế ngược chiều — bỏ qua entry mới"
+                self._live_auto_block("reverse_close_failed", {"symbol": symbol, "action": action})
+                return out
+        # Retry cooldown: never hammer a failing broker in a tight loop.
+        cooldown = float(self.live_cfg.get("order_retry_cooldown_sec", 60.0) or 60.0)
+        last_fail = float((day.get("last_attempt_ts") or {}).get(symbol) or 0.0)
+        if last_fail and (now - last_fail) < cooldown:
+            self._live_auto_block("retry_cooldown", {
+                "symbol": symbol, "action": action, "remaining_sec": round(cooldown - (now - last_fail), 1)})
+            out["note"] = f"LIVE AUTO tạm hoãn retry {round(cooldown - (now - last_fail), 1)}s sau lỗi broker"
+            return out
+
+        limits = self.risk_limits(symbol)
+        gates = live_auto.evaluate_live_auto_entry(
+            verdict, account=account, positions_own=own_positions, quote=quote,
+            day_state=self._live_day_state(account), live_cfg=self.live_cfg,
+            risk_limits=limits, fcc_healthy=fcc_ok, symbol_cfg=self.symbols.get(symbol),
+            perf_day=day, tracked_open=list(self._live_perf.get("open") or []), now=now)
+        out["gates"] = gates
+        if not gates.get("approved"):
+            reasons = list(gates.get("reasons") or [])
+            self._live_auto_block("; ".join(reasons)[:400], {
+                "symbol": symbol, "action": action, "reasons": reasons, "gates": gates.get("checks"),
+                "order": gates.get("order")})
+            try:
+                self.memory.record_event("warn", f"LIVE AUTO VETO {symbol} {action}: {'; '.join(reasons)[:160]}", symbol)
+            except Exception:  # noqa: BLE001
+                pass
+            if any("daily_loss_stop" in str(r) for r in reasons):
+                acc = account
+                self._trip_live_auto_circuit("daily_loss_stop", {"reasons": reasons, "equity": acc.get("equity")}, now=now)
+            out["note"] = "LIVE AUTO BỊ CHẶN: " + "; ".join(reasons)[:300]
+            return out
+        order = gates.get("order") or {}
+        volume = float(order.get("volume") or 0.0)
+        sl = float(order.get("sl") or 0.0)
+        tp = float(order.get("tp") or 0.0)
+        self.live_audit.append("live_auto_order_approved", {
+            "order": order, "gates": gates.get("checks"), "magic": magic,
+            "decision_id": verdict.get("id"), "risk_pct": gates.get("risk_pct"), "rr": gates.get("rr")})
+        res = self.live_broker.place_order(symbol, action, volume, sl, tp,
+                                           comment="agi-web-auto", magic=magic)
+        row = self.live_audit.append("live_auto_order_result", {
+            "order": order, "result": res, "magic": magic, "decision_id": verdict.get("id")})
+        if not res.get("ok"):
+            day["errors"] = int(day.get("errors") or 0) + 1
+            day.setdefault("last_attempt_ts", {})[symbol] = now
+            self._persist_live_perf(now)
+            max_errors = int(float(self.live_cfg.get("max_errors", 5) or 5))
+            if day["errors"] >= max_errors:
+                self._trip_live_auto_circuit("too_many_errors", {"errors": day["errors"], "limit": max_errors}, now=now)
+            out["note"] = f"LIVE AUTO broker từ chối lệnh: {res.get('error') or 'unknown'}"
+            self._log("error", f"LIVE AUTO ORDER FAILED {symbol} {action} {volume} -> {res.get('error')}")
+            return out
+        day["trades"] = int(day.get("trades") or 0) + 1
+        day["errors"] = 0
+        day.setdefault("last_attempt_ts", {}).pop(symbol, None)
+        ticket = res.get("ticket") or res.get("order") or res.get("deal") or ("lv_" + uuid.uuid4().hex[:10])
+        entry_px = float(res.get("price") or gates.get("entry") or 0.0)
+        qmeta = live_auto._quote_meta(quote, self.symbols.get(symbol))
+        vpp = (qmeta["tick_value"] / qmeta["tick_size"]) if (qmeta["tick_size"] > 0 and qmeta["tick_value"] > 0) else (qmeta["contract_size"] or 1.0)
+        risk_amount = abs(entry_px - sl) * volume * vpp if entry_px > 0 else 0.0
+        tracked = {
+            "id": "lo_" + uuid.uuid4().hex[:10], "ticket": ticket, "symbol": symbol,
+            "side": action, "lot": volume, "volume": volume, "entry": entry_px,
+            "sl": sl, "tp": tp, "magic": magic, "decision_id": verdict.get("id"),
+            "opened_at": live_auto.iso_utc(now), "opened_ts": now, "seen_open": False,
+            "risk_amount": round(risk_amount, 4), "vpp": vpp, "last_mark": entry_px,
+            "source": "LIVE_AUTO", "sentiment": None,
+        }
+        with self._live_auto_lock:
+            self._live_perf.setdefault("open", []).append(tracked)
+            self._persist_live_perf(now)
+        self.live_audit.append("live_auto_trade_opened", {
+            "ticket": ticket, "symbol": symbol, "side": action, "lot": volume,
+            "entry": entry_px, "sl": sl, "tp": tp, "magic": magic,
+            "decision_id": verdict.get("id"), "audit_id": row.get("id")})
+        out.update({
+            "opened": True, "ticket": ticket, "side": action, "lot": volume,
+            "entry": entry_px, "sl": sl, "tp": tp,
+            "note": f"LIVE AUTO đã mở {action} {volume} lot {symbol} @ {entry_px} (SL {sl}, TP {tp}, magic {magic})",
+        })
+        try:
+            self.memory.record_event("trade", out["note"], symbol)
+        except Exception:  # noqa: BLE001
+            pass
+        self._log("trade", f"LIVE AUTO OPEN {symbol} {action} lot={volume} entry={entry_px} sl={sl} tp={tp} "
+                           f"magic={magic} ticket={ticket} decision={verdict.get('id')}")
+        return out
+
+    # ------------------------------------------------------- phase 4 evolution
+    def _evolution_tick(self, now: Optional[float] = None) -> Dict[str, Any]:
+        now = self.clock() if now is None else float(now)
+        try:
+            if getattr(self, "evolution", None) is None:
+                return {"enabled": False}
+            return self.evolution.tick(now=now)
+        except Exception as exc:  # noqa: BLE001
+            self._log("error", f"evolution tick error: {type(exc).__name__}: {exc}"[:300])
+            return {"enabled": True, "error": str(exc)[:200]}
+
+    def evolution_view(self) -> Dict[str, Any]:
+        evo = getattr(self, "evolution", None)
+        if evo is None:
+            return {"ok": True, "enabled": False, "generation": 0, "active_genome": {}}
+        try:
+            status = evo.status()
+            samples = evolution.collect_samples(self.memory)
+            stats = evolution.summary_stats(samples)
+            active_metrics = evolution.replay_genome(evo.active_genome(), samples, evo.recency_decay)
+            try:
+                mem_lessons = self.memory.evolution_lessons(10) if hasattr(self.memory, "evolution_lessons") else []
+            except Exception:  # noqa: BLE001
+                mem_lessons = []
+            return {
+                "ok": True, **status,
+                "stats": stats,
+                "active_metrics": active_metrics,
+                "samples": len(samples),
+                "memory_lessons": mem_lessons,
+                "risk_overrides": evo.risk_overrides(),
+            }
+        except Exception as exc:  # noqa: BLE001
+            return {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:200], "enabled": True}
+
+    def evolution_status(self) -> Dict[str, Any]:
+        return self.evolution_view()
+
+    def run_evolution_cycle(self) -> Dict[str, Any]:
+        evo = getattr(self, "evolution", None)
+        if evo is None:
+            return {"ok": False, "error": "evolution unavailable"}
+        return evo.run_cycle()
+
+    def trigger_evolution_cycle(self) -> Dict[str, Any]:
+        return self.run_evolution_cycle()
+
+    def trigger_evolution_reflection(self) -> Dict[str, Any]:
+        evo = getattr(self, "evolution", None)
+        if evo is None:
+            return {"ok": False, "error": "evolution unavailable"}
+        return evo.reflect_once(force=True)
 
     def _note_fcc_result(self, ok: bool, error: Optional[str], now: Optional[float] = None) -> None:
         now = self.clock() if now is None else float(now)
@@ -888,6 +1767,7 @@ class TradingWebApp:
 
     def live_status(self) -> Dict[str, Any]:
         armed = self._live_session_armed()
+        auto_status = self.live_auto_status()
         return {
             "ok": True,
             "live_execution_enabled": self.live_execution_enabled,
@@ -899,11 +1779,20 @@ class TradingWebApp:
             "risk_gates": {
                 "symbol_whitelist": list(self.live_cfg.get("symbol_whitelist") or []),
                 "max_risk_pct": float(self.live_cfg.get("max_risk_pct", 0.5)),
+                "hard_max_risk_pct": min(1.0, float(self.live_cfg.get("hard_max_risk_pct", 1.0) or 1.0)),
                 "daily_loss_stop_pct": float(self.live_cfg.get("daily_loss_stop_pct", 3.0)),
                 "max_positions": int(self.live_cfg.get("max_positions", 2)),
                 "max_spread_points": float(self.live_cfg.get("max_spread_points", 350.0)),
                 "max_volume": float(self.live_cfg.get("max_volume", 1.0)),
             },
+            "auto": auto_status,
+            "live_auto": auto_status,
+            "live_auto_armed": auto_status.get("armed"),
+            "live_auto_active": auto_status.get("active"),
+            "live_auto_expires_at": auto_status.get("expires_at"),
+            "live_auto_expires_at_iso": auto_status.get("expires_at_iso"),
+            "circuit_breaker": auto_status.get("circuit_breaker"),
+            "performance": auto_status.get("performance"),
             "audit_tail": self.live_audit.tail(12),
         }
 
@@ -1153,6 +2042,18 @@ class TradingWebApp:
     def _auto_tick(self, now: Optional[float] = None) -> Dict[str, Any]:
         """One scheduler step (pure-ish, testable with an injected clock)."""
         now = self.clock() if now is None else float(now)
+        # Phase 4: autonomous evolution scheduling (timer + outcome counter).
+        try:
+            self._evolution_tick(now)
+        except Exception:  # noqa: BLE001
+            pass
+        # Sync LIVE AUTO performance / circuit breakers when armed or positions tracked.
+        try:
+            if self.live_execution_enabled and self.mode == "LIVE" and (
+                    self._live_auto_armed(now) or bool(self._live_perf.get("open"))):
+                self._sync_live_performance(now=now, force=False)
+        except Exception:  # noqa: BLE001
+            pass
         with self._lock:
             enabled = bool(self.auto_cycle["enabled"])
             due = self.auto_cycle.get("next_cycle_at")
@@ -1213,6 +2114,19 @@ class TradingWebApp:
                 traceback.print_exc()
                 self._log("error", "scheduler loop exception: " + traceback.format_exc()[-400:])
                 time.sleep(0.5)
+            try:
+                self._evolution_tick(self.clock())
+            except Exception:  # noqa: BLE001
+                self._log("error", "evolution loop exception: " + traceback.format_exc()[-300:])
+            try:
+                evo = self._evolution_tick(self.clock())
+                if evo:
+                    with self._lock:
+                        self.auto_cycle["evolution"] = {
+                            "last_tick": _iso(self.clock()), "last": evo,
+                        }
+            except Exception:  # noqa: BLE001
+                self._log("error", "evolution tick failed: " + traceback.format_exc()[-400:])
 
     # ---------------------------------------------------------------- paper
     def open_paper_order(self, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
@@ -1449,6 +2363,11 @@ class TradingWebApp:
             indicators = md.get("indicators") or {}
         armed = self._live_session_armed()
         live_info = self.live_status()
+        live_auto_info = live_info.get("auto") or self.live_auto_status()
+        try:
+            evolution_info = self.evolution_view()
+        except Exception:  # noqa: BLE001
+            evolution_info = {"ok": False, "enabled": True, "generation": 0, "active_genome": {}}
         safety = {
             "paper_default": True, "live_requires_double_confirm": True,
             "live_confirm_phrase": self.live_confirm_phrase,
@@ -1456,6 +2375,10 @@ class TradingWebApp:
             "live_execution_enabled": self.live_execution_enabled,
             "live_execution_active": armed,
             "live_session_armed": armed,
+            "live_auto_armed": bool(live_auto_info.get("armed")),
+            "live_auto_active": bool(live_auto_info.get("active")),
+            "live_auto_circuit_open": bool((live_auto_info.get("circuit_breaker") or {}).get("open")),
+            "live_auto_magic": live_auto_info.get("magic"),
             "live_armed_until": _iso(self._live_token_expires) if armed else None,
             "live_armed_remaining_sec": max(0, int(self._live_token_expires - now)) if armed else 0,
             "live_read_only": not armed,
@@ -1463,6 +2386,8 @@ class TradingWebApp:
                           if self.live_execution_enabled else
                           "LIVE EXECUTION đang tắt để an toàn. Chế độ LIVE chỉ hiển thị dữ liệu MT5 read-only."),
             "live_risk_gates": live_info.get("risk_gates"),
+            "live_auto_risk_gates": live_auto_info.get("risk_gates"),
+            "live_auto_confirm_phrase": live_auto_info.get("confirm_phrase_required"),
         }
         mt5_info = {
             "python": self.market.find_mt5_python() if hasattr(self.market, "find_mt5_python") else None,
@@ -1498,6 +2423,9 @@ class TradingWebApp:
             "mode": self.mode,
             "safety": safety,
             "live": live_info,
+            "live_auto": live_auto_info,
+            "live_performance": live_auto_info.get("performance") or {},
+            "evolution": evolution_info,
             "auto": auto_block,
             "watched": {"symbol": symbol, "timeframe": tf},
             "symbols": [{"symbol": s["symbol"], "label": s.get("label", s["symbol"])} for s in self.cfg.get("symbols", [])],
@@ -1985,5 +2913,10 @@ class TradingWebApp:
             pass
         try:
             self._ask_executor.shutdown(wait=False, cancel_futures=True)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            if getattr(self, "evolution", None) is not None:
+                self.evolution.shutdown()
         except Exception:  # noqa: BLE001
             pass

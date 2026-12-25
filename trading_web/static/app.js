@@ -66,6 +66,13 @@
     journalFilters: { symbol: "", action: "", outcome: "", q: "", page: 1, limit: 20 },
     lastJournalFetch: 0,
     lastSystemsFetch: 0,
+    // phase 4
+    evolution: null,
+    liveAuto: null,
+    evoLoading: false,
+    evoError: null,
+    lastEvoFetch: 0,
+    lastLiveAutoFetch: 0,
   };
 
   // ------------------------------------------------------------- utilities
@@ -178,6 +185,8 @@
     S.state = st;
     S.mode = st.mode;
     if (st.watchlist) S.watchlist = st.watchlist;
+    if (st.live_auto) S.liveAuto = st.live_auto;
+    if (st.evolution && st.evolution.ok) S.evolution = st.evolution;
     const firstLoad = !S.symbol;
     if (!S.symbol) S.symbol = st.watched.symbol;
     if (!S.timeframe) S.timeframe = st.watched.timeframe;
@@ -433,8 +442,21 @@
       if (!S.fetchError && !fcc.healthy) {
         items.push({ cls: "danger", html: `⛔ <b>FCC OFFLINE</b> — hội đồng AGI sẽ fail-closed về <b>WAIT</b> (không có não AGI). Lỗi: ${esc(fcc.error || "không phản hồi")}.` });
       }
+      const la = st.live_auto || {};
+      const laCb = la.circuit_breaker || {};
+      const laAuto = st.auto || {};
+      if (laCb.open) {
+        items.push({ cls: "danger", html: `⛔ <b>LIVE AUTO KHÓA CIRCUIT BREAKER</b> — lý do: <b>${esc(laCb.reason || "—")}</b> (ngày ${esc(laCb.date || "—")}). Hệ thống đã tự disarm và không gửi lệnh thật cho tới ngày mai hoặc tới khi bạn mở khoá thủ công.` });
+      } else if (st.live_execution_enabled && st.mode === "LIVE" && laAuto.enabled && !la.armed) {
+        items.push({ cls: "warn", html: `⚠ <b>LIVE AUTO CHƯA ARM / ĐÃ DISARM</b> — vòng lặp AUTO đang bật nhưng LIVE AUTO chưa được arm (hoặc đã hết hạn), nên không có lệnh thật nào được gửi. Arm trong panel <b>LIVE AUTO</b> nếu muốn tự động giao dịch thật.` });
+      } else if (st.live_execution_enabled && la.armed && st.mode !== "LIVE") {
+        items.push({ cls: "warn", html: `⚠ <b>LIVE AUTO đã arm nhưng đang ở chế độ ${esc(st.mode)}</b> — cần chuyển sang chế độ LIVE (xác nhận 2 lớp) thì LIVE AUTO mới gửi lệnh thật.` });
+      }
       if (st.mode === "LIVE") {
-        items.push({ cls: "danger", html: `🔒 <b>CHẾ ĐỘ LIVE — READ-ONLY</b>: chỉ hiển thị dữ liệu broker MT5. Không có lệnh thật nào được gửi; đặt lệnh PAPER bị khoá trong chế độ LIVE.` });
+        const laArmed = !!(la.armed && !laCb.open);
+        items.push({ cls: laArmed ? "danger" : "info", html: laArmed
+          ? `🔥 <b>CHẾ ĐỘ LIVE — LIVE AUTO ĐANG ARM</b>: vòng lặp AUTO có thể tự gửi lệnh THẬT qua MT5 (magic ${esc(String(la.magic ?? "—"))}, hết hạn ${esc(la.expires_at_iso || "—")}), qua risk gate + circuit breaker + audit.`
+          : `🔒 <b>CHẾ ĐỘ LIVE — READ-ONLY</b>: chỉ hiển thị dữ liệu broker MT5. Không có lệnh thật nào được gửi; đặt lệnh PAPER bị khoá trong chế độ LIVE.` });
       }
       if (m.is_demo) {
         const extra = m.quote_source === "EXISTING_FEED" ? " Giá snapshot lấy từ feed hệ thống có sẵn (read-only); nến là dữ liệu mô phỏng neo theo giá đó." : "";
@@ -1419,8 +1441,17 @@
     } else {
       const armed = !!(st.safety && st.safety.live_session_armed);
       const canLiveClose = armed && !!S.liveToken && !!(st.safety && st.safety.live_execution_enabled);
+      const appMagicRaw = (st.live_auto && st.live_auto.magic !== undefined && st.live_auto.magic !== null)
+        ? st.live_auto.magic : (st.safety && st.safety.live_auto_magic);
+      const appMagic = (appMagicRaw !== undefined && appMagicRaw !== null) ? Number(appMagicRaw) : null;
+      const isOwnMagic = (x) => appMagic !== null && x && x.magic !== undefined && x.magic !== null && Number(x.magic) === appMagic;
       const totalLivePnl = live.reduce((acc, p) => acc + (Number(p.profit) || 0), 0);
-      const rows = live.map((p) => `<tr>
+      const rows = live.map((p) => {
+        const own = isOwnMagic(p);
+        const label = own
+          ? `<span class="src-tag ok-tag">CỦA APP · magic ${esc(String(p.magic))}</span>`
+          : `<span class="src-tag warn-tag" title="Không phải magic của app — chỉ đọc, app không bao giờ sửa/đóng vị thế này">HỆ THỐNG KHÁC · read-only</span>`;
+        return `<tr>
         <td>${esc(p.ticket || "")}</td><td>${esc(p.symbol || "")}</td>
         <td><span class="side-pill ${esc(p.side)}">${esc(p.side)}</span></td>
         <td>${p.lot !== undefined ? Number(p.lot).toFixed(2) : "—"}</td>
@@ -1428,25 +1459,32 @@
         <td>${p.sl ? price(p.sl, digits) : "—"} / ${p.tp ? price(p.tp, digits) : "—"}</td>
         <td class="${pnlClass(p.profit)}">${money(p.profit, cur)}</td>
         <td>${esc(p.magic !== undefined && p.magic !== null ? p.magic : "")}</td>
-        <td>${canLiveClose ? `<button class="btn btn-sm btn-danger" data-action="live-close-position" data-ticket="${esc(p.ticket)}" title="Đóng vị thế THẬT qua LIVE execution">Đóng thật</button>` : `<span class="src-tag">read-only</span>`}</td>
-      </tr>`).join("");
-      const orderRows = liveOrders.map((o) => `<tr>
+        <td>${label}</td>
+        <td>${(canLiveClose && own) ? `<button class="btn btn-sm btn-danger" data-action="live-close-position" data-ticket="${esc(p.ticket)}" title="Đóng vị thế THẬT của app (magic ${esc(String(appMagic))})">Đóng thật</button>` : `<span class="src-tag">read-only</span>`}</td>
+      </tr>`;
+      }).join("");
+      const orderRows = liveOrders.map((o) => {
+        const own = isOwnMagic(o);
+        return `<tr>
         <td>${esc(o.ticket || "")}</td><td>${esc(o.symbol || "")}</td>
         <td><span class="side-pill ${esc(o.side)}">${esc(o.side)}</span></td>
         <td>${o.volume_current !== undefined ? Number(o.volume_current).toFixed(2) : "—"}</td>
         <td>${price(o.price_open, digits)}</td>
         <td>${o.sl ? price(o.sl, digits) : "—"} / ${o.tp ? price(o.tp, digits) : "—"}</td>
         <td>${esc(o.magic !== undefined && o.magic !== null ? o.magic : "")}</td>
+        <td>${own ? `<span class="src-tag ok-tag">CỦA APP</span>` : `<span class="src-tag warn-tag">KHÁC · read-only</span>`}</td>
         <td class="txt">${esc(o.comment || "")}</td>
-      </tr>`).join("");
+      </tr>`;
+      }).join("");
       const liveNote = (st.safety && st.safety.live_execution_enabled)
         ? (armed ? `<div class="live-note warn">LIVE execution đang ARM${canLiveClose ? "" : " (token phiên chỉ lưu trong tab — disarm rồi arm lại nếu vừa tải lại trang)"}.</div>`
                  : `<div class="live-note">LIVE execution đã bật nhưng CHƯA ARM — bảng vị thế MT5 chỉ đọc.</div>`)
         : `<div class="live-note">LIVE execution đang tắt để an toàn — bảng vị thế/lệnh MT5 chỉ đọc, không thể đặt/đóng lệnh thật.</div>`;
-      html = `${liveNote}
-        <table class="data-table"><thead><tr><th>Ticket</th><th>Mã</th><th>Hướng</th><th>Lot</th><th>Entry</th><th>Hiện tại</th><th>SL / TP</th><th>PnL</th><th>Magic</th><th></th></tr></thead><tbody>${rows || `<tr class="empty-row"><td colspan="10">Không có vị thế MT5 thật (hoặc MT5 không khả dụng).</td></tr>`}</tbody></table>
+      const ownNote = `<div class="live-note">Vị thế/lệnh <b>CỦA APP</b> có magic <b>${esc(String(appMagic ?? "—"))}</b>; mọi vị thế <b>HỆ THỐNG KHÁC</b> (magic 0 của scalper khác…) chỉ hiển thị read-only và app không bao giờ sửa/đóng.</div>`;
+      html = `${liveNote}${ownNote}
+        <table class="data-table"><thead><tr><th>Ticket</th><th>Mã</th><th>Hướng</th><th>Lot</th><th>Entry</th><th>Hiện tại</th><th>SL / TP</th><th>PnL</th><th>Magic</th><th>Loại</th><th></th></tr></thead><tbody>${rows || `<tr class="empty-row"><td colspan="11">Không có vị thế MT5 thật (hoặc MT5 không khả dụng).</td></tr>`}</tbody></table>
         <div class="table-subhead">LỆNH CHỜ MT5 (read-only) · tổng PnL floating ${money(totalLivePnl, cur)}</div>
-        <table class="data-table"><thead><tr><th>Ticket</th><th>Mã</th><th>Hướng</th><th>KL</th><th>Giá đặt</th><th>SL / TP</th><th>Magic</th><th>Ghi chú</th></tr></thead><tbody>${orderRows || `<tr class="empty-row"><td colspan="8">Không có lệnh chờ MT5.</td></tr>`}</tbody></table>`;
+        <table class="data-table"><thead><tr><th>Ticket</th><th>Mã</th><th>Hướng</th><th>KL</th><th>Giá đặt</th><th>SL / TP</th><th>Magic</th><th>Loại</th><th>Ghi chú</th></tr></thead><tbody>${orderRows || `<tr class="empty-row"><td colspan="9">Không có lệnh chờ MT5.</td></tr>`}</tbody></table>`;
     }
     if (wrap.dataset.html !== html) { wrap.innerHTML = html; wrap.dataset.html = html; }
 
@@ -2326,7 +2364,7 @@
   }
 
   function setView(view) {
-    const views = ["dashboard", "systems", "journal"];
+    const views = ["dashboard", "systems", "journal", "evolution"];
     if (views.indexOf(view) < 0) view = "dashboard";
     S.view = view;
     views.forEach((v) => { const el = $("view-" + v); if (el) el.classList.toggle("hidden", v !== view); });
@@ -2334,7 +2372,328 @@
     try { if (window.history && window.history.replaceState) window.history.replaceState(null, "", "#/" + view); } catch (e) { /* ignore */ }
     if (view === "systems") { renderSystemsView(); fetchSystems(); }
     if (view === "journal") { renderJournalView(); fetchJournal(); }
+    if (view === "evolution") { renderEvolutionView(); fetchEvolution(); fetchLiveAuto(); }
     if (view === "dashboard") { scheduleChartDraw(); }
+  }
+
+  // ------------------------------------------------- phase 4: evolution + live auto
+  async function fetchEvolution() {
+    if (S.evoLoading) return;
+    S.evoLoading = true;
+    S.lastEvoFetch = Date.now();
+    try {
+      S.evolution = await api("/api/evolution");
+      S.evoError = null;
+    } catch (err) {
+      S.evoError = err.message || "lỗi tải tiến hóa";
+    } finally {
+      S.evoLoading = false;
+      renderEvolutionView();
+    }
+  }
+
+  async function fetchLiveAuto() {
+    S.lastLiveAutoFetch = Date.now();
+    try {
+      S.liveAuto = await api("/api/live/auto");
+    } catch (err) {
+      S.liveAuto = { ok: false, error: err.message || "lỗi tải LIVE AUTO" };
+    }
+    renderEvolutionView();
+  }
+
+  function evoGenomeCards(d) {
+    const g = (d && d.active_genome) || {};
+    const bounds = (d && d.bounds) || {};
+    const keys = Object.keys(g);
+    if (!keys.length) return `<div class="empty-state">Chưa có genome.</div>`;
+    return keys.map((k) => {
+      const b = bounds[k] || [];
+      const cur = num(g[k]);
+      let pct = 50;
+      if (cur !== null && b.length === 2 && b[1] > b[0]) pct = clamp(((cur - b[0]) / (b[1] - b[0])) * 100, 0, 100);
+      return `<div class="evo-gene">
+        <div class="evo-gene-top"><span class="evo-gene-name">${esc(k)}</span><span class="evo-gene-val">${cur === null ? "—" : esc(cur)}</span></div>
+        <div class="evo-gene-bar"><i style="width:${pct.toFixed(0)}%"></i></div>
+        <div class="evo-gene-range muted small"><span>${esc(b[0] ?? "—")}</span><span>${esc(b[1] ?? "—")}</span></div>
+      </div>`;
+    }).join("");
+  }
+
+  function evoBucketTable(obj) {
+    const keys = Object.keys(obj || {});
+    if (!keys.length) return `<div class="empty-state">Chưa có dữ liệu.</div>`;
+    const rows = keys.map((k) => {
+      const b = obj[k] || {};
+      return `<tr><td>${esc(k)}</td><td>${esc(String(b.n ?? 0))}</td><td>${b.winrate !== undefined ? (Math.round(Number(b.winrate) * 1000) / 10) + "%" : "—"}</td><td>${b.expectancy_r !== undefined ? signedStr(b.expectancy_r, 2) + "R" : "—"}</td><td>${b.total_r !== undefined ? signedStr(b.total_r, 2) + "R" : "—"}</td></tr>`;
+    }).join("");
+    return `<table class="data-table"><thead><tr><th>Nhóm</th><th>N</th><th>Winrate</th><th>Expectancy</th><th>Tổng R</th></tr></thead><tbody>${rows}</tbody></table>`;
+  }
+
+  function renderLiveAutoDashboard() {
+    const st = S.state;
+    if (!st) return;
+    const la = st.live_auto || S.liveAuto || {};
+    const badge = $("live-auto-badge");
+    const headline = $("live-auto-headline");
+    const armBtn = $("btn-live-auto-arm");
+    const disarmBtn = $("btn-live-auto-disarm");
+    const resetBtn = $("btn-live-auto-reset-circuit");
+    const body = $("live-auto-body");
+    if (!body) return;
+    const enabled = !!la.enabled;
+    const armed = !!la.armed;
+    const cb = la.circuit_breaker || {};
+    const circuit = !!cb.open;
+    const perf = la.performance || {};
+    const gates = la.risk_gates || {};
+    let badgeText = "ĐANG TẮT ĐỂ AN TOÀN";
+    let badgeCls = "badge sm ok";
+    if (circuit) { badgeText = "KHÓA CIRCUIT BREAKER"; badgeCls = "badge sm bad"; }
+    else if (enabled && armed) { badgeText = `ĐÃ ARM (hết hạn ${fmtTime(la.expires_at_iso, true)})`; badgeCls = "badge sm warn"; }
+    else if (enabled) { badgeText = "TẮT"; badgeCls = "badge sm"; }
+    if (badge) { badge.textContent = badgeText; badge.className = badgeCls; }
+    if (headline) {
+      headline.textContent = `chế độ ${la.mode || st.mode || "—"} · magic ${la.magic ?? "—"} · TTL ${la.ttl_sec ?? "—"}s` +
+        (la.armed ? ` · còn ${ageStr(la.remaining_sec)}` : (la.arm_blocked_reason && enabled ? ` · ${la.arm_blocked_reason}` : ""));
+    }
+    const canArm = !!la.can_arm;
+    if (armBtn) {
+      armBtn.disabled = !canArm;
+      armBtn.title = canArm ? "Arm LIVE AUTO (2 xác nhận + gõ XAC NHAN LIVE)" : (la.arm_blocked_reason || "đang tắt để an toàn");
+    }
+    if (disarmBtn) { disarmBtn.classList.toggle("hidden", !la.armed); disarmBtn.disabled = !la.armed; }
+    if (resetBtn) { resetBtn.classList.toggle("hidden", !circuit); }
+    const gateRows = [
+      ["Whitelist", (gates.symbol_whitelist || []).join(", ") || "—"],
+      ["Rủi ro/lệnh", gates.max_risk_pct !== undefined ? `${gates.max_risk_pct}% (hard cap ${gates.hard_max_risk_pct ?? 1}%)` : "—"],
+      ["Dừng lỗ ngày", gates.daily_loss_stop_pct !== undefined ? gates.daily_loss_stop_pct + "%" : "—"],
+      ["Max vị thế", gates.max_positions !== undefined ? `${gates.max_positions} (${gates.max_positions_per_symbol || 1}/symbol)` : "—"],
+      ["Spread tối đa", gates.max_spread_points !== undefined ? gates.max_spread_points + " pts" : "—"],
+      ["KL tối đa", gates.max_volume !== undefined ? gates.max_volume + " lot" : "—"],
+      ["Lệnh/ngày", gates.max_daily_trades ?? "—"],
+      ["Chuỗi thua tối đa", gates.max_consecutive_losses ?? "—"],
+      ["Magic", gates.magic ?? la.magic ?? "—"],
+    ].map(([k, v]) => `<div class="lgate"><span>${esc(k)}</span><b>${esc(String(v))}</b></div>`).join("");
+    const ps = st.paper_stats || {};
+    const paperCard = `<div class="evo-gene"><div class="evo-gene-top"><span class="evo-gene-name">PAPER</span><span class="evo-gene-val">${esc(String(ps.total_closed ?? ((ps.wins || 0) + (ps.losses || 0))))} lệnh</span></div>
+      <div class="evo-sub small">Winrate <b>${ps.winrate !== undefined ? (Math.round(Number(ps.winrate) * 1000) / 10) + "%" : "—"}</b> · W/L ${esc(String(ps.wins ?? 0))}/${esc(String(ps.losses ?? 0))}</div>
+      <div class="evo-sub small">PnL <b>${signedStr(ps.total_pnl || 0, 2)}</b> · Tổng R <b>${signedStr(ps.total_pnl_r || 0, 2)}R</b> · Streak ${esc(String(ps.streak ?? 0))}</div>
+      <div class="evo-sub small muted">Hôm nay: ${esc(String(ps.trades_today ?? 0))} lệnh</div></div>`;
+    const liveCard = `<div class="evo-gene"><div class="evo-gene-top"><span class="evo-gene-name">LIVE (magic ${esc(String(la.magic ?? "—"))})</span><span class="evo-gene-val">${esc(String(perf.closed ?? perf.trades ?? 0))} lệnh</span></div>
+      <div class="evo-sub small">Winrate <b>${perf.winrate !== undefined ? (Math.round(Number(perf.winrate) * 1000) / 10) + "%" : "—"}</b> · W/L ${esc(String(perf.wins ?? 0))}/${esc(String(perf.losses ?? 0))}</div>
+      <div class="evo-sub small">PnL <b>${signedStr(perf.total_pnl || 0, 2)}</b> · Tổng R <b>${signedStr(perf.total_pnl_r ?? perf.total_r ?? 0, 2)}R</b> · Expectancy <b>${signedStr(perf.expectancy_r || 0, 2)}R</b></div>
+      <div class="evo-sub small muted">Hôm nay: ${esc(String(perf.today_trades ?? (perf.today && perf.today.trades) ?? 0))} lệnh · PnL ${signedStr(perf.today_pnl ?? (perf.today && perf.today.pnl) ?? 0, 2)} · Open ${esc(String(perf.open ?? 0))} · Chuỗi thua ${esc(String(perf.consecutive_losses ?? 0))}</div></div>`;
+    const audit = la.audit_tail || [];
+    const auditHtml = audit.length
+      ? audit.slice(0, 6).map((e) => `<div class="audit-row"><span class="ft">${esc(fmtTime(e.ts))}</span><span class="fx"><b>${esc(e.event || "")}</b>${e.data && e.data.reason ? " · " + esc(String(e.data.reason).slice(0, 110)) : ""}${e.data && e.data.symbol ? " · " + esc(e.data.symbol) : ""}</span></div>`).join("")
+      : `<div class="muted small">Chưa có bản ghi LIVE AUTO.</div>`;
+    let html = "";
+    if (!enabled) {
+      html = `<div class="live-notice ok">🛡 <b>LIVE AUTO đang tắt để an toàn</b> — ${esc(la.arm_blocked_reason || "live_execution_enabled=false")} Không có lệnh thật nào được gửi. Bật <code>safety.live_execution_enabled</code> trong <code>config.json</code> hoặc env <code>TRADING_WEB_LIVE_EXECUTION_ENABLED=1</code> nếu thực sự muốn giao dịch thật (xem README).</div>
+        <div class="live-gates">${gateRows}</div>
+        <div class="panel-subhead" style="padding-left:0">HIỆU SUẤT PAPER vs LIVE</div>
+        <div class="evo-genome">${paperCard}${liveCard}</div>`;
+    } else if (circuit) {
+      html = `<div class="live-notice err">⛔ <b>KHÓA CIRCUIT BREAKER</b> — lý do <b>${esc(String(cb.reason || "—"))}</b> (ngày ${esc(String(cb.date || "—"))}). Hệ thống đã tự disarm và khoá LIVE AUTO hết ngày; tự mở khoá vào ngày mai hoặc bấm <b>MỞ KHOÁ CIRCUIT</b> sau khi xử lý xong.</div>
+        <div class="live-gates">${gateRows}</div>
+        <div class="panel-subhead" style="padding-left:0">HIỆU SUẤT PAPER vs LIVE</div>
+        <div class="evo-genome">${paperCard}${liveCard}</div>
+        <div class="audit-box"><div class="muted small" style="margin-bottom:4px">AUDIT LIVE AUTO GẦN NHẤT (live_audit.jsonl)</div>${auditHtml}</div>`;
+    } else if (!armed) {
+      html = `<div class="live-notice warn">⚠ <b>LIVE AUTO đang TẮT (chưa arm)</b> — cần: (1) chuyển chế độ <b>LIVE</b> (xác nhận 2 lớp), (2) bấm <b>ARM LIVE AUTO</b>, (3) tích 2 xác nhận rủi ro + gõ đúng <span class="phrase">${esc(la.confirm_phrase_required || "XAC NHAN LIVE")}</span>. Khi đủ điều kiện (mode LIVE + arm + auto_cycle bật), vòng lặp AUTO sẽ tự gửi lệnh THẬT qua risk gate, chỉ quản lý vị thế magic <b>${esc(String(la.magic ?? "—"))}</b>.</div>
+        <div class="live-gates">${gateRows}</div>
+        <div class="panel-subhead" style="padding-left:0">HIỆU SUẤT PAPER vs LIVE</div>
+        <div class="evo-genome">${paperCard}${liveCard}</div>
+        <div class="audit-box"><div class="muted small" style="margin-bottom:4px">AUDIT LIVE AUTO GẦN NHẤT (live_audit.jsonl)</div>${auditHtml}</div>`;
+    } else {
+      html = `<div class="live-notice warn">🔥 <b>LIVE AUTO ĐANG ARM</b> — tự gửi lệnh THẬT khi vòng lặp AUTO chạy, tới <b>${esc(la.expires_at_iso || "—")}</b> (còn ${esc(ageStr(la.remaining_sec))}) · bởi ${esc(la.armed_by || "—")}${la.active ? "" : " · CHƯA ACTIVE (cần chế độ LIVE)"}.</div>
+        <div class="live-gates">${gateRows}</div>
+        <div class="panel-subhead" style="padding-left:0">HIỆU SUẤT PAPER vs LIVE</div>
+        <div class="evo-genome">${paperCard}${liveCard}</div>
+        <div class="audit-box"><div class="muted small" style="margin-bottom:4px">AUDIT LIVE AUTO GẦN NHẤT (live_audit.jsonl)</div>${auditHtml}</div>`;
+    }
+    if (body.dataset.html !== html) { body.innerHTML = html; body.dataset.html = html; }
+  }
+
+  function openLiveAutoModal() {
+    const la = (S.state && S.state.live_auto) || S.liveAuto || {};
+    if (!la.enabled) { toast("LIVE EXECUTION đang tắt để an toàn — không thể arm LIVE AUTO.", "warn"); return; }
+    if (S.mode !== "LIVE") { toast("Cần chuyển sang chế độ LIVE (xác nhận 2 lớp) trước khi arm LIVE AUTO.", "warn"); return; }
+    if (la.circuit_breaker && la.circuit_breaker.open) { toast("LIVE AUTO đang bị KHÓA CIRCUIT BREAKER — mở khoá trước.", "warn"); return; }
+    const phrase = la.confirm_phrase_required || (S.state && S.state.safety && S.state.safety.live_execution_confirm_phrase) || "XAC NHAN LIVE";
+    S.modalMode = "live-auto";
+    showModal(`
+      <h3>🔥 Arm LIVE AUTO — tự động giao dịch THẬT</h3>
+      <div class="modal-warn">Đây là <b>giao dịch tiền thật KHÔNG GIÁM SÁT</b>: vòng lặp AUTO sẽ tự mở/đóng lệnh MT5 theo verdict hội đồng khi đang ở chế độ LIVE, chỉ với magic <b>${esc(String(la.magic ?? "—"))}</b>, qua risk gate deterministic + circuit breaker + audit.</div>
+      <ul class="modal-list">
+        <li>Chỉ arm bền tới ${esc(String(la.ttl_sec ?? "—"))}s; hết hạn tự disarm; restart server vẫn giữ arm tới khi hết hạn.</li>
+        <li>Circuit breaker tự khoá hết ngày khi chạm dừng lỗ ngày / chuỗi thua tối đa / quá nhiều lỗi; FCC offline → không gửi lệnh.</li>
+        <li>Không có gì đảm bảo lợi nhuận — bạn tự chịu trách nhiệm toàn bộ.</li>
+      </ul>
+      <label class="check-line"><input type="checkbox" id="la-modal-ack1"><span><b>Xác nhận 1 — rủi ro:</b> tôi hiểu rủi ro mất tiền thật và đồng ý tự chịu trách nhiệm.</span></label>
+      <label class="check-line" style="margin-top:6px"><input type="checkbox" id="la-modal-ack2"><span><b>Xác nhận 2 — LIVE AUTO:</b> tôi đồng ý để hệ thống tự gửi lệnh THẬT không giám sát.</span></label>
+      <label class="modal-label" for="la-modal-phrase" style="margin-top:10px">Nhập chính xác cụm từ <code>${esc(phrase)}</code></label>
+      <input type="text" class="modal-input" id="la-modal-phrase" placeholder="${esc(phrase)}" autocomplete="off" spellcheck="false">
+      <div class="modal-err hidden" id="la-modal-err"></div>
+      <div class="modal-actions">
+        <button class="btn btn-ghost" data-action="close-modal">Hủy</button>
+        <button class="btn btn-danger" id="la-modal-confirm" disabled data-action="live-auto-modal-arm">ARM LIVE AUTO</button>
+      </div>`);
+    updateLiveAutoModalState();
+  }
+
+  function updateLiveAutoModalState() {
+    const la = (S.state && S.state.live_auto) || S.liveAuto || {};
+    const phrase = String(la.confirm_phrase_required || (S.state && S.state.safety && S.state.safety.live_execution_confirm_phrase) || "XAC NHAN LIVE").trim().toUpperCase();
+    const a1 = $("la-modal-ack1"), a2 = $("la-modal-ack2"), inp = $("la-modal-phrase"), btn = $("la-modal-confirm");
+    if (!a1 || !a2 || !inp || !btn) return;
+    btn.disabled = !(a1.checked && a2.checked && inp.value.trim().toUpperCase() === phrase);
+  }
+
+  async function confirmLiveAutoModal() {
+    const inp = $("la-modal-phrase");
+    const phrase = inp ? inp.value.trim() : "";
+    const errEl = $("la-modal-err");
+    try {
+      const res = await api("/api/live/auto/arm", { method: "POST", body: { confirm_auto_risk: true, confirm_live: true, confirm_phrase: phrase } });
+      closeModal();
+      toast(`LIVE AUTO đã arm tới ${res.expires_at || "—"}`, "warn", 6000);
+      S.liveAuto = res.live_auto || null;
+      await fetchState();
+    } catch (err) {
+      if (errEl) { errEl.textContent = err.message || "Xác nhận không hợp lệ"; errEl.classList.remove("hidden"); }
+    }
+  }
+
+  function renderEvolutionView() {
+    const d = S.evolution;
+    const la = S.liveAuto;
+    const setHtml = (id, html) => { const el = $(id); if (el) el.innerHTML = html; };
+
+    // ---- LIVE AUTO card
+    let laHtml = `<div class="skeleton-block"></div>`;
+    if (la && la.ok) {
+      const cb = la.circuit_breaker || {};
+      const perf = la.performance || {};
+      const active = !!la.active;
+      const armed = !!la.armed;
+      const en = !!la.enabled;
+      const badge = cb.open ? "KHÓA CIRCUIT BREAKER" : (active ? "ĐANG CHẠY LIVE AUTO" : (armed ? "ĐÃ ARM · CHƯA ACTIVE" : (en ? "BẬT · CHƯA ARM" : "ĐANG TẮT")));
+      const cls = cb.open ? "badge sm err" : (active ? "badge sm ok" : (armed ? "badge sm warn" : "badge sm info"));
+      const gates = la.risk_gates || {};
+      const gateRows = [
+        ["Whitelist", (gates.symbol_whitelist || []).join(", ") || "—"],
+        ["Rủi ro/lệnh", gates.max_risk_pct !== undefined ? gates.max_risk_pct + "%" : "—"],
+        ["Dừng lỗ ngày", gates.daily_loss_stop_pct !== undefined ? gates.daily_loss_stop_pct + "%" : "—"],
+        ["Max vị thế", gates.max_positions !== undefined ? String(gates.max_positions) : "—"],
+        ["Spread tối đa", gates.max_spread_points !== undefined ? gates.max_spread_points + " pts" : "—"],
+        ["KL tối đa", gates.max_volume !== undefined ? gates.max_volume + " lot" : "—"],
+        ["Magic", gates.magic !== undefined ? String(gates.magic) : "—"],
+      ].map(([k, v]) => `<div class="lgate"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("");
+      const audit = la.audit_tail || [];
+      const auditHtml = audit.length
+        ? audit.slice(0, 8).map((e) => `<div class="audit-row"><span class="ft">${esc(fmtTime(e.ts))}</span><span class="fx"><b>${esc(e.event || "")}</b>${e.data && e.data.reason ? " · " + esc(String(e.data.reason).slice(0, 100)) : ""}${e.data && e.data.symbol ? " · " + esc(e.data.symbol) : ""}</span></div>`).join("")
+        : `<div class="muted small">Chưa có bản ghi LIVE AUTO.</div>`;
+      const perfRows = [
+        ["Trades LIVE", perf.trades !== undefined ? perf.trades : "—"],
+        ["Winrate", perf.winrate !== undefined ? (Math.round(perf.winrate * 1000) / 10) + "%" : "—"],
+        ["Tổng R", perf.total_r !== undefined ? signedStr(perf.total_r, 2) + "R" : "—"],
+        ["Lãi/ngày", perf.day_pl !== undefined ? money(perf.day_pl, perf.currency || "", true) : "—"],
+      ].map(([k, v]) => `<div class="lgate"><span>${esc(k)}</span><b>${esc(v)}</b></div>`).join("");
+      const phrase = la.confirm_phrase_required || "XAC NHAN LIVE";
+      laHtml = `
+        <div class="evo-live-head">
+          <span class="${cls}">${badge}</span>
+          <span class="muted small">chế độ ${esc(la.mode || "—")} · magic ${esc(String(la.magic ?? "—"))} · TTL ${esc(String(la.ttl_sec ?? "—"))}s</span>
+        </div>
+        ${!en ? `<div class="live-notice ok">🛡 LIVE EXECUTION đang tắt để an toàn — không thể gửi lệnh thật. Bật trong <code>config.json</code> (<code>safety.live_execution_enabled</code>) nếu thực sự muốn giao dịch thật.</div>` : ""}
+        ${la.arm_blocked_reason && en ? `<div class="live-notice warn">${esc(la.arm_blocked_reason)}</div>` : ""}
+        ${armed && la.expires_at_iso ? `<div class="live-notice warn">🔥 <b>LIVE AUTO ĐANG ARM</b> tới ${esc(la.expires_at_iso)} (còn ${esc(ageStr(la.remaining_sec))}) · bởi ${esc(la.armed_by || "—")}. AUTO sẽ gửi lệnh THẬT khi mode LIVE + risk gate pass.</div>` : ""}
+        ${cb.open ? `<div class="live-notice err">⛔ CIRCUIT BREAKER đang khóa (${esc(cb.reason || "—")}) cho ngày ${esc(cb.date || "—")}. Tự mở khoá vào ngày mai hoặc bấm “Mở khoá circuit”.</div>` : ""}
+        <div class="live-gates">${gateRows}</div>
+        <div class="live-gates" style="margin-top:6px">${perfRows}</div>
+        <div class="evo-live-actions">
+          <button class="btn btn-sm btn-danger" data-action="live-auto-arm-open" ${la.can_arm ? "" : "disabled"}>ARM LIVE AUTO</button>
+          <button class="btn btn-sm btn-ghost" data-action="live-auto-disarm" ${armed ? "" : "disabled"}>DISARM</button>
+          <button class="btn btn-sm btn-ghost" data-action="live-auto-reset-circuit" ${cb.open ? "" : "disabled"}>Mở khoá circuit</button>
+        </div>
+        <div class="evo-live-form" id="live-auto-arm-form" style="display:none">
+          <div class="muted small">Xác nhận để LIVE AUTO tự giao dịch THẬT khi mode LIVE (tối đa ${esc(String(la.ttl_sec ?? "—"))}s):</div>
+          <label class="chk"><input type="checkbox" id="la-confirm-risk"> Tôi hiểu rủi ro, risk gate + circuit breaker chỉ là giới hạn, có thể thua lỗ thật.</label>
+          <label class="chk"><input type="checkbox" id="la-confirm-live"> Tôi xác nhận muốn hệ thống tự gửi lệnh THẬT (LIVE).</label>
+          <label>Nhập cụm từ <code>${esc(phrase)}</code> <input type="text" id="la-phrase" class="mini-input" autocomplete="off" placeholder="${esc(phrase)}"></label>
+          <div class="evo-live-form-actions">
+            <button class="btn btn-sm btn-danger" data-action="live-auto-arm-confirm">XÁC NHẬN ARM LIVE AUTO</button>
+            <button class="btn btn-sm btn-ghost" data-action="live-auto-arm-cancel">Hủy</button>
+          </div>
+        </div>
+        <div class="audit-box"><div class="muted small" style="margin-bottom:4px">AUDIT LIVE AUTO (live_audit.jsonl)</div>${auditHtml}</div>`;
+    } else if (la && la.error) {
+      laHtml = `<div class="empty-state">Không tải được LIVE AUTO: ${esc(la.error)}</div>`;
+    }
+    setHtml("evo-live-auto", laHtml);
+    const laTime = $("evo-live-auto-time");
+
+    // ---- evolution card
+    let evoHtml = `<div class="skeleton-block"></div>`;
+    if (S.evoError) {
+      evoHtml = `<div class="empty-state">Không tải được tiến hóa: ${esc(S.evoError)}</div>`;
+    } else if (d && d.ok) {
+      const gen = d.generation || 0;
+      const stats = d.stats || {};
+      const lc = d.last_cycle || {};
+      const lr = d.last_reflection || {};
+      const am = d.active_metrics || {};
+      const lessons = (d.lessons || []).slice().reverse();
+      const changes = d.recent_changes || [];
+      const lessonsHtml = lessons.length
+        ? lessons.slice(0, 8).map((l) => `<div class="lesson-card"><div class="lh"><span class="src-tag">reflection</span><span class="src-tag">gen ${esc(String(l.generation ?? ""))}</span><span class="src-tag">${esc(fmtTime(l.ts, true))}</span></div><div class="lt">${esc(typeof l === "string" ? l : (l.lesson || ""))}</div></div>`).join("")
+        : `<div class="empty-state">Chưa có bài học reflection. Bấm “Reflect ngay” để gọi FCC; hoặc chờ đủ ${esc(String(d.reflection_every_outcomes ?? "—"))} outcome / ${esc(String(d.reflection_interval_sec ?? "—"))}s.</div>`;
+      const lcTxt = lc && Object.keys(lc).length
+        ? `gen ${esc(String(lc.generation ?? "—"))} · ${lc.promoted ? `<span class="outcome-pill WIN">PROMOTED</span>` : `<span class="outcome-pill BE">${esc(lc.reason || "—")}</span>`} · score ${esc(String(lc.score_before ?? "—"))} → ${esc(String(lc.score_after ?? "—"))} · ${esc(fmtTime(lc.ts, true))}`
+        : "Chưa chạy cycle nào.";
+      const lrTxt = lr && Object.keys(lr).length
+        ? `${lr.ok ? "OK" : (lr.reason || "lỗi")} · ${esc(fmtTime(lr.ts, true))}${lr.model ? " · " + esc(shortModel(lr.model)) : ""}${lr.summary_vi ? " · " + esc(String(lr.summary_vi).slice(0, 160)) : ""}`
+        : "Chưa reflect lần nào.";
+      const pending = d.pending_suggestions || {};
+      const pendingHtml = Object.keys(pending).length ? Object.keys(pending).map((k) => `${esc(k)}=${esc(pending[k])}`).join(" · ") : "—";
+      const changesHtml = changes.length
+        ? changes.slice(0, 8).map((c) => `<div class="audit-row"><span class="ft">${esc(fmtTime(c.ts, true))}</span><span class="fx">gen ${esc(String(c.generation ?? "—"))} · ${c.promoted ? "PROMOTED" : esc(String(c.reason || "").slice(0, 100))}${c.score_before !== undefined ? " · score " + esc(String(c.score_before)) + " → " + esc(String(c.score_after)) : ""}</span></div>`).join("")
+        : `<div class="muted small">Chưa có thay đổi genome.</div>`;
+      evoHtml = `
+        <div class="evo-metrics">
+          <div class="metric"><div class="m-label">THẾ HỆ</div><div class="m-val">${esc(String(gen))}</div></div>
+          <div class="metric"><div class="m-label">SAMPLES (OUTCOMES)</div><div class="m-val">${esc(String(d.samples ?? stats.n ?? 0))}</div></div>
+          <div class="metric"><div class="m-label">WINRATE</div><div class="m-val">${stats.winrate !== undefined ? (Math.round(stats.winrate * 1000) / 10) + "%" : "—"}</div></div>
+          <div class="metric"><div class="m-label">EXPECTANCY</div><div class="m-val">${stats.expectancy_r !== undefined ? signedStr(stats.expectancy_r, 2) + "R" : "—"}</div></div>
+          <div class="metric"><div class="m-label">MAX DRAWDOWN</div><div class="m-val">${stats.max_drawdown_r !== undefined ? signedStr(-Math.abs(Number(stats.max_drawdown_r) || 0), 2) + "R" : "—"}</div></div>
+          <div class="metric"><div class="m-label">SCORE ACTIVE</div><div class="m-val">${am.score !== undefined ? esc(String(am.score)) : "—"}</div></div>
+        </div>
+        <div class="evo-sub muted small">Cycle gần nhất: ${lcTxt}</div>
+        <div class="evo-sub muted small">Reflection gần nhất: ${lrTxt}</div>
+        <div class="evo-sub muted small">Đề xuất chờ evaluator duyệt: ${pendingHtml}</div>
+        <div class="evo-actions">
+          <button class="btn btn-sm btn-primary" data-action="evo-run-cycle" ${S.evoLoading ? "disabled" : ""}>Chạy cycle tiến hóa</button>
+          <button class="btn btn-sm" data-action="evo-reflect" ${S.evoLoading ? "disabled" : ""}>Reflect ngay (FCC)</button>
+          <button class="btn btn-sm btn-ghost" data-action="refresh-evolution">⟲ Làm mới</button>
+          <span class="muted small">min_samples ${esc(String(d.min_samples ?? "—"))} · giới hạn rủi ro ${esc(String(d.hard_max_risk_pct ?? "—"))}%</span>
+        </div>
+        <div class="panel-subhead" style="padding-left:0">GENOME ĐANG HOẠT ĐỘNG (bounded)</div>
+        <div class="evo-genome">${evoGenomeCards(d)}</div>
+        <div class="panel-subhead" style="padding-left:0">BÀI HỌC REFLECTION</div>
+        <div class="lessons-grid">${lessonsHtml}</div>
+        <div class="panel-subhead" style="padding-left:0">THỐNG KÊ THEO SYMBOL / REGIME</div>
+        <div class="journal-two-col">
+          <div><div class="muted small" style="margin-bottom:4px">THEO SYMBOL</div>${evoBucketTable(stats.per_symbol)}</div>
+          <div><div class="muted small" style="margin-bottom:4px">THEO REGIME</div>${evoBucketTable(stats.per_regime)}</div>
+        </div>
+        <div class="panel-subhead" style="padding-left:0">LỊCH SỬ THAY ĐỔI GENOME</div>
+        <div class="audit-box">${changesHtml}</div>`;
+    } else {
+      evoHtml = `<div class="empty-state">Tiến hóa chưa sẵn sàng.</div>`;
+    }
+    setHtml("evo-evolution", evoHtml);
   }
 
   // ------------------------------------------------------------- render all
@@ -2350,6 +2709,8 @@
     renderRisk();
     renderAsk();
     renderLiveExec();
+    renderLiveAutoDashboard();
+    renderEvolutionView();
     renderSystems();
     updatePosTabHighlight();
     updateBrainTabHighlight();
@@ -2694,6 +3055,70 @@
     }
   }
 
+  async function runEvolutionCycle() {
+    if (S.evoLoading) return;
+    S.evoLoading = true;
+    renderEvolutionView();
+    try {
+      const res = await api("/api/evolution/cycle", { method: "POST", body: {} });
+      toast(res.promoted ? `Đã promote genome mới (gen ${res.generation})` : `Cycle xong: ${res.reason || "kept active"}`, res.promoted ? "ok" : "info", 5000);
+    } catch (err) {
+      toast("Cycle tiến hóa lỗi: " + err.message, "err", 6000);
+    } finally {
+      S.evoLoading = false;
+      await fetchEvolution();
+    }
+  }
+
+  async function runEvolutionReflect() {
+    if (S.evoLoading) return;
+    S.evoLoading = true;
+    renderEvolutionView();
+    toast("Đang gọi FCC để reflection (có thể mất vài giây)…", "info", 3000);
+    try {
+      const res = await api("/api/evolution/reflect", { method: "POST", body: {} });
+      if (res.ok) toast(`Reflection xong: ${(res.lessons || []).length} bài học, ${Object.keys(res.suggestions_bounded || {}).length} đề xuất`, "ok", 5000);
+      else toast(`Reflection chưa chạy: ${res.reason || res.error || "unknown"}`, "warn", 6000);
+    } catch (err) {
+      toast("Reflection lỗi: " + err.message, "err", 7000);
+    } finally {
+      S.evoLoading = false;
+      await fetchEvolution();
+    }
+  }
+
+  async function confirmLiveAutoArm() {
+    const risk = $("la-confirm-risk") ? $("la-confirm-risk").checked : false;
+    const live = $("la-confirm-live") ? $("la-confirm-live").checked : false;
+    const phrase = $("la-phrase") ? $("la-phrase").value : "";
+    if (!risk || !live) { toast("Cần tích cả 2 xác nhận rủi ro + LIVE.", "warn"); return; }
+    try {
+      const res = await api("/api/live/auto/arm", { method: "POST", body: { confirm_auto_risk: true, confirm_live: true, confirm_phrase: phrase } });
+      toast(`LIVE AUTO đã arm tới ${res.expires_at || "—"}`, "warn", 6000);
+      S.liveAuto = res.live_auto || null;
+      renderEvolutionView();
+      await fetchState();
+    } catch (err) {
+      toast("Không arm được LIVE AUTO: " + err.message, "err", 8000);
+    }
+  }
+
+  async function disarmLiveAuto(resetCircuit) {
+    const body = { reason: resetCircuit ? "reset_circuit" : "user" };
+    if (resetCircuit) body.reset_circuit = true;
+    if (!window.confirm(resetCircuit ? "Mở khoá circuit breaker LIVE AUTO?" : "DISARM LIVE AUTO (dừng tự động gửi lệnh thật)?")) return;
+    try {
+      const res = await api("/api/live/auto/disarm", { method: "POST", body });
+      S.liveAuto = res.live_auto || null;
+      toast(resetCircuit ? "Đã mở khoá circuit breaker." : "Đã disarm LIVE AUTO.", "ok");
+      renderEvolutionView();
+      renderLiveAutoDashboard();
+      await fetchState();
+    } catch (err) {
+      toast("Lỗi: " + err.message, "err", 6000);
+    }
+  }
+
   // ------------------------------------------------------------- events
   function bindEvents() {
     const sel = $("symbol-select");
@@ -2780,6 +3205,16 @@
       if (action === "live-submit-order") { submitLiveOrder(); return; }
       if (action === "live-close-position") { closeLivePosition(el.getAttribute("data-ticket")); return; }
       if (action === "live-close-all") { closeAllLivePositions(); return; }
+      if (action === "refresh-evolution") { fetchEvolution(); fetchLiveAuto(); return; }
+      if (action === "evo-run-cycle") { runEvolutionCycle(); return; }
+      if (action === "evo-reflect") { runEvolutionReflect(); return; }
+      if (action === "live-auto-arm-open") { const f = $("live-auto-arm-form"); if (f) f.style.display = "block"; return; }
+      if (action === "live-auto-arm-cancel") { const f = $("live-auto-arm-form"); if (f) f.style.display = "none"; return; }
+      if (action === "live-auto-arm-confirm") { confirmLiveAutoArm(); return; }
+      if (action === "open-live-auto-modal") { openLiveAutoModal(); return; }
+      if (action === "live-auto-modal-arm") { confirmLiveAutoModal(); return; }
+      if (action === "live-auto-disarm") { disarmLiveAuto(false); return; }
+      if (action === "live-auto-reset-circuit") { disarmLiveAuto(true); return; }
     });
 
     document.addEventListener("change", (ev) => {
@@ -2795,6 +3230,8 @@
         if (btn) btn.disabled = !t.checked;
       } else if (t.id === "live-ack2") {
         updateLiveExecModalState();
+      } else if (t.id === "la-modal-ack1" || t.id === "la-modal-ack2") {
+        updateLiveAutoModalState();
       } else if (t.id === "jf-symbol" || t.id === "jf-action" || t.id === "jf-outcome") {
         const key = t.id.slice(3);
         S.journalFilters[key] = t.value || "";
@@ -2811,6 +3248,7 @@
       if (!t) return;
       if (t.id === "modal-phrase") updateModalStep2State();
       else if (t.id === "live-exec-phrase") updateLiveExecModalState();
+      else if (t.id === "la-modal-phrase") updateLiveAutoModalState();
       else if (t.id === "jf-q") {
         clearTimeout(S._journalQTimer);
         S._journalQTimer = setTimeout(() => {
@@ -2860,8 +3298,8 @@
   // ------------------------------------------------------------- boot
   async function boot() {
     bindEvents();
-    const hashView = (window.location.hash || "").replace(/^#\/?/, "");
-    if (hashView === "systems" || hashView === "journal" || hashView === "dashboard") setView(hashView);
+    let hashView = (window.location.hash || "").replace(/^#\/?/, "");
+    if (hashView === "systems" || hashView === "journal" || hashView === "dashboard" || hashView === "evolution") setView(hashView);
     await fetchState();
     if (S.symbol) await fetchCandles();
     fetchAskHistory();
@@ -2873,6 +3311,7 @@
     setInterval(tickCountdown, 500);
     setInterval(() => { if (S.view === "systems") fetchSystems(); }, 5000);
     setInterval(() => { if (S.view === "journal") fetchJournal(); }, 8000);
+    setInterval(() => { if (S.view === "evolution") { fetchEvolution(); fetchLiveAuto(); } }, 10000);
   }
 
   if (document.readyState === "loading") {

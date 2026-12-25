@@ -257,6 +257,12 @@ class TradingWebHandler(BaseHTTPRequestHandler):
             if path == "/api/systems":
                 self._json(200, self.app.get_systems())
                 return
+            if path == "/api/evolution":
+                self._json(200, self.app.evolution_view())
+                return
+            if path in ("/api/live/auto", "/api/live/auto/status", "/api/live/auto-status"):
+                self._json(200, self.app.live_auto_status())
+                return
             if path.startswith("/api/"):
                 self._error(404, f"unknown endpoint: {path}")
                 return
@@ -329,6 +335,20 @@ class TradingWebHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/paper/reset":
                 code, res = self.app.reset_paper(body or {})
+                self._json(code, res)
+                return
+            if path == "/api/evolution/cycle":
+                self._json(200, self.app.run_evolution_cycle())
+                return
+            if path == "/api/evolution/reflect":
+                self._json(200, self.app.trigger_evolution_reflection())
+                return
+            if path in ("/api/live/auto/arm", "/api/live/auto-arm"):
+                code, res = self.app.arm_live_auto(body or {})
+                self._json(code, res)
+                return
+            if path in ("/api/live/auto/disarm", "/api/live/auto-disarm"):
+                code, res = self.app.disarm_live_auto(body or {})
                 self._json(code, res)
                 return
             if path.startswith("/api/"):

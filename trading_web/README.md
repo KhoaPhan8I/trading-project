@@ -3,6 +3,8 @@
 Web app giao dịch **riêng** (browser UI + backend cục bộ), **không phải EA/chart MT5**. Ứng dụng tổng hợp dữ liệu thị trường thật từ MetaTrader 5 (read-only) và các hệ thống đang chạy sẵn trên máy (`dca-bot`, `gold_trading_system daemon`, FCC gateway `:8082`, Laya `:8090`, onchart bridge `:8099`), đưa qua **Hội đồng AGI 5 agent** (3 analyst → Execution Trader → Risk Manager veto deterministic) và cho phép **giao dịch PAPER mô phỏng** an toàn.
 
 > **Mặc định luôn là PAPER.** Vòng lặp AUTO tự chạy hội đồng và tự giao dịch **PAPER** (mở/đóng theo SL/TP hoặc quyết định CLOSE/HOLD, ghi outcome + bài học). **LIVE execution (gửi lệnh thật qua MT5) đã được xây dựng nhưng TẮT mặc định** (`safety.live_execution_enabled=false`) — muốn bật phải sửa config/env, xác nhận 2 lớp, nhập cụm từ `XAC NHAN LIVE`, và mọi lệnh vẫn phải qua risk gate deterministic + ghi audit log. Xem mục 5.
+>
+> **Phase 4 — LIVE AUTO không giám sát + Tự tiến hóa:** khi đủ 4 điều kiện (mode LIVE, `safety.live_execution_enabled=true`, LIVE AUTO đã arm bền qua `POST /api/live/auto/arm`, `auto_cycle.enabled=true`), vòng lặp AUTO tự thực thi verdict trên MT5 thật qua `live_broker.py`/`mt5_trade.py` với SL/TP bắt buộc, **chỉ quản lý vị thế/lệnh mang magic của app** (`live.magic`, mặc định `20261224`), chịu risk gate deterministic + circuit breaker (dừng lỗ ngày / chuỗi thua / lỗi) + audit đầy đủ. Song song, **Evolution Engine** tự tối ưu genome bounded (`min_confidence`, `max_uncertainty`, `min_rr`, `default_sl_atr`, `risk_pct`, `vote_min_alignment`) bằng replay evaluator trên outcome đã đóng (cần ≥20 mẫu mới được promote), reflection định kỳ qua FCC và lưu bài học vào memory dùng cho analyst prompts. **Cảnh báo: LIVE AUTO là giao dịch tiền thật, tự chịu rủi ro; không có gì đảm bảo lợi nhuận.** Xem mục 5B và 5C.
 
 ---
 
@@ -57,6 +59,18 @@ python run_server.py --no-scheduler               # tắt scheduler auto-cycle (
 | `live.max_risk_pct` / `daily_loss_stop_pct` / `max_positions` / `max_spread_points` / `max_volume` | `0.5` / `3.0` / `2` / `350` / `1.0` | Risk gate deterministic cho lệnh thật (SL bắt buộc) |
 | `live.magic` / `deviation` / `token_ttl_sec` | `20261224` / `20` / `600` | Magic number, slippage, thời hạn token phiên arm |
 | `live.backoff_base_sec` / `backoff_max_sec` | `15` / `300` | Backoff/cooldown scheduler khi FCC lỗi liên tiếp |
+| `live.auto_arm_ttl_sec` | `604800` (7 ngày) | Thời hạn arm bền của LIVE AUTO (`live_auto_state.json`), hết hạn tự disarm |
+| `live.hard_max_risk_pct` | `1.0` | Hard cap rủi ro/lệnh cho LIVE (luôn ≤ 1% dù `live.max_risk_pct` cấu hình cao hơn) |
+| `live.max_positions_per_symbol` | `1` | Dedupe: tối đa 1 vị thế magic của app / symbol |
+| `live.max_daily_trades` | `5` | Số lệnh LIVE AUTO tối đa/ngày |
+| `live.max_consecutive_losses` | `2` | Circuit breaker: khoá LIVE AUTO hết ngày khi thua liên tiếp đủ N |
+| `live.max_errors` | `5` | Circuit breaker: khoá LIVE AUTO hết ngày khi lỗi broker liên tiếp đủ N |
+| `live.order_retry_cooldown_sec` | `60` | Không retry đặt lệnh trong cooldown sau lỗi broker |
+| `evolution.enabled` | `true` | Bật/tắt tự tiến hóa (env `TRADING_WEB_EVOLUTION_ENABLED=0` để tắt) |
+| `evolution.min_samples` / `population_size` / `promotion_margin` | `20` / `4` / `0.05` | Số outcome đóng tối thiểu trước khi promote; số mutant/cycle; biên điểm cần vượt |
+| `evolution.reflection_every_outcomes` / `reflection_interval_sec` | `10` / `14400` | Gọi FCC reflection mỗi N outcome mới hoặc mỗi 4 giờ |
+| `evolution.cycle_interval_sec` / `cycle_every_outcomes` | `1800` / `20` | Timer/outcome counter chạy evaluator cycle |
+| `evolution.seed` / `history_limit` / `lessons_limit` | `20261224` / `500` / `20` | Seed RNG tất định cho mutation; giới hạn lịch sử/bài học |
 | `sources.*` | xem file | Đường dẫn đọc read-only dca-bot / gold daemon, URL health FCC/Laya/bridge |
 | `watchlist` | `["XAUUSDc", "BTCUSDc"]` | Danh sách symbol hiển thị ở Watchlist sidebar (tự bổ sung symbol có trong dca-bot/system local nếu thuộc `symbols[]`) |
 | `stream.interval_sec` / `stream.max_seconds` | `2.0` / `120` | Chu kỳ đẩy SSE `/api/stream` và thời hạn tối đa mỗi kết nối trước khi client tự reconnect |
@@ -141,6 +155,8 @@ Adapter trong `existing_systems.py` **chống lỗi tuyệt đối**: thiếu fi
 - **Phase 3 — Tab “Hệ thống”**: trang tổng hợp read-only toàn bộ hệ thống local: trading_web PAPER (auto/positions/PnL/stats), dca-bot live scalpers XAU/BTC (telemetry/state, positions/open slots, floating/realized, last update, running/stale), gold_trading_system daemon (heartbeat, metrics, account, quote, regime), FCC :8082 (health/model/latency), Laya :8090, onchart bridge :8099, MT5 read-only; **unified exposure** PAPER vs THẬT (số vị thế, volume, floating PnL, bảng theo symbol, accounts); feed mới nhất từ `agi_council_feed.jsonl` và `agi_memory.jsonl`; card có status dot + last updated + errors/warnings; auto refresh 5s; thiếu file không crash.
 - **Phase 3 — “Hỏi AGI” chat panel (read-only)**: ô hỏi đáp trên dashboard + chip gợi ý, phím `/` focus nhanh. Backend dựng prompt grounded từ snapshot hiện tại (giá, chỉ báo, cấu trúc, verdict/agents mới nhất, vị thế, risk, bài học) rồi gọi FCC qua client hiện có; hiển thị câu trả lời + model + latency, loading state, lỗi fail-closed rõ ràng; rate-limit 1 câu/10s; lưu lịch sử `ask_history.jsonl`; **không bao giờ đặt lệnh** (chỉ tư vấn).
 - **Phase 3 — Tab “Nhật ký & Hiệu suất”**: stats cards (decisions, paper trades, winrate, total PnL, avg R, profit factor, max drawdown, streak, best/worst streak), equity curve chi tiết có drawdown shading + trục giá/thời gian, bảng hiệu suất theo symbol, bảng **Decision journal** có filter (symbol / action / outcome), tìm kiếm, phân trang, expand chi tiết từng quyết định (agents/risk/execution/outcome), **xuất CSV** `/api/journal.csv` theo bộ lọc, và danh sách bài học memory.
+- **Phase 4 — Panel “LIVE AUTO · TỰ ĐỘNG THẬT”** (dashboard): badge trạng thái `TẮT / ĐÃ ARM (hết hạn …) / KHÓA CIRCUIT BREAKER`; nút **ARM LIVE AUTO** mở modal xác nhận 2 lớp (tick 2 xác nhận rủi ro + LIVE + gõ đúng `XAC NHAN LIVE`), **DISARM**, **MỞ KHOÁ CIRCUIT** (khi bị khoá); hiển thị risk gates LIVE AUTO, magic, hiệu suất **PAPER vs LIVE** cards (wins/losses/winrate/PnL/expectancy, hôm nay PnL/trades, open, chuỗi thua), audit tail `live_audit.jsonl`; khi tắt hiển thị rõ lý do + tooltip `đang tắt để an toàn`. Banner cảnh báo tự bật khi LIVE AUTO chưa arm/đã disarm trong mode LIVE hoặc khi circuit breaker khoá. Tab **Live MT5** phân biệt vị thế/lệnh **CỦA APP (magic 20261224)** với **HỆ THỐNG KHÁC (read-only)** — nút đóng thật chỉ hiện với magic của app.
+- **Phase 4 — Tab “🧬 Tiến hóa & LIVE AUTO”**: panel LIVE AUTO đầy đủ + panel **Tiến hóa chiến lược**: thế hệ, samples/outcomes, winrate, expectancy, max drawdown, score active genome, genome cards bounded (giá trị + thanh bounds), lịch sử thay đổi gần nhất (promoted/kept, score trước→sau), bài học reflection từ FCC, bảng thống kê theo symbol/regime; nút **Chạy cycle tiến hóa**, **Reflect ngay (FCC)**, **Làm mới**; state tự cập nhật qua SSE `/api/stream`.
 
 ---
 
@@ -164,6 +180,80 @@ Adapter trong `existing_systems.py` **chống lỗi tuyệt đối**: thiếu fi
 5. Bấm **BẬT LIVE EXECUTION** → tích 2 xác nhận → gõ đúng `XAC NHAN LIVE` → **ARM LIVE EXECUTION**. Token phiên chỉ lưu trong bộ nhớ tab, hết hạn sau `live.token_ttl_sec` giây.
 6. Gửi lệnh thật từ form (SL **bắt buộc**). Mỗi lệnh phải qua các cổng: đang bật + token hợp lệ + chế độ LIVE; symbol whitelist; volume trong `[lot_min, max_volume]` đúng bước lot; spread ≤ ngưỡng; số vị thế mở < `max_positions`; daily loss < `daily_loss_stop_pct` (lưu `live_day_state.json`); risk % = |entry−SL|×volume×value_per_price / equity × 100 ≤ `max_risk_pct`; SL/TP đúng hướng; equity > 0. Bị chặn → HTTP 400 kèm lý do; **mọi lần thử (kể cả bị chặn) ghi vào `data/trading_web/live_audit.jsonl`**.
 7. Tắt lại bất cứ lúc nào: **DISARM** / quay về PAPER / đặt lại `live_execution_enabled=false`. API thực thi cũng trả **403** nếu đang tắt (kể cả khi có token giả).
+
+### 5B. LIVE AUTO không giám sát — arm bền, risk guard, circuit breaker (Phase 4)
+
+> ⚠️ **CẢNH BÁO NGHIÊM TRỌNG**: LIVE AUTO sẽ **tự gửi lệnh THẬT không cần người ngồi máy** khi đủ 4 điều kiện: (1) app đang ở mode **LIVE**, (2) `safety.live_execution_enabled=true`, (3) LIVE AUTO đang **armed** (còn hạn), (4) `auto_cycle.enabled=true`. Chỉ arm khi bạn thực sự muốn tự động giao dịch tiền thật; mọi trách nhiệm thuộc về bạn.
+
+**Điều kiện thực thi:** mode `LIVE` + `safety.live_execution_enabled=true` + `live_auto_state.json` armed & chưa hết hạn & không bị circuit breaker + `auto_cycle.enabled=true` + `auto_execute=true` + FCC healthy + verdict không bị veto + mọi risk gate pass. Nếu thiếu bất kỳ điều kiện nào, AUTO chỉ ghi audit block và **không gửi lệnh**.
+
+**Quy tắc quản lý vị thế:** app chỉ đọc/đóng/sửa các vị thế/lệnh có `magic == live.magic` (mặc định **20261224**). Vị thế của hệ thống khác (scalper magic 0…) chỉ hiển thị read-only, app **không bao giờ** đóng/sửa. BUY/SELL đã duyệt → mở lệnh thật kèm SL/TP bắt buộc (broker tự xử lý SL/TP); verdict CLOSE → đóng vị thế magic app của symbol; verdict ngược chiều → đóng vị thế magic app ngược chiều trước khi cân nhắc entry mới; HOLD/WAIT → không làm gì.
+
+**Risk gate deterministic cho LIVE AUTO** (không thể bị LLM xoá): whitelist symbol; spread filter; `live.max_volume` (lot size tính lại theo **equity thật** qua `risk.calc_lot`, không dùng equity PAPER); `live.max_risk_pct` + hard cap **≤ 1%**; SL bắt buộc + đúng hướng + TP bắt buộc; đếm `max_positions` và dedupe 1 vị thế magic app/symbol; `daily_loss_stop_pct`; `max_daily_trades`; ngưỡng `min_confidence` / `max_uncertainty` / `min_rr` / `vote_min_alignment` (lấy từ `risk.*` + genome tiến hóa đang active); FCC offline → không gửi lệnh; cooldown chống retry dồn dập sau lỗi broker.
+
+**Circuit breaker:** tự động **disarm + khoá LIVE AUTO hết ngày** (state `circuit_open=true`, `circuit_date=YYYY-MM-DD`) khi: chạm `live.daily_loss_stop_pct` (tính theo equity ngày), thua liên tiếp ≥ `live.max_consecutive_losses` (mặc định 2), hoặc lỗi liên tiếp ≥ `live.max_errors` (mặc định 5). Circuit tự mở khoá khi sang ngày mới; hoặc mở khoá thủ công bằng `POST /api/live/auto-disarm {"reset_circuit": true}` (reset cả streak/errors + baseline dừng lỗ ngày). Khi circuit đang khoá, `POST /api/live/auto/arm` trả **423** và UI hiện `KHÓA CIRCUIT BREAKER`.
+
+**Arm bền (persistent):** lưu `data/trading_web/live_auto_state.json` gồm `armed, armed_at, expires_at, armed_by, note` + circuit fields; TTL `live.auto_arm_ttl_sec` mặc định **604800s (7 ngày)**; giữ qua restart server tới khi hết hạn (lưu ý: mode vẫn reset về PAPER sau restart theo mặc định an toàn — cần chuyển lại mode LIVE để LIVE AUTO active). Hết hạn tự disarm + audit `live_auto_expired`. Mọi sự kiện arm/disarm/order/veto/block/close/trade/circuit đều ghi `data/trading_web/live_audit.jsonl` (event tiền tố `live_auto_*`).
+
+**Quy trình arm LIVE AUTO (API):**
+
+```powershell
+# 1) Bật cấu hình (làm 1 lần): sửa trading_web/config.json safety.live_execution_enabled=true
+#    hoặc env TRADING_WEB_LIVE_EXECUTION_ENABLED=1 rồi khởi động lại server.
+# 2) Chuyển mode LIVE (xác nhận 2 lớp)
+curl.exe -s -X POST http://127.0.0.1:8788/api/mode -H "Content-Type: application/json" ^
+  -d '{"mode":"LIVE","confirm_live":true,"confirm_risk":true,"confirm_phrase":"LIVE READ-ONLY"}'
+# 3) Arm LIVE AUTO (bền tới live.auto_arm_ttl_sec; cần confirm_auto_risk + đúng cụm từ)
+curl.exe -s -X POST http://127.0.0.1:8788/api/live/auto/arm -H "Content-Type: application/json" ^
+  -d '{"confirm_auto_risk":true,"confirm_live":true,"confirm_phrase":"XAC NHAN LIVE","note":"owner unattended"}'
+# 4) Bật vòng lặp AUTO (interval 30..600s, chọn symbol)
+curl.exe -s -X POST http://127.0.0.1:8788/api/auto -H "Content-Type: application/json" ^
+  -d '{"enabled":true,"interval_sec":60,"symbols":["XAUUSDc"]}'
+# 5) Kiểm tra trạng thái / performance / circuit breaker
+curl.exe -s http://127.0.0.1:8788/api/live/auto
+# 6) Dừng khẩn cấp
+curl.exe -s -X POST http://127.0.0.1:8788/api/live/auto/disarm -H "Content-Type: application/json" -d '{"reason":"owner_stop"}'
+```
+
+API `/api/live/auto/arm` trả **403** nếu `live_execution_enabled=false` hoặc chưa ở mode LIVE; **423** nếu circuit breaker đang khoá; **400** nếu thiếu `confirm_auto_risk=true` hoặc sai cụm từ `XAC NHAN LIVE`. Có thể gọi alias `GET /api/live/auto/status`; trạng thái LIVE AUTO cũng nằm trong `GET /api/live/status` (field `auto`) và `GET /api/state` (field `live_auto`, `live_performance`, `safety.live_auto_*`).
+
+**Cấu hình đề xuất thận trọng** (đặc biệt tài khoản nhỏ ~488–506 USC ≈ $4.9–5.1, XAUUSDc min lot 0.01, ATR ~3.4, tick_value 0.1/tick/1 lot):
+
+```json
+"live": {
+  "symbol_whitelist": ["XAUUSDc"],
+  "max_risk_pct": 0.75,
+  "hard_max_risk_pct": 1.0,
+  "daily_loss_stop_pct": 2.0,
+  "max_positions": 1,
+  "max_positions_per_symbol": 1,
+  "max_daily_trades": 3,
+  "max_spread_points": 250,
+  "max_volume": 0.01,
+  "magic": 20261224,
+  "auto_arm_ttl_sec": 604800,
+  "max_consecutive_losses": 2,
+  "max_errors": 3,
+  "order_retry_cooldown_sec": 120.0
+}
+```
+Lưu ý toán rủi ro thực tế: với equity ~506 USC, lot tối thiểu 0.01 XAUUSDc, mỗi $1 giá đi ngược ≈ 1 USC (1 lot ≈ 100 USC/$1). SL 1.5×ATR (~5.1) ≈ 5.1 USC ≈ **~1.0% equity** — sát/vượt hard cap 1%, nên LIVE AUTO có thể bị veto `lot_sizing: min_lot_exceeds_hard_risk_cap` nếu SL quá xa; với `max_risk_pct=0.75%` chỉ vào được khi SL ≲ 3.8 USC (ATR thấp) hoặc khi genome `default_sl_atr` về gần 1.0. **Khuyến nghị:** nạp thêm vốn (≥ ~$20–50) hoặc chỉ test trên tài khoản demo trước; không nới hard cap 1%; bắt đầu `max_volume=0.01`, `max_daily_trades=3`, `max_positions=1`.
+
+### 5C. Tự tiến hóa (Evolution Engine — Phase 4)
+
+- **Genome bounded** (lưu `data/trading_web/evolution.json` + lịch sử `evolution_history.jsonl`):
+  - `min_confidence` ∈ [0.50, 0.80] → override `risk.min_confidence` (gate confidence trong `risk.evaluate_risk`, dùng cho cả PAPER và LIVE).
+  - `max_uncertainty` ∈ [0.40, 0.75] → override `risk.max_uncertainty`.
+  - `min_rr` ∈ [1.2, 3.0] → override `risk.min_rr` (TP tối thiểu + clamp RR).
+  - `default_sl_atr` ∈ [1.0, 3.0] → override `risk.default_sl_atr` (SL mặc định theo ATR).
+  - `risk_pct` ∈ [0.25, 1.0] và **≤ hard_max_risk_pct** → override `risk.max_risk_pct` (risk %/lệnh + clamp).
+  - `vote_min_alignment` ∈ [0.5, 1.0] → gate `vote_alignment` trong `risk.evaluate_risk` (council votes phải cùng phe với action).
+  - Override được merge trong `TradingWebApp.risk_limits()` nên áp dụng thật cho verdict council (PAPER) và risk gate LIVE AUTO; bounds được clamp lại mỗi lần load/suggest.
+- **Evaluator replay**: đọc decision journal + outcomes đã đóng (features: confidence, uncertainty, rr, regime, vote_alignment, symbol; outcome: pnl_r/win), lọc theo genome ứng viên rồi tính expectancy_r, winrate, profit_factor, max_drawdown_r; outcome gần đây có trọng số cao hơn (`recency_decay`). `score = 0.6·expectancy_r + 0.3·winrate + 0.1·min(profit_factor, 3)`.
+- **Mutation & promotion**: mỗi cycle sinh `population_size` mutant bounded (RNG seed tất định `evolution.seed + generation`), cộng thêm đề xuất reflection đã bound (nếu có); chỉ promote genome tốt nhất nếu **có ≥ `evolution.min_samples` (mặc định 20) outcome đã đóng** và `score_candidate > score_active + promotion_margin`; ngược lại giữ nguyên. Mỗi cycle lưu `generation`, `params_before/after`, `score_before/after`, `n`, `reason`, danh sách candidates vào lịch sử.
+- **FCC reflection**: scheduler server-side (timer + outcome counter) tự chạy async mỗi `reflection_every_outcomes` outcome mới hoặc mỗi `reflection_interval_sec` (4h); tóm tắt decisions/outcomes gần đây + active genome + lessons, gọi FCC qua `client.complete_json` để sinh bài học tiếng Việt ngắn + gợi ý tham số; gợi ý bị **validate/bound** vào giới hạn (không bao giờ ra ngoài bounds; `risk_pct ≤ 1%`), chỉ là candidate cho evaluator — không tự promote. Bài học lưu vào memory (`council/evolution_lessons.jsonl`) và được chèn vào prompt analyst (`EVOLUTION_LESSONS`) trong `council.build_context_text`. FCC offline/lỗi/JSON sai → fail-closed skip, không raise, không block AUTO.
+- **Tắt/bật**: `evolution.enabled` (mặc định `true`) hoặc env `TRADING_WEB_EVOLUTION_ENABLED=0`. API: `GET /api/evolution`, `POST /api/evolution/cycle`, `POST /api/evolution/reflect` (thủ công). State cũng có trong `GET /api/state` field `evolution`; UI tab **Tiến hóa & LIVE AUTO** refresh qua SSE.
+- **Giới hạn an toàn**: tiến hóa chỉ đổi tham số trong bounds cố định, không thể nới hard cap rủi ro, không đổi magic, không tắt risk gate/circuit breaker, không đặt lệnh trực tiếp.
 
 - **FCC/backend offline → fail-closed WAIT**: `council.run_council` trả verdict `WAIT`, `lot=0`, `risk.veto=true`, `fcc.healthy=false`; UI hiện badge đỏ `FCC OFFLINE · FAIL-CLOSED WAIT` + banner; nút vào lệnh PAPER bị tắt. Backend mất kết nối → banner đỏ `MẤT KẾT NỐI BACKEND`. AUTO gặp FCC lỗi liên tiếp sẽ tăng backoff (15s → 30s → … tối đa 300s) và không spam FCC.
 - **Risk Manager deterministic veto** (`risk.py`): equity>0, daily loss stop, spread filter, max positions, max daily trades, confidence/uncertainty, council conflict/opposes, SL/TP geometry & ATR bounds, risk % + hard cap 1%, lot sizing từ broker metadata. LLM chỉ được *thêm* veto, không bao giờ xóa veto deterministic. Spread XAUUSDc thực tế ~200 pts ≤ ngưỡng 350 pts (config `risk_by_symbol`), BTC ≤ 1500 pts.
@@ -207,8 +297,14 @@ Adapter trong `existing_systems.py` **chống lỗi tuyệt đối**: thiếu fi
 | POST | `/api/live/order` | `{token, symbol, side, volume, sl, tp?, comment?}` — **403** nếu tắt/sai token/không ở LIVE; **400** nếu vi phạm risk gate; **502** nếu broker từ chối; **200** kèm ticket khi broker khớp |
 | POST | `/api/live/close` | `{token, ticket}` đóng 1 vị thế thật |
 | POST | `/api/live/close_all` | `{token, confirm:true, symbol?}` đóng tất cả vị thế thật (lọc magic của app) |
+| GET | `/api/live/auto` (alias `/api/live/auto/status`) | Trạng thái LIVE AUTO bền: `enabled, mode, armed, active, armed_at, expires_at/expires_at_iso, remaining_sec, ttl_sec, armed_by, note, status_label (TẮT/ĐÃ ARM/KHÓA CIRCUIT BREAKER), circuit_breaker{open,reason,date,...}, can_arm, arm_blocked_reason, magic, risk_gates, performance{...}, audit_tail[]` |
+| POST | `/api/live/auto/arm` (alias `/api/live/auto-arm`) | `{confirm_auto_risk:true, confirm_phrase:"XAC NHAN LIVE", confirm_live?:true, note?}` → **403** nếu LIVE execution tắt hoặc chưa mode LIVE; **423** nếu circuit breaker đang khoá; **400** thiếu xác nhận/sai cụm từ; **200** lưu `live_auto_state.json` (TTL `live.auto_arm_ttl_sec`) + audit `live_auto_armed` |
+| POST | `/api/live/auto/disarm` (alias `/api/live/auto-disarm`) | `{reason?, reset_circuit?:true}` → disarm LIVE AUTO ngay; `reset_circuit:true` mở khoá circuit breaker + reset streak/errors + baseline dừng lỗ ngày; audit `live_auto_disarmed` |
+| GET | `/api/evolution` | Trạng thái evolution: `enabled, generation, active_genome, bounds, lessons, pending_suggestions, last_cycle, last_reflection, recent_changes, stats{total,wins,losses,winrate,expectancy_r,max_drawdown_r,per_symbol,per_regime}, active_metrics, samples, risk_overrides` |
+| POST | `/api/evolution/cycle` | Chạy 1 evaluator cycle thủ công (mutate → evaluate → promote nếu đủ mẫu + vượt margin), trả `generation, promoted, reason, n, score_before/after, params_before/after, candidates` |
+| POST | `/api/evolution/reflect` | Gọi FCC reflection ngay (đồng bộ); fail-closed trả `{ok:false, reason}` nếu FCC offline/lỗi; không bao giờ đặt lệnh |
 
-Ghi chú: `GET /api/state` trả thêm `auto` (enabled/interval/symbols/next_cycle_at/countdown/backoff), `live` (status + audit tail), `safety` (cờ LIVE execution + phrase), `account.live_orders`, `council.history` (50), `council.job` (tiến độ), `journal` (stats ký ức), và từ Phase 3: **`structure`** (cấu trúc nến đóng của symbol đang xem), **`watchlist`** (quotes + sparkline), **`performance`** (analytics PAPER), **`ask`** (`min_interval_sec`, câu hỏi/trả lời gần nhất). Các endpoint cũ giữ nguyên hợp đồng (chỉ thêm trường mới).
+Ghi chú: `GET /api/state` trả thêm `auto` (enabled/interval/symbols/next_cycle_at/countdown/backoff), `live` (status + audit tail + `auto`), `safety` (cờ LIVE execution + phrase + `live_auto_*`), `account.live_orders`, `council.history` (50), `council.job` (tiến độ), `journal` (stats ký ức), và từ Phase 3: **`structure`** (cấu trúc nến đóng của symbol đang xem), **`watchlist`** (quotes + sparkline), **`performance`** (analytics PAPER), **`ask`** (`min_interval_sec`, câu hỏi/trả lời gần nhất); từ Phase 4: **`live_auto`** (trạng thái LIVE AUTO + performance LIVE riêng), **`live_performance`** (wins/losses/winrate/PnL/expectancy/today/circuit), **`evolution`** (genome/generation/lessons/stats per symbol+regime). Các endpoint cũ giữ nguyên hợp đồng (chỉ thêm trường mới).
 
 Ví dụ:
 
@@ -233,9 +329,17 @@ $env:TRADING_WEB_LIVE_SMOKE="1"; python -m unittest trading_web.tests.test_tradi
 
 Bộ test Phase 2 (`trading_web/tests/test_phase2.py`) bao phủ: auto config (biên 30–600s + lưu/khôi phục), scheduler AUTO mở vị thế PAPER theo verdict, chặn vượt max_positions / trùng decision, HOLD đóng vị thế (COUNCIL_HOLD) + outcome/lesson + liên kết decision history, SL/TP auto-close + streak/winrate/R, persistence sau restart (paper/equity/verdict/memory/auto config), FCC offline backoff/cooldown, dedupe chống chạy trùng, LIVE endpoints trả 403 khi tắt, env bật tắt, arm cần 2 cờ + đúng cụm từ + chế độ LIVE, token sai/hết hạn bị chặn, toàn bộ risk gate (whitelist, SL bắt buộc, volume cap, spread, max positions, daily loss stop, max risk %, SL/TP geometry), mock broker nhận lệnh/đóng lệnh đúng 1 lần + audit log, adapter `LiveBroker` bọc protocol subprocess MT5 + snapshot lỗi an toàn, lịch sử quyết định 50 + chi tiết agent + outcome, đếm dòng `agi_memory.jsonl`/`agi_council_feed.jsonl`, HTTP `/api/auto`, `/api/live/*` 403, `/api/state` mới. **Mọi test dùng mock broker — tuyệt đối không gửi lệnh thật.**
 
+Bộ test Phase 4 (`trading_web/tests/test_phase4.py`) bao phủ (mọi test LIVE dùng `LiveAutoMockBroker`, **không gửi lệnh thật**, PAPER stats tách biệt): 403 auto-arm khi LIVE execution tắt; 403 khi mode PAPER; 400 khi thiếu `confirm_auto_risk`/sai cụm từ; arm bền ghi đủ field `live_auto_state.json` + audit arm/disarm; persistence qua restart; hết hạn TTL tự disarm + audit `live_auto_expired`; circuit breaker do streak lỗi chặn arm (423) và reset thủ công; AUTO loop LIVE+armed đặt lệnh mock đúng `magic`, SL/TP bắt buộc, đúng volume cap; risk veto (volume cap) chặn + audit lý do; dedupe 1 vị thế/symbol; **không bao giờ đóng/sửa vị thế magic 0 của EA khác**, CLOSE chỉ đóng ticket magic app; circuit breaker dừng lỗ ngày tự disarm/khoá; circuit breaker chuỗi thua 2 lệnh (fallback quote + deal history) tự disarm/khoá; tracking performance LIVE riêng (win/loss/winrate/PnL/expectancy/today PnL/trades); FCC offline không gửi lệnh; retry cooldown chống loop; quá nhiều lỗi trip circuit `too_many_errors`; disarm/expiry ngăn lệnh; PAPER mode vẫn chỉ mở lệnh PAPER; hard risk cap ≤1%; HTTP `/api/live/auto*`, `/api/evolution*`, state fields, audit; evolution genome bounds/validation/clamp + `risk_pct ≤ hard_max`; mutation bounded + deterministic seed; evaluator replay (filter theo genome, recency weighting, per-symbol/regime, max drawdown) + min-sample guard (≥20, không promote, vẫn log history); promotion chỉ khi vượt margin + log params/score/n/reason + persistence/restore; LLM reflection mocked FCC parse lessons + suggestions clamp bounds + lưu memory/evolution history + xuất hiện trong prompt analyst + fail-closed offline/error; pending suggestions chỉ promote qua evaluator; genome override áp dụng thật vào `risk_limits`/`evaluate_risk`/LIVE gates; scheduler tick async reflection + timer cycle + toggle `evolution.enabled=false`; evolution không có side effect lên broker/live audit.
+
 Bộ test Phase 3 (`trading_web/tests/test_phase3.py`) bao phủ: tính cấu trúc (fractal swings, BOS/CHoCH, supply/demand zones, ATR/volatility, **không lookahead** — sửa nến cuối không đổi swing/event đã xác nhận, cửa sổ nến đóng bỏ nến đang hình thành, shape `/api/structure` + `/api/candles.structure`), performance analytics (winrate, PnL, avg R, profit factor, max drawdown, streak, per-symbol), systems aggregation (cards/status/exposure/feeds/accounts + thiếu file vẫn an toàn + `/api/systems`), watchlist state shape, SSE `/api/stream?once=1`, **ask AGI với FCC mock** (202 + poll, prompt grounded có giá/chỉ báo/cấu trúc/risk/vị thế, lưu history, rate-limit 429, offline fail-closed, **không mở lệnh/không gọi broker/không ghi live audit**), journal filter/search/pagination + outcome link + `/api/journal.csv`, safety (LIVE vẫn tắt mặc định, `/api/live/*` trả 403).
 
-Bằng chứng lưu trong `docs/evidence/` (Phase 3):
+Bằng chứng Phase 4 lưu trong `docs/evidence/`:
+- `phase4_unit_tests.txt` — output toàn bộ pytest/unittest (Phase 4 + regression; live smoke skipped)
+- `phase4_http_smoke.txt` / `phase4_smoke_*.json` — smoke trên port 8789: health, state (live_auto/live_performance/evolution), `/api/live/auto`, `/api/evolution`, `/api/live/positions` (MT5 read-only thật), auto-arm 403 khi tắt, evolution cycle, reflect FCC thật (nếu khả dụng)
+- `phase4_live_auto_1366.png`, `phase4_live_auto_1920.png`, `phase4_evolution_1366.png`, `phase4_evolution_1920.png` — screenshot panel LIVE AUTO + tab Tiến hóa
+- `phase4_report.md` — báo cáo tổng hợp Phase 4 (files, tests, live smoke, config/API để bật LIVE AUTO an toàn, risks/blockers)
+
+Bằng chứng Phase 3 lưu trong `docs/evidence/` (Phase 3):
 - `phase3_unit_tests.txt` — output toàn bộ pytest/unittest (56+ passed, live smoke skipped)
 - `phase3_http_smoke.txt` / `phase3_smoke_*.json` — smoke HTTP trên port 8789: health, state, structure, watchlist, systems, journal, journal.csv, ask (mock/live FCC), SSE
 - `phase3_ask_live.txt` — smoke `/api/ask` với FCC :8082 thật nếu khả dụng
@@ -265,17 +369,20 @@ trading_web/
   systems_view.py      # Phase 3: aggregate cards/exposure/feeds cho tab "Hệ thống"
   advisor.py           # Phase 3: grounded prompt builder cho "Hỏi AGI" (read-only)
   paper.py             # PaperBroker: positions, orders, SL/TP monitor, close_symbol, equity curve, stats (+ all_closed/all_equity_curve)
-  config.json          # cấu hình app (port, symbols, models, risk, auto_cycle, safety, live, sources, watchlist, stream, ask)
-  onchart_bridge/      # vendored từ onchart_agi/bridge @ 2cfa030 + PROVENANCE.md (memory.py mở rộng Phase 2)
+  live_auto.py         # Phase 4: persistent LIVE AUTO arm/circuit state, deterministic live-auto guards, sizing theo equity thật, live-only performance summary, deal history
+  evolution.py         # Phase 4: bounded strategy genome, replay evaluator, seeded mutation, promotion guard, FCC reflection lessons, scheduler tick
+  config.json          # cấu hình app (port, symbols, models, risk, auto_cycle, safety, live, evolution, sources, watchlist, stream, ask)
+  onchart_bridge/      # vendored từ onchart_agi/bridge @ 2cfa030 + PROVENANCE.md (memory.py mở rộng Phase 2/4, risk.py vote_alignment, council.py EVOLUTION_LESSONS)
   skills/              # 5 SKILL.md prompts của hội đồng (vendored)
   static/              # index.html, styles.css, app.js, favicon.svg (no-build, no-CDN)
   tests/test_trading_web.py    # Phase 1
   tests/test_phase2.py         # Phase 2
   tests/test_phase3.py         # Phase 3
+  tests/test_phase4.py         # Phase 4 (LIVE AUTO mock + evolution)
   README.md
 ```
 
-State runtime mặc định ở `data/trading_web/` (gitignored): `paper.json`, `auto_config.json`, `latest_verdicts.json`, `live_audit.jsonl`, `live_day_state.json`, `ask_history.jsonl`, `logs/app.log`, `council/decisions.jsonl`, `outcomes.jsonl`, `events.jsonl`, `day_state.json`.
+State runtime mặc định ở `data/trading_web/` (gitignored): `paper.json`, `auto_config.json`, `latest_verdicts.json`, `live_audit.jsonl`, `live_day_state.json`, `ask_history.jsonl`, `logs/app.log`, `council/decisions.jsonl`, `outcomes.jsonl`, `events.jsonl`, `day_state.json`, và từ Phase 4: `live_auto_state.json` (armed/armed_at/expires_at/armed_by/note + circuit breaker), `live_performance.json` (open/closed live trades + day counters), `evolution.json`, `evolution_history.jsonl`, `council/evolution_lessons.jsonl`.
 
 ---
 

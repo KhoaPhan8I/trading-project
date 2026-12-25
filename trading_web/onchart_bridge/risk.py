@@ -222,7 +222,19 @@ def evaluate_risk(
             veto_reasons.append(f"council_opposes: bear({bear:.2f}) > bull({bull:.2f})")
         if action == "SELL" and bull > bear:
             veto_reasons.append(f"council_opposes: bull({bull:.2f}) > bear({bear:.2f})")
-        votes["agent_alignment"] = round((bull - bear) if action == "BUY" else (bear - bull), 4)
+        alignment = round((bull - bear) if action == "BUY" else (bear - bull), 4)
+        votes["agent_alignment"] = alignment
+        # Optional genome gate: require votes to align with the trade side.
+        if rcfg.get("vote_min_alignment") is not None:
+            try:
+                min_align = float(rcfg.get("vote_min_alignment"))
+            except (TypeError, ValueError):
+                min_align = None
+            if min_align is not None:
+                check("vote_alignment", alignment >= min_align,
+                      f"alignment={alignment:.2f} min={min_align:.2f}", block_entry=False)
+                if alignment < min_align:
+                    veto_reasons.append(f"low_vote_alignment: alignment={alignment:.2f} min={min_align:.2f}")
 
     # ---- SL / TP geometry & ATR bounds ----
     ref_price = ask if action == "BUY" else bid

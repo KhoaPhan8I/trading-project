@@ -1,0 +1,13 @@
+{
+ "ok": true,
+ "lessons": [
+  "Chưa có giao dịch nào (total=0), nên chưa thể đánh giá hiệu quả của genome hiện tại.",
+  "Không có dữ liệu thắng/thua, expectancy hay drawdown để rút ra bài học định lượng.",
+  "Bất kỳ tinh chỉnh tham số nào lúc này đều là phỏng đoán, không có bằng chứng."
+ ],
+ "suggestions_bounded": {},
+ "clamped": [],
+ "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+ "generation": 0,
+ "note": "suggestions are candidates only; promotion governed by evaluator + min samples"
+}

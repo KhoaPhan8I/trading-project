@@ -33,7 +33,14 @@
       "demo_vol_atr": 0.0022
     }
   ],
-  "timeframes": ["M1", "M5", "M15", "M30", "H1", "H4"],
+  "timeframes": [
+    "M1",
+    "M5",
+    "M15",
+    "M30",
+    "H1",
+    "H4"
+  ],
   "paper": {
     "initial_balance": 10000.0,
     "currency": "USD"
@@ -84,8 +91,12 @@
     "default_sl_atr": 1.5
   },
   "risk_by_symbol": {
-    "XAUUSDc": {"max_spread_points": 350},
-    "BTCUSDc": {"max_spread_points": 1500}
+    "XAUUSDc": {
+      "max_spread_points": 350
+    },
+    "BTCUSDc": {
+      "max_spread_points": 1500
+    }
   },
   "memory": {
     "max_decisions": 200,
@@ -94,7 +105,10 @@
     "recall_k": 4
   },
   "skills_dir": "skills",
-  "watchlist": ["XAUUSDc", "BTCUSDc"],
+  "watchlist": [
+    "XAUUSDc",
+    "BTCUSDc"
+  ],
   "stream": {
     "interval_sec": 2.0,
     "max_seconds": 120.0
@@ -118,12 +132,18 @@
     "paper_default": true
   },
   "live": {
-    "symbol_whitelist": ["XAUUSDc", "BTCUSDc"],
+    "symbol_whitelist": [
+      "XAUUSDc",
+      "BTCUSDc"
+    ],
     "max_risk_pct": 0.5,
     "daily_loss_stop_pct": 3.0,
     "max_positions": 2,
     "max_spread_points": 350,
-    "max_spread_points_by_symbol": {"XAUUSDc": 350, "BTCUSDc": 1500},
+    "max_spread_points_by_symbol": {
+      "XAUUSDc": 350,
+      "BTCUSDc": 1500
+    },
     "max_volume": 1.0,
     "magic": 20261224,
     "deviation": 20,
@@ -131,11 +151,19 @@
     "timeout_sec": 12.0,
     "snapshot_cache_ttl_sec": 3.0,
     "backoff_base_sec": 15.0,
-    "backoff_max_sec": 300.0
+    "backoff_max_sec": 300.0,
+    "auto_arm_ttl_sec": 604800,
+    "max_positions_per_symbol": 1,
+    "max_daily_trades": 5,
+    "max_consecutive_losses": 2,
+    "max_errors": 5,
+    "order_retry_cooldown_sec": 60.0
   },
   "mt5": {
     "enabled": true,
-    "python_candidates": ["C:\\Python314\\python.exe"],
+    "python_candidates": [
+      "C:\\Python314\\python.exe"
+    ],
     "probe_timeout_sec": 10.0,
     "cache_ttl_sec": 2.0
   },
@@ -149,5 +177,21 @@
       "laya": "http://127.0.0.1:8090/health",
       "bridge": "http://127.0.0.1:8099/health"
     }
+  },
+  "evolution": {
+    "enabled": true,
+    "min_samples": 20,
+    "population_size": 4,
+    "mutation_scale": 1.0,
+    "promotion_margin": 0.05,
+    "cycle_interval_sec": 1800,
+    "cycle_every_outcomes": 20,
+    "reflection_interval_sec": 14400,
+    "reflection_every_outcomes": 10,
+    "history_limit": 500,
+    "lessons_limit": 20,
+    "recency_decay": 0.97,
+    "max_tokens": 700,
+    "timeout_sec": 30.0
   }
 }

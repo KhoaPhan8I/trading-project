@@ -85,10 +85,12 @@ class MemoryStore:
         self.outcomes_path = os.path.join(state_dir, "outcomes.jsonl")
         self.events_path = os.path.join(state_dir, "events.jsonl")
         self.day_state_path = os.path.join(state_dir, "day_state.json")
+        self.evolution_lessons_path = os.path.join(state_dir, "evolution_lessons.jsonl")
         self._lock = threading.RLock()
         self._decisions: List[Dict[str, Any]] = _read_jsonl(self.decisions_path)
         self._outcomes: List[Dict[str, Any]] = _read_jsonl(self.outcomes_path)
         self._events: List[Dict[str, Any]] = _read_jsonl(self.events_path)
+        self._evolution_lessons: List[Dict[str, Any]] = _read_jsonl(self.evolution_lessons_path)
         self._day_state: Dict[str, Any] = self._load_day_state()
 
     # ------------------------- decisions -------------------------
@@ -108,6 +110,16 @@ class MemoryStore:
                 "model": a.get("model", ""), "latency_ms": a.get("latency_ms", 0),
                 "ok": bool(a.get("ok", True)), "error": a.get("error"),
             })
+        votes = verdict.get("votes") if isinstance(verdict.get("votes"), dict) else {}
+        alignment = votes.get("agent_alignment")
+        if alignment is None and votes:
+            try:
+                bull = float(votes.get("bull", 0.0) or 0.0)
+                bear = float(votes.get("bear", 0.0) or 0.0)
+                act = str(verdict.get("action") or verdict.get("side") or "").upper()
+                alignment = (bull - bear) if act == "BUY" else ((bear - bull) if act == "SELL" else 0.0)
+            except (TypeError, ValueError):
+                alignment = None
         return {
             "ts": _now_iso(),
             "id": verdict.get("id"),
@@ -132,6 +144,14 @@ class MemoryStore:
             "latency_ms": verdict.get("latency_ms"),
             "model_used": fcc.get("model_used"),
             "bar_time": verdict.get("bar_time"),
+            "features": {
+                "confidence": verdict.get("confidence"),
+                "uncertainty": verdict.get("uncertainty"),
+                "rr": risk.get("rr"),
+                "regime": verdict.get("regime"),
+                "vote_alignment": alignment,
+                "symbol": verdict.get("symbol"),
+            },
             # Phase 2 transparency fields (full per-agent / risk / execution details)
             "proposed": verdict.get("proposed"),
             "votes": verdict.get("votes"),
@@ -240,6 +260,28 @@ class MemoryStore:
         """Recent outcome rows carrying a derived lesson (newest first)."""
         with self._lock:
             rows = [dict(o) for o in self._outcomes[-limit:] if o.get("lesson")]
+        return list(reversed(rows))
+
+    # ------------------------- evolution lessons (LLM reflection) -------------------------
+    def add_evolution_lessons(self, rows: List[Dict[str, Any]], keep: int = 100) -> None:
+        if not rows:
+            return
+        with self._lock:
+            for r in rows:
+                if isinstance(r, dict) and r.get("lesson"):
+                    row = dict(r)
+                    row.setdefault("ts", _now_iso())
+                    self._evolution_lessons.append(row)
+            self._evolution_lessons = self._evolution_lessons[-keep:]
+            try:
+                _write_jsonl_trimmed(self.evolution_lessons_path, self._evolution_lessons, keep)
+            except OSError:
+                pass
+
+    def evolution_lessons(self, limit: int = 8) -> List[Dict[str, Any]]:
+        """Latest evolution lessons (newest first) — fed into analyst prompts."""
+        with self._lock:
+            rows = [dict(r) for r in self._evolution_lessons[-max(1, limit):]]
         return list(reversed(rows))
 
     def recall(self, symbol: str = "", side: str = "", regime: str = "", k: Optional[int] = None) -> List[Dict[str, Any]]:

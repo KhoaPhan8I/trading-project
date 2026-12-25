@@ -1,0 +1,49 @@
+{
+ "kind": "generation",
+ "generation": 0,
+ "promoted": false,
+ "reason": "min_samples_not_met",
+ "n": 0,
+ "min_samples": 20,
+ "params_before": {
+  "min_confidence": 0.55,
+  "max_uncertainty": 0.6,
+  "min_rr": 1.5,
+  "default_sl_atr": 1.5,
+  "risk_pct": 0.5,
+  "vote_min_alignment": 0.5
+ },
+ "params_after": {
+  "min_confidence": 0.55,
+  "max_uncertainty": 0.6,
+  "min_rr": 1.5,
+  "default_sl_atr": 1.5,
+  "risk_pct": 0.5,
+  "vote_min_alignment": 0.5
+ },
+ "score_before": -999.0,
+ "score_after": -999.0,
+ "metrics_before": {
+  "n": 0,
+  "n_total": 0,
+  "expectancy_r": 0.0,
+  "winrate": 0.0,
+  "profit_factor": 0.0,
+  "score": -999.0,
+  "total_r": 0.0,
+  "max_drawdown_r": 0.0,
+  "skipped": 0
+ },
+ "metrics_after": {
+  "n": 0,
+  "n_total": 0,
+  "expectancy_r": 0.0,
+  "winrate": 0.0,
+  "profit_factor": 0.0,
+  "score": -999.0,
+  "total_r": 0.0,
+  "max_drawdown_r": 0.0,
+  "skipped": 0
+ },
+ "ok": true
+}

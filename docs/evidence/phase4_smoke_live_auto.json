@@ -1,0 +1,95 @@
+{
+ "ok": true,
+ "enabled": false,
+ "mode": "PAPER",
+ "armed": false,
+ "active": false,
+ "armed_at": null,
+ "armed_at_iso": null,
+ "expires_at": null,
+ "expires_at_iso": null,
+ "remaining_sec": 0,
+ "ttl_sec": 604800,
+ "armed_by": null,
+ "note": "",
+ "last_expired_at": null,
+ "circuit_breaker": {
+  "open": false,
+  "reason": null,
+  "date": null,
+  "tripped_at": null,
+  "locked_for_day": false
+ },
+ "can_arm": false,
+ "arm_blocked_reason": "LIVE EXECUTION đang tắt để an toàn (live_execution_enabled=false).",
+ "status_label": "TẮT",
+ "magic": 20261224,
+ "confirm_phrase_required": "XAC NHAN LIVE",
+ "requires_confirm_auto_risk": true,
+ "risk_gates": {
+  "symbol_whitelist": [
+   "XAUUSDc",
+   "BTCUSDc"
+  ],
+  "max_risk_pct": 0.5,
+  "hard_max_risk_pct": 1.0,
+  "daily_loss_stop_pct": 3.0,
+  "max_positions": 2,
+  "max_positions_per_symbol": 1,
+  "max_spread_points": 350.0,
+  "max_volume": 1.0,
+  "max_daily_trades": 5,
+  "max_consecutive_losses": 2,
+  "max_errors": 5,
+  "order_retry_cooldown_sec": 60.0,
+  "magic": 20261224
+ },
+ "performance": {
+  "closed": 0,
+  "open": 0,
+  "trades": 0,
+  "wins": 0,
+  "losses": 0,
+  "be": 0,
+  "winrate": 0.0,
+  "total_pnl": 0,
+  "total_pnl_r": 0,
+  "total_r": 0,
+  "expectancy_r": 0.0,
+  "expectancy": 0.0,
+  "profit_factor": 0.0,
+  "max_drawdown_r": 0.0,
+  "consecutive_losses": 0,
+  "errors": 0,
+  "today": {
+   "date": "2026-12-25",
+   "trades": 0,
+   "pnl": 0.0,
+   "realized_pnl": 0.0
+  },
+  "today_trades": 0,
+  "today_pnl": 0.0,
+  "day_pl": 0.0,
+  "currency": "",
+  "open_tickets": [],
+  "open_symbols": [],
+  "updated_at": "2026-12-25T03:34:39+00:00",
+  "circuit_breaker": {
+   "open": false,
+   "reason": null,
+   "date": null,
+   "tripped_at": null,
+   "locked_for_day": false
+  }
+ },
+ "audit_tail": [
+  {
+   "id": "au_fd0c2f8ef5",
+   "ts": "2026-12-25T03:34:57+00:00",
+   "event": "live_auto_arm_rejected_disabled",
+   "data": {
+    "reason": "live_execution_enabled=false"
+   }
+  }
+ ]
+}
