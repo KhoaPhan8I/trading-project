@@ -34,6 +34,11 @@ def _num(v: Any, default: float = 0.0) -> float:
         return default
 
 
+def _txt(v: Any, limit: int) -> str:
+    # one line: the chart canvas renders raw line breaks as glyph boxes
+    return " ".join(str(v or "").split())[:limit]
+
+
 def new_decision_id() -> str:
     return f"dec_{int(time.time() * 1000)}_{uuid.uuid4().hex[:6]}"
 
@@ -57,8 +62,8 @@ def validate_analyst(obj: Any) -> Dict[str, Any]:
     factors = obj.get("key_factors")
     if not isinstance(factors, list):
         factors = []
-    factors = [str(x)[:160] for x in factors[:5]]
-    rationale = str(obj.get("rationale", "") or "")[:400]
+    factors = [_txt(x, 160) for x in factors[:5]]
+    rationale = _txt(obj.get("rationale"), 400)
     return {
         "stance": stance,
         "confidence": round(confidence, 4),
@@ -100,7 +105,7 @@ def validate_judge(obj: Any) -> Dict[str, Any]:
         "sl": _num(obj.get("sl"), 0.0),
         "tp": _num(obj.get("tp"), 0.0),
         "risk_pct": _clamp(obj.get("risk_pct"), 0.0, 100.0, 0.0),
-        "rationale": str(obj.get("rationale", "") or "")[:500],
+        "rationale": _txt(obj.get("rationale"), 500),
     }
     return out
 
@@ -113,8 +118,8 @@ def validate_risk_llm(obj: Any) -> Dict[str, Any]:
         reasons = []
     return {
         "veto": bool(obj.get("veto", False)),
-        "reasons": [str(r)[:200] for r in reasons[:5]],
-        "notes": str(obj.get("notes", "") or "")[:300],
+        "reasons": [_txt(r, 200) for r in reasons[:5]],
+        "notes": _txt(obj.get("notes"), 300),
     }
 
 

@@ -253,7 +253,7 @@ private:
          DrawBar(bar_x,y4+S(2),bar_w,S(8),frac,bar_clr);
         }
       if(!st.bridge_online && st.status_msg!="")
-         TextOut(W-S(14),S(8),FitText(st.status_msg,7.3,S(150)),C_BEAR(),7.3,TA_RIGHT|TA_TOP);
+         TextOut(W-S(104),S(8),FitText(st.status_msg,7.3,W-S(104)-S(124)),C_BEAR(),7.3,TA_RIGHT|TA_TOP);
      }
 
    // ---- expanded body ----
@@ -272,7 +272,7 @@ private:
       int label_x=S(14);
       int bar_x=S(92);
       int right_col_x=S(304);
-      int bar_w=right_col_x-S(92)-S(14);
+      int bar_w=right_col_x-S(92)-S(48);
       if(bar_w<S(60)) bar_w=S(60);
       double bull=0,bear=0,neutral=0;
       int bc=0,ec=0,nc=0;
@@ -339,7 +339,7 @@ private:
               unc>0.6 ? C_WARN() : C_MUTED(),7.2);
 
       // ================= ACTION SECTION =================
-      int ay=S(236);
+      int ay=S(240);
       m_canvas.FillRectangle(S(12),ay-S(10),W-S(12),ay-S(9),div);
       string action="WAIT";
       if(st.has_verdict)
@@ -367,12 +367,15 @@ private:
                  C_TEXT(),8.6,TA_LEFT|TA_TOP,FW_BOLD);
          TextOut(ix,ay+S(16),StringFormat("TP %s · Lot %s",DoubleToString(st.verdict.tp,2),
                                           DoubleToString(st.verdict.lot,2)),C_TEXT(),8.6,TA_LEFT|TA_TOP,FW_BOLD);
-         TextOut(ix,ay+S(31),StringFormat("Rủi ro %.2f%% · RR",st.verdict.risk_pct),C_MUTED(),7.8);
+         TextOut(ix,ay+S(31),StringFormat("Rủi ro %.2f%% · RR %.1f",st.verdict.risk_pct,st.verdict.rr),C_MUTED(),7.8);
         }
       else if(st.has_verdict)
         {
          TextOut(ix,ay+2,FitText(st.verdict.summary,8.2,iw),C_TEXT(),8.2,TA_LEFT|TA_TOP,FW_BOLD);
-         TextOut(ix,ay+S(20),FitText("SL "+DoubleToString(st.verdict.sl,2)+" · TP "+DoubleToString(st.verdict.tp,2),7.8,iw),C_MUTED(),7.8);
+         if(st.paper_note!="")
+            TextOut(ix,ay+S(20),FitText(st.paper_note,7.8,iw),C_MUTED(),7.8);
+         else if(st.verdict.sl>0 || st.verdict.tp>0)
+            TextOut(ix,ay+S(20),FitText("SL "+DoubleToString(st.verdict.sl,2)+" · TP "+DoubleToString(st.verdict.tp,2),7.8,iw),C_MUTED(),7.8);
         }
       else
         {
@@ -638,7 +641,7 @@ public:
      {
       int W=PanelW(chart_w);
       int max_lines=AGI_PANEL_FEED_MAX;
-      int fixed_bottom=S(444);
+      int fixed_bottom=S(448);
       int avail=chart_h-m_y-fixed_bottom;
       int line_h=S(15);
       int feed_lines=(line_h>0) ? (avail/line_h) : 4;

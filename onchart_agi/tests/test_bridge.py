@@ -169,6 +169,12 @@ class TestSchema(unittest.TestCase):
         self.assertEqual(len(r["rationale"]), 400)
         self.assertEqual(len(r["key_factors"]), 5)
 
+    def test_llm_text_is_single_line(self):
+        r = schema.validate_analyst({"rationale": "1) buy\n2) hold\t\r\nnext", "key_factors": ["a\nb"]})
+        self.assertEqual(r["rationale"], "1) buy 2) hold next")
+        self.assertEqual(r["key_factors"], ["a b"])
+        self.assertEqual(schema.validate_judge({"action": "WAIT", "rationale": "wait\nnow"})["rationale"], "wait now")
+
     def test_unknown_stance_neutral(self):
         self.assertEqual(schema.validate_analyst({"stance": "??"})["stance"], "NEUTRAL")
 
@@ -590,7 +596,9 @@ class TestServerIntegration(TempStateMixin, unittest.TestCase):
             with _OPENER.open(req, timeout=5) as resp:
                 return resp.status, json.loads(resp.read().decode("utf-8"))
         except urllib.error.HTTPError as exc:
-            return exc.code, json.loads(exc.read().decode("utf-8"))
+            payload = json.loads(exc.read().decode("utf-8"))
+            exc.close()
+            return exc.code, payload
 
     def _wait_decision(self, symbol="XAUUSDc", tf="M5", timeout=5.0):
         deadline = time.time() + timeout

@@ -2,7 +2,7 @@
 
 Hệ thống AGI auto-trading **hoàn toàn trên chart MT5**: một Expert Advisor duy nhất vẽ **trung tâm điều khiển CCanvas** (HUD, phiếu bầu hội đồng, thước đo tự tin, đường vốn, nhật ký sự kiện, nút bấm trên chart), gọi **bridge localhost** (`127.0.0.1:8099`), bridge gọi **FCC gateway** (`127.0.0.1:8082`) để chạy **Hội đồng AGI đa tác tử** (Trend/Structure, Momentum/Volatility, Context/Sentiment, Risk Manager có quyền phủ quyết, Execution Trader). Không có web/HTML dashboard. Mặc định **PAPER** (mô phỏng), **LIVE phải xác nhận kép** trên chart.
 
-> ⚠️ Mặc định luôn là PAPER. Không tự đặt lệnh thật nếu chưa bấm xác nhận LIVE 2 bước. Hệ thống đã được test bằng unit test (45 test) + gọi FCC thật (xem `docs/evidence/`). Chưa gắn lên tài khoản live trong quá trình phát triển.
+> ⚠️ Mặc định luôn là PAPER. Không tự đặt lệnh thật nếu chưa bấm xác nhận LIVE 2 bước. Hệ thống đã được test bằng unit test (46 test) + gọi FCC thật (xem `docs/evidence/`). Chưa gắn lên tài khoản live trong quá trình phát triển.
 
 ---
 
@@ -80,7 +80,7 @@ onchart_agi/
 ├── scripts/
 │   └── live_smoke.py             # smoke test thật qua FCC (không đặt lệnh)
 ├── tests/
-│   └── test_bridge.py            # 45 unittest (stdlib)
+│   └── test_bridge.py            # 46 unittest (stdlib)
 └── docs/
     ├── TRENDS_2026.md            # map 5 xu hướng AGI trading + pattern cocoloop.cn
     └── evidence/                 # log test, verdict smoke thật, compile
@@ -225,12 +225,12 @@ Bridge chỉ bind `127.0.0.1` và từ chối client không phải loopback; gi�
 Chạy unit test (stdlib, không cần pytest):
 ```powershell
 python -m unittest discover -s onchart_agi/tests -v
-# Ran 45 tests ... OK
+# Ran 46 tests ... OK
 ```
 Đã kiểm chứng (xem `docs/evidence/`):
-- `tests_output.txt` — 45/45 test PASS: indicators, schema clamp, toàn bộ risk veto/clamp/lot sizing, council success/veto/LLM-veto/offline→WAIT/all-analyst-fail/judge-fail, memory bounded + recall + day_state persist, FCC client extract_json/circuit breaker, skills loader, server integration (context → poll → outcome → feed → validation errors → offline WAIT).
+- `tests_output.txt` — 46/46 test PASS: indicators, schema clamp + text LLM chuẩn hóa 1 dòng, toàn bộ risk veto/clamp/lot sizing, council success/veto/LLM-veto/offline→WAIT/all-analyst-fail/judge-fail, memory bounded + recall + day_state persist, FCC client extract_json/circuit breaker, skills loader, server integration (context → poll → outcome → feed → validation errors → offline WAIT).
 - `live_smoke_output.txt` + `live_smoke_verdict.json` — gọi **FCC thật** qua bridge (inline): deepseek-v4.1-flash-free trả verdict BUY 0.03 lot, SL/TP hợp lệ, 3/3 phiếu BULL, schema PASS; 5 stage (3 analyst song song + execution + risk) tổng ~44s.
-- `mt5_compile.log` — MetaEditor64 biên dịch `OnChartAGI.mq5`: **0 errors, 0 warnings** (`OnChartAGI.ex5` 158 KB).
+- `mt5_compile.log` — MetaEditor64 biên dịch `OnChartAGI.mq5`: **0 errors, 0 warnings** (`OnChartAGI.ex5` 160 KB).
 
 Chạy lại smoke test sống:
 ```powershell
@@ -242,7 +242,7 @@ Smoke test chỉ gửi snapshot tổng hợp và nhận verdict — **không đ�
 ---
 
 ## 10. Ghi chú vận hành & giới hạn đã biết
-- **Chưa gắn EA lên chart thật** trong quá trình phát triển (tránh đụng tài khoản/terminal live). Đã xác minh: biên dịch MetaEditor 0 lỗi/0 cảnh báo, bridge chạy thật + FCC thật + toàn bộ logic Python có test. Bước xem panel thật trên chart do Owner thực hiện theo mục 5.
+- **Panel chưa được xác minh bằng mắt trên chart thật.** Bản `2cfa030` được nạp 1 lần trên chart thật (`BTCUSDc,M30`, 2026-12-25 19:47, Experts journal: `loaded successfully` → `removed` sau 24s, không có lỗi runtime trong journal). Chưa có screenshot/bằng chứng hiển thị nào, nên bố cục phần thân (thanh phiếu, vùng hành động, RR) sửa trong bản này vẫn **chưa xem thật** — do Owner thực hiện theo mục 5.
 - Thời gian hội đồng thật ~20–45s (phụ thuộc model/quota free của FCC). EA chạy job nền nên panel vẫn mượt, hiển thị `ĐANG PHÂN TÍCH...`; nếu model bị rate-limit, `fcc_client` tự xoay sang model kế tiếp và mở circuit breaker 180s cho model lỗi. Nếu toàn bộ model lỗi → `WAIT` an toàn.
 - `InpCycleSeconds = 60` nhỏ hơn thời gian hội đồng có thể xảy ra: bridge dedupe job đang chạy nên không chồng chép; chu kỳ kế tiếp bắt đầu sau khi verdict về.
 - `daily_loss_pct` EA tính từ equity đầu ngày (theo giờ server) trong bộ nhớ EA; bridge tính thêm từ `day_state.json` (persist qua restart) và lấy giá trị lớn hơn.

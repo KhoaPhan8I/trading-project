@@ -20,6 +20,7 @@ struct AGITradeVerdict
    double   tp;
    double   lot;
    double   risk_pct;
+   double   rr;
    double   confidence;
    double   uncertainty;
    bool     abstain;
@@ -43,7 +44,7 @@ struct AGITradeVerdict
    void     Reset()
      {
       valid=false; id=""; action=""; side=""; regime=""; rationale=""; summary="";
-      entry=0; sl=0; tp=0; lot=0; risk_pct=0; confidence=0; uncertainty=0;
+      entry=0; sl=0; tp=0; lot=0; risk_pct=0; rr=0; confidence=0; uncertainty=0;
       abstain=true; veto=false; veto_reason="";
       votes_bull=0; votes_bear=0; votes_neutral=0;
       bull_count=0; bear_count=0; neutral_count=0; council_count=0;
@@ -108,7 +109,7 @@ bool AGIHttpRequest(const string method,const string url,const string body,const
       out_headers="";
       return false;
      }
-   out_text=CharArrayToString(result,0,CP_UTF8);
+   out_text=CharArrayToString(result,0,WHOLE_ARRAY,CP_UTF8);
    out_headers=headers;
    return (out_code>=200 && out_code<300);
   }
@@ -133,6 +134,7 @@ bool AGIParseVerdict(CAGIJson &js,const string prefix,AGITradeVerdict &v)
    v.tp=js.GetDouble(prefix+"tp");
    v.lot=js.GetDouble(prefix+"lot");
    v.risk_pct=js.GetDouble(prefix+"risk_pct");
+   v.rr=js.GetDouble(prefix+"risk.rr");
    v.confidence=js.GetDouble(prefix+"confidence");
    v.uncertainty=js.GetDouble(prefix+"uncertainty");
    v.abstain=js.GetBool(prefix+"abstain",true);

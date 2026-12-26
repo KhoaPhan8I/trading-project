@@ -852,12 +852,14 @@ void ExecuteDecision()
    if(!g_auto)
      {
       PushLocalFeed("warn","Tín hiệu "+action+" bị bỏ qua vì AUTO đang TẮT (PAUSED)");
+      PostEvent("warn","Tín hiệu "+action+" bị bỏ qua vì AUTO đang TẮT (PAUSED)");
       return;
      }
    string reason="";
    if(!CanExecuteNow(reason))
      {
       PushLocalFeed("warn","Không thực thi "+action+": "+reason);
+      PostEvent("warn","Không thực thi "+action+": "+reason);
       return;
      }
    // opposite / same direction existing positions
@@ -881,6 +883,7 @@ void ExecuteDecision()
       if(same_side)
         {
          PushLocalFeed("info","Đã có vị thế LIVE cùng chiều — bỏ qua tín hiệu mới");
+         PostEvent("info","Đã có vị thế LIVE cùng chiều — bỏ qua tín hiệu mới");
          return;
         }
       LiveExecute(action,g_verdict.lot,g_verdict.sl,g_verdict.tp);
@@ -892,6 +895,7 @@ void ExecuteDecision()
          if(g_paper.side==action)
            {
             PushLocalFeed("info","Đã có vị thế PAPER cùng chiều — giữ nguyên");
+            PostEvent("info","Đã có vị thế PAPER cùng chiều — giữ nguyên");
             return;
            }
          ClosePaper("OPPOSITE_SIGNAL");
@@ -1085,11 +1089,8 @@ void HandleButton(const string short_name)
          g_confirm_btn=short_name;
          g_confirm_until=now+6;
          PushLocalFeed("warn","Nhấn CHẮC CHẮN? lần nữa trong 6s để bật LIVE");
+         PostEvent("warn","Yêu cầu bật LIVE — chờ nhấn xác nhận lần 2 trong 6s");
         }
-     }
-   if(g_confirm_btn!="" && g_confirm_btn!=short_name && short_name!=AGI_BTN_MODE && short_name!=AGI_BTN_CLOSEALL)
-     {
-      // keep armed confirm only for its own button
      }
    if(g_confirm_btn!="" && now>g_confirm_until)
       g_confirm_btn="";
