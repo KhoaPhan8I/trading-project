@@ -465,6 +465,15 @@
         : "chưa có dữ liệu";
       acctLive.textContent = liveExecOn ? `MT5 live: ${acctTxt}` : `MT5 (read-only): ${acctTxt}`;
     }
+    const fLive = $("footer-live-state");
+    if (fLive) {
+      const liveOn = liveModeEnabled(st);
+      const sessionArmed = !!(st.safety && (st.safety.live_execution_active || st.safety.live_session_armed));
+      const autoArmed = !!(st.live_auto && st.live_auto.armed && !((st.live_auto.circuit_breaker || {}).open));
+      if (!liveOn) fLive.textContent = "LIVE execution tắt an toàn";
+      else if (sessionArmed || autoArmed) fLive.textContent = `LIVE execution ĐANG ARM${st.mode !== "LIVE" ? " (chờ chuyển mode LIVE)" : ""}`;
+      else fLive.textContent = "LIVE execution ĐÃ BẬT · chưa arm";
+    }
     $("footer-status").textContent = `Cập nhật ${fmtTime(st.server_time)} · chế độ ${st.mode} · ${st.source_mode === "demo" ? "nguồn DEMO (ép buộc)" : "nguồn tự động"}`;
   }
 

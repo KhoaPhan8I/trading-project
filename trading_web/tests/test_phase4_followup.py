@@ -477,6 +477,18 @@ class LiveModalWordingTests(unittest.TestCase):
         self.assertIn("n <= -900", js)
         self.assertNotIn('am.score !== undefined ? esc(String(am.score))', js)
 
+    def test_footer_live_state_is_rendered_from_state_never_hardcoded_off(self):
+        self.assertIn('id="footer-live-state"', self.html)
+        # static HTML must not hardcode the old false "LIVE execution tắt an toàn" claim
+        self.assertNotIn("LIVE execution tắt an toàn", self.html)
+        js = self.js
+        self.assertIn('$("footer-live-state")', js)
+        self.assertIn("LIVE execution tắt an toàn", js)          # disabled branch only
+        self.assertIn("LIVE execution ĐÃ BẬT · chưa arm", js)     # enabled + not armed
+        self.assertIn("LIVE execution ĐANG ARM", js)              # enabled + armed
+        self.assertIn("live_execution_active || st.safety.live_session_armed", js)
+        self.assertIn("st.live_auto.armed", js)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
