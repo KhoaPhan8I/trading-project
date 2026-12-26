@@ -12,6 +12,7 @@ If FCC is offline or every model fails the council abstains and returns WAIT.
 from __future__ import annotations
 
 import json
+import re
 import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
@@ -181,11 +182,65 @@ def _run_analyst(client: Any, skills: Any, analyst: Dict[str, Any], context_text
         return base
 
 
+def _fallback_diag(error_type: Optional[str], message: Optional[str],
+                   http_status: Optional[int] = None,
+                   raw_reply: Optional[str] = None) -> Dict[str, Any]:
+    out: Dict[str, Any] = {
+        "error_type": str(error_type or "FCCError")[:80],
+        "message": str(message or "")[:300],
+        "http_status": http_status,
+    }
+    if raw_reply:
+        out["raw_reply"] = str(raw_reply)[:500]
+    return out
+
+
+def _diag_from_err(err: Optional[str]) -> Dict[str, Any]:
+    """Derive bounded diagnostics from a mocked/legacy error string."""
+    text = str(err or "")
+    error_type = "FCCError"
+    http_status = None
+    msg = text
+    m = re.search(r"\bHTTP\s+(\d{3})\b", text)
+    if m:
+        error_type = "HTTPError"
+        http_status = int(m.group(1))
+        after = text[m.end():].lstrip(" :")
+        msg = after or f"HTTP {http_status}"
+    else:
+        m = re.match(r"\s*([A-Za-z_][A-Za-z0-9_]*(?:Error|Exception))", text)
+        if m:
+            error_type = m.group(1)
+            if error_type == "URLError" and re.search(r"timed?\s*out", text, re.I):
+                error_type = "TimeoutError"
+    return _fallback_diag(error_type, msg, http_status=http_status)
+
+
+def _attempt_diag(attempts: List[Dict[str, Any]]) -> Dict[str, Any]:
+    """Pick the most informative failed attempt, keeping only safe fields."""
+    entries = [at for at in (attempts or [])
+               if isinstance(at, dict) and not at.get("ok", False)
+               and (at.get("error") or at.get("error_message"))]
+    # circuit_open is a follower artifact; prefer real error attempts (first failure wins ties)
+    real = [at for at in entries if str(at.get("error") or "") != "circuit_open"]
+    chosen = (real or entries)[0] if (real or entries) else None
+    if chosen is None:
+        return _fallback_diag("FCCError", "")
+    msg = chosen.get("error_message") if chosen.get("error_message") is not None else chosen.get("error")
+    return _fallback_diag(
+        chosen.get("error_type") or _diag_from_err(chosen.get("error")).get("error_type"),
+        msg,
+        http_status=chosen.get("http_status"),
+        raw_reply=chosen.get("raw_reply_excerpt") or chosen.get("raw_reply"),
+    )
+
+
 def _fallback_wait(symbol: str, tf: str, reason: str, features: Dict[str, Any],
                    health: Dict[str, Any], t0: float, now_fn: Any,
                    council: Optional[List[Dict[str, Any]]] = None,
                    votes: Optional[Dict[str, Any]] = None,
-                   fcc_degraded: bool = True, fcc_error: Optional[str] = None) -> Dict[str, Any]:
+                   fcc_degraded: bool = True, fcc_error: Optional[str] = None,
+                   fallback_diag: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     votes = votes or {"bull": 0.0, "bear": 0.0, "neutral": 0.0, "bull_count": 0, "bear_count": 0, "neutral_count": 0}
     return {
         "schema_version": schema.SCHEMA_VERSION,
@@ -216,6 +271,7 @@ def _fallback_wait(symbol: str, tf: str, reason: str, features: Dict[str, Any],
             "degraded": fcc_degraded,
             "error": fcc_error or health.get("error"),
             "attempts": [],
+            "fallback_diag": fallback_diag,
         },
     }
 
@@ -252,7 +308,12 @@ def run_council(
     }
 
     if not health.get("healthy"):
-        verdict = _fallback_wait(symbol, tf, "FCC OFFLINE — fallback WAIT (không có não AGI)", features, health, t0, now_fn)
+        offline_err = str(health.get("error") or "")
+        offline_diag = _diag_from_err(offline_err)
+        if offline_err.lower().startswith("urlerror:") and "timed out" in offline_err.lower():
+            offline_diag = _fallback_diag("TimeoutError", offline_err)
+        verdict = _fallback_wait(symbol, tf, "FCC OFFLINE — fallback WAIT (không có não AGI)", features, health, t0, now_fn,
+                                 fallback_diag=offline_diag)
         if memory is not None:
             memory.record_decision(verdict)
             memory.record_event("error", f"FCC OFFLINE — chu kỳ {symbol} {tf} fallback WAIT", symbol)
@@ -302,9 +363,17 @@ def run_council(
             attempts_all.append({"stage": c["role"], **at})
 
     if not any(c.get("ok") for c in council):
+        all_attempts = list(attempts_all)
+        for c in council:
+            all_attempts.extend({"stage": c.get("role"), **(at if isinstance(at, dict) else {})}
+                                for at in c.get("attempts", []))
+        analyst_errors = [c for c in council if c.get("error")]
+        analyst_diag = (_attempt_diag(all_attempts) if all_attempts
+                        else _diag_from_err("; ".join(str(c.get("error")) for c in analyst_errors)[:300]))
         verdict = _fallback_wait(symbol, tf, "Toàn bộ analyst lỗi — fallback WAIT", features, health, t0, now_fn,
                                  council=council, votes=votes,
-                                 fcc_error="; ".join(str(c.get("error")) for c in council if c.get("error"))[:300])
+                                 fcc_error="; ".join(str(c.get("error")) for c in council if c.get("error"))[:300],
+                                 fallback_diag=analyst_diag)
         verdict["fcc"]["attempts"] = attempts_all[-12:]
         if memory is not None:
             memory.record_decision(verdict)
@@ -315,6 +384,7 @@ def run_council(
     remaining = budget - (now_fn() - t0) - 6.0
     proposal: Optional[Dict[str, Any]] = None
     judge_error: Optional[str] = None
+    judge_diag: Optional[Dict[str, Any]] = None
     if judge_models and remaining > 3.0:
         try:
             analyst_brief = [
@@ -341,13 +411,17 @@ def run_council(
                 fcc_meta["model_used"] = jres.get("model_used", "")
             else:
                 judge_error = str(jres.get("error"))[:200]
+                judge_diag = _attempt_diag(jres.get("attempts") or []) if jres.get("attempts") else _diag_from_err(judge_error)
         except Exception as exc:  # noqa: BLE001
             judge_error = f"{type(exc).__name__}: {exc}"[:200]
+            judge_diag = _diag_from_err(judge_error)
 
     if proposal is None:
+        if judge_diag is None:
+            judge_diag = _diag_from_err(judge_error or "Execution Trader không phản hồi hợp lệ")
         verdict = _fallback_wait(symbol, tf, "Execution Trader không phản hồi hợp lệ — fallback WAIT",
                                  features, health, t0, now_fn, council=council, votes=votes,
-                                 fcc_error=judge_error)
+                                 fcc_error=judge_error, fallback_diag=judge_diag)
         verdict["fcc"]["attempts"] = attempts_all[-12:]
         if memory is not None:
             memory.record_decision(verdict)

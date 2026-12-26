@@ -14,7 +14,12 @@ from typing import Any, Dict, List, Optional, Tuple
 
 
 class FCCError(RuntimeError):
-    pass
+    def __init__(self, message: str = "", error_type: Optional[str] = None,
+                 http_status: Optional[int] = None, raw_reply: Optional[str] = None) -> None:
+        super().__init__(message)
+        self.error_type = error_type or "FCCError"
+        self.http_status = http_status
+        self.raw_reply = raw_reply
 
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -168,9 +173,12 @@ class FCCClient:
                 body = exc.read().decode("utf-8", errors="replace")[:240]
             except Exception:  # noqa: BLE001
                 pass
-            raise FCCError(f"HTTP {exc.code}: {body}") from exc
+            raise FCCError(f"HTTP {exc.code}: {body}", error_type="HTTPError",
+                           http_status=int(exc.code), raw_reply=body[:500]) from exc
         except Exception as exc:  # noqa: BLE001
-            raise FCCError(f"{type(exc).__name__}: {exc}") from exc
+            cause = exc.reason if isinstance(exc, urllib.error.URLError) and isinstance(exc.reason, BaseException) else exc
+            error_type = "TimeoutError" if isinstance(cause, TimeoutError) else type(cause).__name__
+            raise FCCError(f"{type(exc).__name__}: {exc}", error_type=error_type) from exc
         latency_ms = int((time.time() - t0) * 1000)
 
         text = ""
@@ -212,7 +220,8 @@ class FCCClient:
                                                  temperature=temperature, timeout=timeout)
                 obj = extract_json(text)
                 if obj is None:
-                    raise FCCError("reply is not valid JSON object")
+                    raise FCCError("reply is not valid JSON object", error_type="InvalidJSON",
+                                   raw_reply=text[:500])
                 self._last_model = model
                 attempts.append({"model": model, "ok": True, "latency_ms": latency_ms})
                 return {
@@ -225,7 +234,22 @@ class FCCClient:
                 }
             except FCCError as exc:
                 msg = str(exc)
-                attempts.append({"model": model, "ok": False, "error": msg[:200]})
+                error_type = getattr(exc, "error_type", "FCCError")
+                raw_reply = getattr(exc, "raw_reply", None)
+                attempt = {"model": model, "ok": False, "error": msg[:200],
+                           "error_type": error_type}
+                if error_type == "InvalidJSON" and raw_reply is not None:
+                    attempt["error_message"] = "reply is not valid JSON object"
+                if raw_reply is None and "not valid json" in msg.lower():
+                    # defensive: keep the InvalidJSON type even if the flag is absent
+                    attempt["error_type"] = "InvalidJSON"
+                    attempt["error_message"] = "reply is not valid JSON object"
+                if getattr(exc, "http_status", None) is not None:
+                    attempt["http_status"] = exc.http_status
+                if raw_reply is not None and attempt.get("error_type") in ("InvalidJSON", "HTTPError"):
+                    # ponytail: only model replies get the 500-char excerpt, never request data
+                    attempt["raw_reply_excerpt"] = str(raw_reply)[:500]
+                attempts.append(attempt)
                 # protocol / model errors trip the breaker; parse errors don't necessarily mean dead model,
                 # but repeated garbage should also cool down to try healthy routes.
                 low = msg.lower()

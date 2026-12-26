@@ -7,6 +7,7 @@ Run:
 from __future__ import annotations
 
 import copy
+import io
 import json
 import os
 import shutil
@@ -14,6 +15,8 @@ import sys
 import tempfile
 import time
 import unittest
+import urllib.error
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 if ROOT not in sys.path:
@@ -21,6 +24,8 @@ if ROOT not in sys.path:
 
 from trading_web import evolution  # noqa: E402
 from trading_web.app import TradingWebApp, load_config  # noqa: E402
+from trading_web.onchart_bridge import council  # noqa: E402
+from trading_web.onchart_bridge.fcc_client import FCCClient  # noqa: E402
 from trading_web.onchart_bridge.memory import MemoryStore  # noqa: E402
 from trading_web.tests.test_phase4 import LiveAutoBase, MAGIC  # noqa: E402
 
@@ -595,6 +600,118 @@ class LiveModalWordingTests(unittest.TestCase):
         self.assertIn("LIVE execution ĐANG ARM", js)              # enabled + armed
         self.assertIn("live_execution_active || st.safety.live_session_armed", js)
         self.assertIn("st.live_auto.armed", js)
+
+
+class _SkillStub:
+    def body(self, name):
+        return "stub skill " + str(name)
+
+
+class FallbackDiagnosticsTests(unittest.TestCase):
+    """Fallback branch only: persisted FCC diagnostics without sensitive data."""
+
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp(prefix="tw_fu_diag_")
+        self.cfg = {
+            "council_budget_sec": 60.0, "fcc_request_timeout_sec": 5.0,
+            "risk": {}, "memory": {},
+            "models": {"analyst": ["mock/m1"], "judge": ["mock/m1"], "risk": []},
+        }
+        self.snapshot = {
+            "symbol": "XAUUSDc", "timeframe": "M5", "mode": "PAPER",
+            "market": {"bid": 3600.0, "ask": 3600.2, "spread_points": 20, "point": 0.01},
+            "account": {"equity": 1000.0, "balance": 1000.0}, "bars": [],
+        }
+
+    def tearDown(self):
+        shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def _client(self):
+        return FCCClient(base_url="http://127.0.0.1:9", api_key="sk-test-secret-key", request_timeout=0.05)
+
+    def _run(self, client, tmp=None):
+        mem = MemoryStore(tmp or self.tmp, self.cfg)
+        verdict = council.run_council(self.snapshot, self.cfg, client, _SkillStub(), mem)
+        row = mem.recent_decisions(1)[-1]
+        return verdict, row
+
+    def test_invalid_json_reply_persists_type_message_and_raw_excerpt(self):
+        client = self._client()
+        long_reply = "not json at all " + ("z" * 800)
+        client.complete = lambda *a, **k: (long_reply, 5)
+        client.health = lambda: {"healthy": True, "latency_ms": 3, "error": None}
+        verdict, row = self._run(client)
+        self.assertEqual(verdict["action"], "WAIT")
+        diag = row["fallback_diag"]
+        self.assertEqual(diag["error_type"], "InvalidJSON")
+        self.assertEqual(diag["message"], "reply is not valid JSON object")
+        self.assertIsNone(diag["http_status"])
+        self.assertEqual(diag["raw_reply"], long_reply[:500])
+        self.assertEqual(len(diag["raw_reply"]), 500)
+        blob = json.dumps(diag, ensure_ascii=False)
+        self.assertNotIn("sk-test-secret-key", blob)
+        self.assertNotIn("Authorization", blob)
+        self.assertNotIn("headers", blob)
+        self.assertNotIn("prompt", blob.lower())
+
+    def test_timeout_raises_and_persists_error_type_and_message(self):
+        client = self._client()
+        client.health = lambda: {"healthy": True, "latency_ms": 3, "error": None}
+        with mock.patch("trading_web.onchart_bridge.fcc_client._OPENER.open",
+                        side_effect=urllib.error.URLError(TimeoutError("timed out"))):
+            verdict, row = self._run(client)
+        self.assertEqual(verdict["action"], "WAIT")
+        diag = row["fallback_diag"]
+        self.assertEqual(diag["error_type"], "TimeoutError")
+        self.assertIn("timed out", diag["message"])
+        self.assertLessEqual(len(diag["message"]), 300)
+        self.assertIsNone(diag["http_status"])
+        self.assertNotIn("raw_reply", diag)
+        self.assertNotIn("sk-test-secret-key", json.dumps(diag, ensure_ascii=False))
+
+    def test_http_429_persists_status(self):
+        client = self._client()
+        client.health = lambda: {"healthy": True, "latency_ms": 3, "error": None}
+        hdrs = {"Content-Type": "application/json"}
+        err = urllib.error.HTTPError("http://127.0.0.1:9/v1/messages", 429, "Too Many Requests",
+                                     hdrs, io.BytesIO(b'{"error":"rate limited"}'))
+        with mock.patch("trading_web.onchart_bridge.fcc_client._OPENER.open", side_effect=err):
+            verdict, row = self._run(client)
+        self.assertEqual(verdict["action"], "WAIT")
+        diag = row["fallback_diag"]
+        self.assertEqual(diag["error_type"], "HTTPError")
+        self.assertEqual(diag["http_status"], 429)
+        self.assertIn("rate limited", diag["message"])
+        self.assertLessEqual(len(diag["message"]), 300)
+
+    def test_normal_decision_row_has_no_fallback_diag(self):
+        from trading_web.tests.test_trading_web import FakeFCC, FakeExisting
+        from trading_web.onchart_bridge.skills_loader import SkillLoader
+        self.cfg = load_config()
+        client = FakeFCC(scenario="buy_approve")
+        # normal path requires real skill bodies so the fake matches its Vietnamese prompts
+        skills = SkillLoader(os.path.join(ROOT, "trading_web", "skills"))
+        app = TradingWebApp(self.cfg, state_dir=self.tmp, existing=FakeExisting(),
+                            client=client, start_scheduler=False)
+        try:
+            code, res = app.run_council_async("XAUUSDc", "M5", "demo")
+            self.assertEqual(code, 202, res)
+            jid = res["job_id"]
+            deadline = time.time() + 15
+            job = None
+            while time.time() < deadline:
+                c, job = app.council_status(jid)
+                self.assertEqual(c, 200)
+                if job.get("status") != "running":
+                    break
+                time.sleep(0.02)
+            self.assertIsNotNone(job)
+            self.assertEqual(job.get("status"), "done", job.get("error"))
+            self.assertEqual(job["result"]["action"], "BUY")
+            row = app.memory.recent_decisions(1)[-1]
+            self.assertIsNone(row["fallback_diag"])
+        finally:
+            app.shutdown()
 
 
 if __name__ == "__main__":

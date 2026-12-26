@@ -95,6 +95,28 @@ class MemoryStore:
 
     # ------------------------- decisions -------------------------
     @staticmethod
+    def _fallback_diag(verdict: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """Error-fallback diagnostics only; None on the normal decision path."""
+        if not isinstance(verdict, dict):
+            return None
+        fcc = verdict.get("fcc") if isinstance(verdict.get("fcc"), dict) else {}
+        diag = fcc.get("fallback_diag")
+        if not isinstance(diag, dict):
+            return None
+        out: Dict[str, Any] = {
+            "error_type": str(diag.get("error_type") or "FCCError")[:80],
+            "message": str(diag.get("message") or "")[:300],
+            "http_status": diag.get("http_status"),
+        }
+        try:
+            out["http_status"] = int(diag["http_status"]) if diag.get("http_status") is not None else None
+        except (TypeError, ValueError):
+            out["http_status"] = None
+        if diag.get("raw_reply") is not None:
+            out["raw_reply"] = str(diag.get("raw_reply"))[:500]
+        return out
+
+    @staticmethod
     def _decision_row(verdict: Dict[str, Any]) -> Dict[str, Any]:
         risk = verdict.get("risk") or {}
         fcc = verdict.get("fcc") or {}
@@ -173,6 +195,7 @@ class MemoryStore:
                 "latency_ms": fcc.get("latency_ms"), "degraded": fcc.get("degraded"),
                 "error": fcc.get("error"),
             },
+            "fallback_diag": MemoryStore._fallback_diag(verdict),
             "auto_cycle": bool(verdict.get("auto_cycle", False)),
             "market_source": verdict.get("market_source"),
             "is_demo_data": verdict.get("is_demo_data"),
