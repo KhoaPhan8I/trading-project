@@ -179,3 +179,48 @@ Measured on the current copy of `C:\Users\khoa phan\.zcode\workspace\trading-age
 - Did not modify production copy, its data folder, or process; did not send real orders; did not commit any account-identifying data.
 - Error-fallback code paths left unchanged (report-only above).
 - New tests file is `trading_web/tests/test_phase4_followup.py`; existing state files without `position_features.json`/new fields load cleanly (empty feature map; legacy outcome rows stay unscored & counted in totals).
+
+## 4.2 UI wording follow-up (2026-12-26, same commit series)
+
+Scope: `trading_web/static/app.js`, `trading_web/static/index.html`, `trading_web/tests/test_phase4_followup.py`, this report. No backend/API contract changes; typed confirm phrase remains `LIVE READ-ONLY`; production copy/ports untouched; test servers ran only on 8791/8792 with temp configs/state dirs (`--source demo`) and were stopped (`8791=000`, `8792=000`, main 8788 still 200).
+
+### A. LIVE mode modal wording now depends on `safety.live_execution_enabled`
+
+Added pure helpers in `static/app.js`: `liveModeEnabled(st)`, `liveAccountLabel(st)` (login@server from `st.account.live_readonly` when available), `liveAutoGateFacts(st)` / `liveAutoGatesHtml(st)` (reads current `live_auto.risk_gates`: risk %, hard cap, max lot, max trades/day, max positions, daily loss stop, magic, whitelist).
+
+Changed places:
+- `openModeModal()` PAPER→LIVE step 1: when enabled, plainly says LIVE connects the real MT5 account (login@server), and after arming **LIVE EXECUTION** (`XAC NHAN LIVE`) or **LIVE AUTO**, the app **WILL send real orders**; lists current LIVE AUTO risk gates; checkbox becomes “Tôi hiểu LIVE có thể gửi lệnh THẬT tới `<login@server>` sau khi arm LIVE EXECUTION hoặc LIVE AUTO.” Disabled branch keeps existing read-only wording verbatim.
+- `showModalStep2()`: enabled branch says typing `LIVE READ-ONLY` (contract unchanged) switches LIVE on the real account and that arming LIVE EXECUTION/LIVE AUTO will send real orders; lists risk gates; checkbox “Tôi hiểu LIVE có thể gửi lệnh THẬT sau khi arm — tôi xác nhận chuyển sang chế độ LIVE.”; button “XÁC NHẬN LIVE” (disabled branch keeps “XÁC NHẬN LIVE (READ-ONLY)”).
+- `openModeModal()` when already LIVE (“live-info”): enabled branch heading “🔓 Chế độ LIVE đang bật — có thể gửi lệnh THẬT”, real-account + arm wording + gates; disabled branch unchanged.
+- Header PAPER/LIVE pill: enabled LIVE pill shows `LIVE · LỆNH THẬT` with tooltip “sau khi arm LIVE EXECUTION hoặc LIVE AUTO, app SẼ gửi lệnh THẬT tới `<login@server>`”; PAPER tooltip warns when enabled; disabled keeps `LIVE · READ-ONLY`.
+- `renderBanners()` LIVE banner: disabled → read-only banner; enabled but un-armed → warning “LIVE EXECUTION ĐANG BẬT” on real account, explains arm will send real orders; enabled + LIVE AUTO armed → danger arm banner with account.
+- LIVE EXECUTION arm modal (`openLiveExecModal` / step 2): states real-money trading on `<login@server>`, that LIVE AUTO can also auto-send real orders, lists LIVE AUTO gates, acknowledges real orders on the account.
+- Other repeated “LIVE read-only” promises: `index.html` mode-badge static title changed to “Đổi chế độ PAPER / LIVE”; account strip shows `MT5 live:` (not read-only) when execution enabled; paper CTA/labels/toasts in LIVE say “LIVE — khoá lệnh PAPER” instead of “LIVE read-only” when enabled; positions “Live MT5” note says “chưa arm … bảng chỉ đọc tới khi arm (LIVE EXECUTION/LIVE AUTO)”; confirmLive toast differs for enabled (“Chưa gửi lệnh nào — chỉ sau khi arm … mới gửi lệnh THẬT”). Disabled branches retain original read-only wording.
+
+### B. Evolution view polish (`renderEvolutionView`)
+
+- Added `evoScoreValue(v)` / `evoScoreText(am, stats)`: `SCORE ACTIVE` now shows `chưa chấm` when score is null/undefined/≤ -900 sentinel or `stats.scored === 0` (never `-999`/`null`); cycle/changes score pairs also render `—` for sentinel.
+- Cycle/history line now uses “Đã xử lý” (`Đã xử lý: gen …` and changes rows `Đã xử lý: <reason>`); no “xuất chi” string exists in `app.js` (regression test asserts it).
+
+### C. Browser evidence (headless Chromium, test ports 8791 disabled / 8792 enabled, temp demo configs, synthetic state login 111@Mock-Demo injected only for display proof, 0 console errors)
+
+`live_execution_enabled=false` (port 8791):
+- Mode badge: `PAPER`, title “Chế độ PAPER mô phỏng. Bấm để xem chuyển sang LIVE (cần xác nhận kép).”
+- PAPER→LIVE step1: “Chế độ LIVE hiển thị dữ liệu broker MT5 thật ở dạng CHỈ ĐỌC… Ứng dụng không gửi lệnh thật — không có API đặt lệnh MT5 nào được gọi. Mọi lệnh tạo trong app đều là PAPER; ở LIVE, nút đặt lệnh bị khoá hoàn toàn…” checkbox “Tôi hiểu LIVE là chế độ chỉ đọc và không thực hiện giao dịch thật.”
+- step2: h3 “Xác nhận lần 2 — LIVE (read-only)”, checkbox “Tôi xác nhận chuyển sang LIVE (chỉ đọc) — không có lệnh thật nào được gửi.”, button `XÁC NHẬN LIVE (READ-ONLY)`.
+- LIVE info modal: h3 “Chế độ LIVE (read-only) đang bật”; arm button disabled (`arm_btn_disabled=True`).
+
+`live_execution_enabled=true` (port 8792):
+- Mode badge PAPER title: “Chế độ PAPER mô phỏng. Bấm để chuyển sang LIVE (live_execution_enabled=true: LIVE + arm có thể gửi lệnh THẬT).”
+- PAPER→LIVE step1 body: “Chế độ LIVE kết nối **111@Mock-Demo**. Vì `live_execution_enabled=true`, sau khi arm **LIVE EXECUTION** (cụm từ `XAC NHAN LIVE`) hoặc arm **LIVE AUTO**, ứng dụng **SẼ gửi lệnh THẬT** lên tài khoản thật này. Đây là thao tác yêu cầu xác nhận 2 lớp. Chưa arm thì chưa gửi lệnh thật; ở LIVE, nút đặt lệnh PAPER bị khoá hoàn toàn. **LIVE AUTO** khi đã arm + bật auto-cycle sẽ TỰ ĐỘNG mở/đóng lệnh THẬT bằng magic của app… Giới hạn LIVE AUTO hiện tại: rủi ro/lệnh ≤ **0.5%** (hard cap ≤ **1%**), KL tối đa **1 lot**, tối đa **5 lệnh/ngày**, tối đa **2 vị thế**, dừng lỗ ngày **3%**, magic **20261224**, whitelist **XAUUSDc, BTCUSDc**.” checkbox “Tôi hiểu LIVE có thể gửi lệnh THẬT tới 111@Mock-Demo sau khi arm LIVE EXECUTION hoặc LIVE AUTO.”
+- step2 body: “Nhập chính xác cụm từ `LIVE READ-ONLY` và tích xác nhận để bật chế độ LIVE trên **111@Mock-Demo**. Sau bước này, việc arm **LIVE EXECUTION** hoặc **LIVE AUTO** bằng cụm từ `XAC NHAN LIVE` **sẽ gửi lệnh THẬT** lên tài khoản thật này. Giới hạn LIVE AUTO hiện tại: …” checkbox “Tôi hiểu LIVE có thể gửi lệnh THẬT sau khi arm — tôi xác nhận chuyển sang chế độ LIVE.”, button `XÁC NHẬN LIVE`.
+- LIVE info modal: h3 “🔓 Chế độ LIVE đang bật — có thể gửi lệnh THẬT”; body mentions 111@Mock-Demo, `live_execution_enabled=true`, arm LIVE EXECUTION/LIVE AUTO with `XAC NHAN LIVE` → “SẼ gửi lệnh THẬT”, gates 0.5%/hard cap 1%/1 lot/5 lệnh/ngày/2 vị thế/3% daily/20261224.
+- LIVE mode badge: `LIVE · LỆNH THẬT`, title “Chế độ LIVE: sau khi arm LIVE EXECUTION hoặc LIVE AUTO, app SẼ gửi lệnh THẬT tới 111@Mock-Demo. Bấm để xem/quay về PAPER.”
+- LIVE EXECUTION arm modal: h3 “🔥 Bật LIVE EXECUTION (giao dịch THẬT)”, body “Đây là **giao dịch tiền thật** trên **111@Mock-Demo** qua MetaTrader 5. Sau khi arm, **LIVE EXECUTION** sẽ gửi lệnh THẬT từ form lệnh; **LIVE AUTO** cũng có thể tự động gửi lệnh THẬT nếu được arm riêng… Giới hạn LIVE AUTO hiện tại: …”.
+- Evolution view on both configs: `SCORE ACTIVE chưa chấm` (metrics text contains no `-999`); `console_errors=0`.
+
+### Tests after UI wording follow-up
+
+- `C:/Python314/python.exe -m pytest trading_web/tests/test_phase4_followup.py -q` → **11 passed** (added `LiveModalWordingTests`: dynamic enabled/disabled wording, account login/server, risk-gate fields, phrase contract `LIVE READ-ONLY`, no false promise removal of disabled branch, header/banner/arm modal markers, `SCORE ACTIVE` sentinel handling, `Đã xử lý`, no `xuất chi`).
+- `C:/Python314/python.exe -m pytest trading_web/tests -q` → **97 passed, 2 skipped in 14.66s**.
+- `C:/Python314/python.exe -m pytest trading_web/tests tests -q` → **401 passed, 2 skipped in 210.41s** (full combined suite).

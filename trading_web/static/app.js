@@ -142,6 +142,46 @@
   }
   function clamp(v, lo, hi) { return Math.max(lo, Math.min(hi, v)); }
 
+  // ------------------------------------------------- live-mode truthful wording
+  function liveModeEnabled(st) {
+    return !!(st && st.safety && st.safety.live_execution_enabled);
+  }
+  function liveAccountLabel(st) {
+    const a = (st && st.account && st.account.live_readonly) || {};
+    if (a.login || a.server) return `${a.login || "?"}@${a.server || "?"}`;
+    return "tài khoản MT5 thật (login/server chưa có trong state)";
+  }
+  function liveAutoGateFacts(st) {
+    const la = (st && st.live_auto) || {};
+    const safety = (st && st.safety) || {};
+    const rg = la.risk_gates || safety.live_auto_risk_gates || (st && st.live && st.live.risk_gates) || {};
+    return {
+      risk: rg.max_risk_pct !== undefined ? rg.max_risk_pct : "—",
+      hardCap: rg.hard_max_risk_pct !== undefined ? rg.hard_max_risk_pct : 1,
+      maxLot: rg.max_volume !== undefined ? rg.max_volume : "—",
+      maxDailyTrades: rg.max_daily_trades !== undefined ? rg.max_daily_trades : "—",
+      maxPositions: rg.max_positions !== undefined ? rg.max_positions : "—",
+      dailyLoss: rg.daily_loss_stop_pct !== undefined ? rg.daily_loss_stop_pct : "—",
+      magic: rg.magic !== undefined ? rg.magic : (la.magic !== undefined ? la.magic : "—"),
+      whitelist: (rg.symbol_whitelist || []).join(", ") || "—",
+    };
+  }
+  function liveAutoGatesHtml(st) {
+    const g = liveAutoGateFacts(st);
+    return `<li>Giới hạn LIVE AUTO hiện tại: rủi ro/lệnh ≤ <b>${esc(String(g.risk))}%</b> (hard cap ≤ <b>${esc(String(g.hardCap))}%</b>), KL tối đa <b>${esc(String(g.maxLot))} lot</b>, tối đa <b>${esc(String(g.maxDailyTrades))} lệnh/ngày</b>, tối đa <b>${esc(String(g.maxPositions))} vị thế</b>, dừng lỗ ngày <b>${esc(String(g.dailyLoss))}%</b>, magic <b>${esc(String(g.magic))}</b>, whitelist <b>${esc(String(g.whitelist))}</b>.</li>`;
+  }
+  function evoScoreValue(v) {
+    if (v === null || v === undefined) return null;
+    const n = num(v);
+    if (n === null || n <= -900) return null;
+    return n;
+  }
+  function evoScoreText(am, stats) {
+    if (stats && Number(stats.scored) === 0) return "chưa chấm";
+    const v = evoScoreValue(am && am.score);
+    return v === null ? "chưa chấm" : String(v);
+  }
+
   function toast(msg, kind, ms) {
     const root = $("toast-root");
     if (!root) return;
@@ -399,22 +439,31 @@
     latBadge.innerHTML = `<span class="dot"></span><span class="b-text">⚡ ${lat} ms</span>`;
 
     const modeBadge = $("mode-badge");
+    const liveExecOn = liveModeEnabled(st);
     if (st.mode === "LIVE") {
       modeBadge.className = "mode-badge live";
-      modeBadge.textContent = "LIVE · READ-ONLY";
-      modeBadge.title = "Chế độ LIVE chỉ đọc. Bấm để quay về PAPER.";
+      if (liveExecOn) {
+        modeBadge.textContent = "LIVE · LỆNH THẬT";
+        modeBadge.title = `Chế độ LIVE: sau khi arm LIVE EXECUTION hoặc LIVE AUTO, app SẼ gửi lệnh THẬT tới ${liveAccountLabel(st)}. Bấm để xem/quay về PAPER.`;
+      } else {
+        modeBadge.textContent = "LIVE · READ-ONLY";
+        modeBadge.title = "Chế độ LIVE chỉ đọc. Bấm để quay về PAPER.";
+      }
     } else {
       modeBadge.className = "mode-badge paper";
       modeBadge.textContent = "PAPER";
-      modeBadge.title = "Chế độ PAPER mô phỏng. Bấm để xem chuyển sang LIVE (cần xác nhận kép).";
+      modeBadge.title = liveExecOn
+        ? "Chế độ PAPER mô phỏng. Bấm để chuyển sang LIVE (live_execution_enabled=true: LIVE + arm có thể gửi lệnh THẬT)."
+        : "Chế độ PAPER mô phỏng. Bấm để xem chuyển sang LIVE (cần xác nhận kép).";
     }
 
     const live = acc.live_readonly;
     const acctLive = $("account-live");
     if (acctLive) {
-      acctLive.textContent = live
-        ? `MT5 (read-only): ${live.login || "?"}@${live.server || "?"} · ${live.currency || ""} ${money(live.balance, "").trim()} · equity ${money(live.equity, "").trim()}`
-        : "MT5 live (read-only): chưa có dữ liệu";
+      const acctTxt = live
+        ? `${live.login || "?"}@${live.server || "?"} · ${live.currency || ""} ${money(live.balance, "").trim()} · equity ${money(live.equity, "").trim()}`
+        : "chưa có dữ liệu";
+      acctLive.textContent = liveExecOn ? `MT5 live: ${acctTxt}` : `MT5 (read-only): ${acctTxt}`;
     }
     $("footer-status").textContent = `Cập nhật ${fmtTime(st.server_time)} · chế độ ${st.mode} · ${st.source_mode === "demo" ? "nguồn DEMO (ép buộc)" : "nguồn tự động"}`;
   }
@@ -459,9 +508,16 @@
       }
       if (st.mode === "LIVE") {
         const laArmed = !!(la.armed && !laCb.open);
-        items.push({ cls: laArmed ? "danger" : "info", html: laArmed
-          ? `🔥 <b>CHẾ ĐỘ LIVE — LIVE AUTO ĐANG ARM</b>: vòng lặp AUTO có thể tự gửi lệnh THẬT qua MT5 (magic ${esc(String(la.magic ?? "—"))}, hết hạn ${esc(la.expires_at_iso || "—")}), qua risk gate + circuit breaker + audit.`
-          : `🔒 <b>CHẾ ĐỘ LIVE — READ-ONLY</b>: chỉ hiển thị dữ liệu broker MT5. Không có lệnh thật nào được gửi; đặt lệnh PAPER bị khoá trong chế độ LIVE.` });
+        const liveExecOn = liveModeEnabled(st);
+        if (liveExecOn) {
+          if (laArmed) {
+            items.push({ cls: "danger", html: `🔥 <b>CHẾ ĐỘ LIVE — LIVE AUTO ĐANG ARM</b>: vòng lặp AUTO có thể tự gửi lệnh THẬT qua MT5 tới ${esc(liveAccountLabel(st))} (magic ${esc(String(la.magic ?? "—"))}, hết hạn ${esc(la.expires_at_iso || "—")}), qua risk gate + circuit breaker + audit.` });
+          } else {
+            items.push({ cls: "warn", html: `🔓 <b>CHẾ ĐỘ LIVE — LIVE EXECUTION ĐANG BẬT</b> trên ${esc(liveAccountLabel(st))}: chưa arm LIVE EXECUTION/LIVE AUTO nên hiện chưa gửi lệnh thật; sau khi arm bằng cụm từ <code>XAC NHAN LIVE</code>, app <b>SẼ gửi lệnh THẬT</b> lên tài khoản thật. Lệnh PAPER bị khoá trong chế độ LIVE.` });
+          }
+        } else {
+          items.push({ cls: "info", html: `🔒 <b>CHẾ ĐỘ LIVE — READ-ONLY</b>: chỉ hiển thị dữ liệu broker MT5. Không có lệnh thật nào được gửi; đặt lệnh PAPER bị khoá trong chế độ LIVE.` });
+        }
       }
       if (m.is_demo) {
         const extra = m.quote_source === "EXISTING_FEED" ? " Giá snapshot lấy từ feed hệ thống có sẵn (read-only); nến là dữ liệu mô phỏng neo theo giá đó." : "";
@@ -1218,7 +1274,7 @@
 
     const canPaper = !running && st.mode === "PAPER" && (action === "BUY" || action === "SELL") && !veto && num(v.lot, 0) > 0;
     let ctaLabel;
-    if (st.mode === "LIVE") ctaLabel = "LIVE READ-ONLY — KHOÁ LỆNH PAPER";
+    if (st.mode === "LIVE") ctaLabel = liveModeEnabled(st) ? "LIVE — KHOÁ LỆNH PAPER" : "LIVE READ-ONLY — KHOÁ LỆNH PAPER";
     else if (vetoed) ctaLabel = "BỊ RISK VETO — KHÔNG VÀO LỆNH";
     else if (veto) ctaLabel = "RISK VETO — KHÔNG VÀO LỆNH";
     else if (canPaper) ctaLabel = `VÀO LỆNH PAPER · ${action} ${Number(v.lot).toFixed(2)} LOT`;
@@ -1419,7 +1475,7 @@
         <td class="${pnlClass(p.pnl)}">${(num(p.pnl, 0) > 0 ? "+" : "") + money(p.pnl, cur)}</td>
         <td>${esc(p.source || "—")}${p.decision_id ? ` · <span class="src-tag">${esc(String(p.decision_id).slice(0, 14))}</span>` : ""}</td>
         <td>${esc(ageStr(p.age_sec))}</td>
-        <td>${st.mode === "PAPER" ? `<button class="btn btn-sm btn-ghost" data-action="close-position" data-id="${esc(p.id)}">Đóng</button>` : `<span class="src-tag">LIVE read-only</span>`}</td>
+        <td>${st.mode === "PAPER" ? `<button class="btn btn-sm btn-ghost" data-action="close-position" data-id="${esc(p.id)}">Đóng</button>` : `<span class="src-tag">${liveModeEnabled(st) ? "LIVE · khoá PAPER" : "LIVE read-only"}</span>`}</td>
       </tr>`).join("");
       html = `<table class="data-table"><thead><tr><th>Mã</th><th>Hướng</th><th>Lot</th><th>Entry</th><th>Mark</th><th>SL / TP</th><th>PnL</th><th>Nguồn</th><th>Tuổi</th><th></th></tr></thead><tbody>${rows || `<tr class="empty-row"><td colspan="10">Chưa có vị thế PAPER. Chạy hội đồng rồi bấm <b>VÀO LỆNH PAPER</b>, hoặc dùng ô <b>PAPER nhanh</b> (MUA/BÁN) phía trên.</td></tr>`}</tbody></table>`;
     } else if (S.posTab === "orders") {
@@ -1483,7 +1539,7 @@
       }).join("");
       const liveNote = (st.safety && st.safety.live_execution_enabled)
         ? (armed ? `<div class="live-note warn">LIVE execution đang ARM${canLiveClose ? "" : " (token phiên chỉ lưu trong tab — disarm rồi arm lại nếu vừa tải lại trang)"}.</div>`
-                 : `<div class="live-note">LIVE execution đã bật nhưng CHƯA ARM — bảng vị thế MT5 chỉ đọc.</div>`)
+                 : `<div class="live-note">LIVE execution đã bật nhưng CHƯA ARM — chưa gửi lệnh thật; bảng vị thế MT5 chỉ đọc tới khi arm (LIVE EXECUTION/LIVE AUTO).</div>`)
         : `<div class="live-note">LIVE execution đang tắt để an toàn — bảng vị thế/lệnh MT5 chỉ đọc, không thể đặt/đóng lệnh thật.</div>`;
       const ownNote = `<div class="live-note">Vị thế/lệnh <b>CỦA APP</b> có magic <b>${esc(String(appMagic ?? "—"))}</b>; mọi vị thế <b>HỆ THỐNG KHÁC</b> (magic 0 của scalper khác…) chỉ hiển thị read-only và app không bao giờ sửa/đóng.</div>`;
       html = `${liveNote}${ownNote}
@@ -1496,7 +1552,7 @@
     // lock manual ticket in LIVE mode
     const locked = st.mode !== "PAPER";
     ["tk-lot", "tk-sl", "tk-tp"].forEach((id) => { const inp = $(id); if (inp) inp.disabled = locked; });
-    document.querySelectorAll('[data-action="manual-order"]').forEach((b) => { b.disabled = locked; b.title = locked ? "LIVE read-only — không gửi lệnh" : "Mở lệnh PAPER mô phỏng"; });
+    document.querySelectorAll('[data-action="manual-order"]').forEach((b) => { b.disabled = locked; b.title = locked ? (liveModeEnabled(st) ? "LIVE — khoá lệnh PAPER (lệnh thật qua LIVE EXECUTION/LIVE AUTO)" : "LIVE read-only — không gửi lệnh") : "Mở lệnh PAPER mô phỏng"; });
   }
 
   // ------------------------------------------------------------- risk / journal
@@ -2664,7 +2720,7 @@
         ? lessons.slice(0, 8).map((l) => `<div class="lesson-card"><div class="lh"><span class="src-tag">reflection</span><span class="src-tag">gen ${esc(String(l.generation ?? ""))}</span><span class="src-tag">${esc(fmtTime(l.ts, true))}</span></div><div class="lt">${esc(typeof l === "string" ? l : (l.lesson || ""))}</div></div>`).join("")
         : `<div class="empty-state">Chưa có bài học reflection. Bấm “Reflect ngay” để gọi FCC; hoặc chờ đủ ${esc(String(d.reflection_every_outcomes ?? "—"))} outcome / ${esc(String(d.reflection_interval_sec ?? "—"))}s.</div>`;
       const lcTxt = lc && Object.keys(lc).length
-        ? `gen ${esc(String(lc.generation ?? "—"))} · ${lc.promoted ? `<span class="outcome-pill WIN">PROMOTED</span>` : `<span class="outcome-pill BE">${esc(lc.reason || "—")}</span>`} · score ${esc(String(lc.score_before ?? "—"))} → ${esc(String(lc.score_after ?? "—"))} · ${esc(fmtTime(lc.ts, true))}`
+        ? `Đã xử lý: gen ${esc(String(lc.generation ?? "—"))} · ${lc.promoted ? `<span class="outcome-pill WIN">PROMOTED</span>` : `<span class="outcome-pill BE">${esc(lc.reason || "—")}</span>`} · score ${evoScoreValue(lc.score_before) === null ? "—" : esc(String(lc.score_before))} → ${evoScoreValue(lc.score_after) === null ? "—" : esc(String(lc.score_after))} · ${esc(fmtTime(lc.ts, true))}`
         : "Chưa chạy cycle nào.";
       const lrTxt = lr && Object.keys(lr).length
         ? `${lr.ok ? "OK" : (lr.reason || "lỗi")} · ${esc(fmtTime(lr.ts, true))}${lr.model ? " · " + esc(shortModel(lr.model)) : ""}${lr.summary_vi ? " · " + esc(String(lr.summary_vi).slice(0, 160)) : ""}`
@@ -2672,7 +2728,7 @@
       const pending = d.pending_suggestions || {};
       const pendingHtml = Object.keys(pending).length ? Object.keys(pending).map((k) => `${esc(k)}=${esc(pending[k])}`).join(" · ") : "—";
       const changesHtml = changes.length
-        ? changes.slice(0, 8).map((c) => `<div class="audit-row"><span class="ft">${esc(fmtTime(c.ts, true))}</span><span class="fx">gen ${esc(String(c.generation ?? "—"))} · ${c.promoted ? "PROMOTED" : esc(String(c.reason || "").slice(0, 100))}${c.score_before !== undefined ? " · score " + esc(String(c.score_before)) + " → " + esc(String(c.score_after)) : ""}</span></div>`).join("")
+        ? changes.slice(0, 8).map((c) => `<div class="audit-row"><span class="ft">${esc(fmtTime(c.ts, true))}</span><span class="fx">gen ${esc(String(c.generation ?? "—"))} · ${c.promoted ? "PROMOTED" : "Đã xử lý: " + esc(String(c.reason || "").slice(0, 100))}${c.score_before !== undefined ? " · score " + (evoScoreValue(c.score_before) === null ? "—" : esc(String(c.score_before))) + " → " + (evoScoreValue(c.score_after) === null ? "—" : esc(String(c.score_after))) : ""}</span></div>`).join("")
         : `<div class="muted small">Chưa có thay đổi genome.</div>`;
       evoHtml = `
         <div class="evo-metrics">
@@ -2682,7 +2738,7 @@
           <div class="metric"><div class="m-label">EXPECTANCY</div><div class="m-val">${stats.expectancy_r !== undefined ? signedStr(stats.expectancy_r, 2) + "R" : "—"}</div></div>
           <div class="metric"><div class="m-label">MAX DRAWDOWN</div><div class="m-val">${stats.max_drawdown_r !== undefined ? signedStr(-Math.abs(Number(stats.max_drawdown_r) || 0), 2) + "R" : "—"}</div></div>
           <div class="metric" title="Outcome rows thiếu confidence/uncertainty/rr/vote_alignment (legacy) — vẫn tính vào totals/buckets, KHÔNG đưa vào chấm genome"><div class="m-label">UNSCORED (LEGACY)</div><div class="m-val">${esc(String(stats.unscored ?? 0))} / ${esc(String(stats.total ?? 0))}</div></div>
-          <div class="metric"><div class="m-label">SCORE ACTIVE</div><div class="m-val">${am.score !== undefined ? esc(String(am.score)) : "—"}</div></div>
+          <div class="metric"><div class="m-label">SCORE ACTIVE</div><div class="m-val">${esc(evoScoreText(am, stats))}</div></div>
         </div>
         <div class="evo-sub muted small">Cycle gần nhất: ${lcTxt}</div>
         <div class="evo-sub muted small">Reflection gần nhất: ${lrTxt}</div>
@@ -2774,7 +2830,7 @@
 
   async function openPaperFromVerdict(decisionId) {
     if (!decisionId) return;
-    if (S.state && S.state.mode !== "PAPER") { toast("LIVE là chế độ read-only — không thể đặt lệnh PAPER.", "warn"); return; }
+    if (S.state && S.state.mode !== "PAPER") { toast(liveModeEnabled(S.state) ? "LIVE đang bật (lệnh thật qua LIVE EXECUTION/LIVE AUTO) — không thể đặt lệnh PAPER." : "LIVE là chế độ read-only — không thể đặt lệnh PAPER.", "warn"); return; }
     try {
       const res = await api("/api/paper/order", { method: "POST", body: { decision_id: decisionId } });
       const p = res.position || {};
@@ -2786,7 +2842,7 @@
   }
 
   async function manualPaperOrder(side) {
-    if (!S.state || S.state.mode !== "PAPER") { toast("Chỉ đặt lệnh PAPER ở chế độ PAPER (LIVE read-only).", "warn"); return; }
+    if (!S.state || S.state.mode !== "PAPER") { toast(liveModeEnabled(S.state) ? "Chỉ đặt lệnh PAPER ở chế độ PAPER (LIVE dùng LIVE EXECUTION/LIVE AUTO cho lệnh thật)." : "Chỉ đặt lệnh PAPER ở chế độ PAPER (LIVE read-only).", "warn"); return; }
     const lot = parseFloat($("tk-lot").value);
     const sl = parseFloat($("tk-sl").value);
     const tp = parseFloat($("tk-tp").value);
@@ -2857,51 +2913,104 @@
   function openModeModal() {
     const st = S.state;
     if (!st) return;
+    const liveOn = liveModeEnabled(st);
+    const acct = liveAccountLabel(st);
+    const execPhrase = (st.safety && st.safety.live_execution_confirm_phrase) || "XAC NHAN LIVE";
     if (st.mode === "LIVE") {
       S.modalMode = "live-info";
-      showModal(`
-        <h3>🔒 Chế độ LIVE (read-only) đang bật</h3>
-        <div class="modal-warn">Chế độ LIVE chỉ hiển thị dữ liệu tài khoản MT5 thật ở dạng <b>chỉ đọc</b>. Ứng dụng không gửi lệnh thật và khoá đặt lệnh PAPER.</div>
-        <div class="modal-actions">
-          <button class="btn btn-ghost" data-action="close-modal">Đóng</button>
-          <button class="btn btn-primary" data-action="mode-to-paper">QUAY VỀ PAPER</button>
-        </div>`);
+      if (liveOn) {
+        showModal(`
+          <h3>🔓 Chế độ LIVE đang bật — có thể gửi lệnh THẬT</h3>
+          <div class="modal-warn">Chế độ LIVE đang kết nối <b>${esc(acct)}</b>. Vì <code>live_execution_enabled=true</code>, sau khi arm <b>LIVE EXECUTION</b> hoặc <b>LIVE AUTO</b> bằng cụm từ <span class="phrase">${esc(execPhrase)}</span>, ứng dụng <b>SẼ gửi lệnh THẬT</b> lên tài khoản thật này. Chưa arm thì chưa gửi lệnh; lệnh PAPER bị khoá trong chế độ LIVE.</div>
+          <ul class="modal-list">
+            ${liveAutoGatesHtml(st)}
+            <li>LIVE AUTO khi đã arm + bật auto-cycle sẽ TỰ ĐỘNG mở/đóng lệnh THẬT bằng magic của app, qua risk gate deterministic + circuit breaker + audit.</li>
+          </ul>
+          <div class="modal-actions">
+            <button class="btn btn-ghost" data-action="close-modal">Đóng</button>
+            <button class="btn btn-primary" data-action="mode-to-paper">QUAY VỀ PAPER</button>
+          </div>`);
+      } else {
+        showModal(`
+          <h3>🔒 Chế độ LIVE (read-only) đang bật</h3>
+          <div class="modal-warn">Chế độ LIVE chỉ hiển thị dữ liệu tài khoản MT5 thật ở dạng <b>chỉ đọc</b>. Ứng dụng không gửi lệnh thật và khoá đặt lệnh PAPER.</div>
+          <div class="modal-actions">
+            <button class="btn btn-ghost" data-action="close-modal">Đóng</button>
+            <button class="btn btn-primary" data-action="mode-to-paper">QUAY VỀ PAPER</button>
+          </div>`);
+      }
       return;
     }
     S.modalMode = "live-confirm";
     S.modalStep = 1;
     const phrase = (st.safety && st.safety.live_confirm_phrase) || "LIVE READ-ONLY";
-    showModal(`
-      <h3>⚠ Chuyển sang chế độ LIVE</h3>
-      <div class="modal-warn">Chế độ <b>LIVE</b> hiển thị dữ liệu broker MT5 thật ở dạng <b>CHỈ ĐỌC</b>. Đây là thao tác yêu cầu xác nhận 2 lớp.</div>
-      <ul class="modal-list">
-        <li>Ứng dụng <b>không gửi lệnh thật</b> — không có API đặt lệnh MT5 nào được gọi.</li>
-        <li>Mọi lệnh tạo trong app đều là <b>PAPER</b>; ở LIVE, nút đặt lệnh bị khoá hoàn toàn.</li>
-        <li>Bạn có thể quay lại PAPER bất cứ lúc nào.</li>
-      </ul>
-      <label class="check-line"><input type="checkbox" id="modal-ack1"><span>Tôi hiểu LIVE là chế độ chỉ đọc và không thực hiện giao dịch thật.</span></label>
-      <div class="modal-actions">
-        <button class="btn btn-ghost" data-action="close-modal">Hủy</button>
-        <button class="btn btn-danger" id="modal-next" disabled data-action="modal-next">Tiếp tục →</button>
-      </div>`);
+    if (liveOn) {
+      showModal(`
+        <h3>⚠ Chuyển sang chế độ LIVE</h3>
+        <div class="modal-warn">Chế độ <b>LIVE</b> kết nối <b>${esc(acct)}</b>. Vì <code>live_execution_enabled=true</code>, sau khi arm <b>LIVE EXECUTION</b> (cụm từ <span class="phrase">${esc(execPhrase)}</span>) hoặc arm <b>LIVE AUTO</b>, ứng dụng <b>SẼ gửi lệnh THẬT</b> lên tài khoản thật này. Đây là thao tác yêu cầu xác nhận 2 lớp.</div>
+        <ul class="modal-list">
+          <li>Chưa arm thì chưa gửi lệnh thật; ở LIVE, nút đặt lệnh PAPER bị khoá hoàn toàn.</li>
+          <li><b>LIVE AUTO</b> khi đã arm + bật auto-cycle sẽ TỰ ĐỘNG mở/đóng lệnh THẬT bằng magic của app, qua risk gate deterministic + circuit breaker + audit.</li>
+          ${liveAutoGatesHtml(st)}
+          <li>Bạn có thể quay lại PAPER bất cứ lúc nào.</li>
+        </ul>
+        <label class="check-line"><input type="checkbox" id="modal-ack1"><span>Tôi hiểu LIVE có thể gửi lệnh THẬT tới ${esc(acct)} sau khi arm LIVE EXECUTION hoặc LIVE AUTO.</span></label>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" data-action="close-modal">Hủy</button>
+          <button class="btn btn-danger" id="modal-next" disabled data-action="modal-next">Tiếp tục →</button>
+        </div>`);
+    } else {
+      showModal(`
+        <h3>⚠ Chuyển sang chế độ LIVE</h3>
+        <div class="modal-warn">Chế độ <b>LIVE</b> hiển thị dữ liệu broker MT5 thật ở dạng <b>CHỈ ĐỌC</b>. Đây là thao tác yêu cầu xác nhận 2 lớp.</div>
+        <ul class="modal-list">
+          <li>Ứng dụng <b>không gửi lệnh thật</b> — không có API đặt lệnh MT5 nào được gọi.</li>
+          <li>Mọi lệnh tạo trong app đều là <b>PAPER</b>; ở LIVE, nút đặt lệnh bị khoá hoàn toàn.</li>
+          <li>Bạn có thể quay lại PAPER bất cứ lúc nào.</li>
+        </ul>
+        <label class="check-line"><input type="checkbox" id="modal-ack1"><span>Tôi hiểu LIVE là chế độ chỉ đọc và không thực hiện giao dịch thật.</span></label>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" data-action="close-modal">Hủy</button>
+          <button class="btn btn-danger" id="modal-next" disabled data-action="modal-next">Tiếp tục →</button>
+        </div>`);
+    }
   }
 
   function showModalStep2() {
     const st = S.state;
+    const liveOn = liveModeEnabled(st);
+    const acct = liveAccountLabel(st);
+    const execPhrase = (st && st.safety && st.safety.live_execution_confirm_phrase) || "XAC NHAN LIVE";
     const phrase = (st.safety && st.safety.live_confirm_phrase) || "LIVE READ-ONLY";
     S.modalStep = 2;
-    showModal(`
-      <h3>⚠ Xác nhận lần 2 — LIVE (read-only)</h3>
-      <div class="modal-warn">Nhập <b>chính xác</b> cụm từ <span class="phrase">${esc(phrase)}</span> và tích xác nhận để bật chế độ LIVE (chỉ đọc).</div>
-      <label class="modal-label" for="modal-phrase">Cụm từ xác nhận</label>
-      <input type="text" class="modal-input" id="modal-phrase" placeholder="${esc(phrase)}" autocomplete="off" spellcheck="false">
-      <label class="check-line" style="margin-top:10px"><input type="checkbox" id="modal-ack2"><span>Tôi xác nhận chuyển sang LIVE (chỉ đọc) — không có lệnh thật nào được gửi.</span></label>
-      <div class="modal-err hidden" id="modal-err"></div>
-      <div class="modal-actions">
-        <button class="btn btn-ghost" data-action="close-modal">Hủy</button>
-        <button class="btn btn-ghost" data-action="modal-back">← Quay lại</button>
-        <button class="btn btn-danger" id="modal-confirm-live" disabled data-action="modal-confirm-live">XÁC NHẬN LIVE (READ-ONLY)</button>
-      </div>`);
+    if (liveOn) {
+      showModal(`
+        <h3>⚠ Xác nhận lần 2 — LIVE</h3>
+        <div class="modal-warn">Nhập <b>chính xác</b> cụm từ <span class="phrase">${esc(phrase)}</span> và tích xác nhận để bật chế độ LIVE trên <b>${esc(acct)}</b>. Sau bước này, việc arm <b>LIVE EXECUTION</b> hoặc <b>LIVE AUTO</b> bằng cụm từ <span class="phrase">${esc(execPhrase)}</span> <b>sẽ gửi lệnh THẬT</b> lên tài khoản thật này.</div>
+        <ul class="modal-list">${liveAutoGatesHtml(st)}</ul>
+        <label class="modal-label" for="modal-phrase">Cụm từ xác nhận</label>
+        <input type="text" class="modal-input" id="modal-phrase" placeholder="${esc(phrase)}" autocomplete="off" spellcheck="false">
+        <label class="check-line" style="margin-top:10px"><input type="checkbox" id="modal-ack2"><span>Tôi hiểu LIVE có thể gửi lệnh THẬT sau khi arm — tôi xác nhận chuyển sang chế độ LIVE.</span></label>
+        <div class="modal-err hidden" id="modal-err"></div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" data-action="close-modal">Hủy</button>
+          <button class="btn btn-ghost" data-action="modal-back">← Quay lại</button>
+          <button class="btn btn-danger" id="modal-confirm-live" disabled data-action="modal-confirm-live">XÁC NHẬN LIVE</button>
+        </div>`);
+    } else {
+      showModal(`
+        <h3>⚠ Xác nhận lần 2 — LIVE (read-only)</h3>
+        <div class="modal-warn">Nhập <b>chính xác</b> cụm từ <span class="phrase">${esc(phrase)}</span> và tích xác nhận để bật chế độ LIVE (chỉ đọc).</div>
+        <label class="modal-label" for="modal-phrase">Cụm từ xác nhận</label>
+        <input type="text" class="modal-input" id="modal-phrase" placeholder="${esc(phrase)}" autocomplete="off" spellcheck="false">
+        <label class="check-line" style="margin-top:10px"><input type="checkbox" id="modal-ack2"><span>Tôi xác nhận chuyển sang LIVE (chỉ đọc) — không có lệnh thật nào được gửi.</span></label>
+        <div class="modal-err hidden" id="modal-err"></div>
+        <div class="modal-actions">
+          <button class="btn btn-ghost" data-action="close-modal">Hủy</button>
+          <button class="btn btn-ghost" data-action="modal-back">← Quay lại</button>
+          <button class="btn btn-danger" id="modal-confirm-live" disabled data-action="modal-confirm-live">XÁC NHẬN LIVE (READ-ONLY)</button>
+        </div>`);
+    }
     const inp = $("modal-phrase");
     if (inp) inp.focus();
     updateModalStep2State();
@@ -2922,10 +3031,16 @@
     const inp = $("modal-phrase");
     const phrase = inp ? inp.value.trim().toUpperCase() : "";
     const errEl = $("modal-err");
+    const liveOn = liveModeEnabled(S.state);
+    const acct = liveAccountLabel(S.state);
     try {
       await api("/api/mode", { method: "POST", body: { mode: "LIVE", confirm_live: true, confirm_risk: true, confirm_phrase: phrase } });
       closeModal();
-      toast("Đã chuyển sang LIVE (READ-ONLY). Không có lệnh thật nào được gửi.", "warn", 4200);
+      if (liveOn) {
+        toast(`Đã chuyển sang LIVE (${acct}). Chưa gửi lệnh nào — chỉ sau khi arm LIVE EXECUTION/LIVE AUTO mới gửi lệnh THẬT.`, "warn", 5200);
+      } else {
+        toast("Đã chuyển sang LIVE (READ-ONLY). Không có lệnh thật nào được gửi.", "warn", 4200);
+      }
       await fetchState();
     } catch (err) {
       if (errEl) { errEl.textContent = err.message || "Xác nhận không hợp lệ"; errEl.classList.remove("hidden"); }
@@ -2952,15 +3067,17 @@
     if (!st || st.mode !== "LIVE") { toast("Cần chuyển sang chế độ LIVE (xác nhận 2 lớp) trước khi arm LIVE execution.", "warn"); return; }
     S.modalMode = "live-exec";
     S.liveModalStep = 1;
+    const acct = liveAccountLabel(st);
     showModal(`
       <h3>🔥 Bật LIVE EXECUTION (giao dịch THẬT)</h3>
-      <div class="modal-warn">Đây là <b>giao dịch tiền thật</b> qua MetaTrader 5. Lệnh chỉ được gửi sau khi qua <b>risk gate deterministic</b> và được ghi vào <b>audit log</b>.</div>
+      <div class="modal-warn">Đây là <b>giao dịch tiền thật</b> trên <b>${esc(acct)}</b> qua MetaTrader 5. Sau khi arm, <b>LIVE EXECUTION</b> sẽ gửi lệnh THẬT từ form lệnh; <b>LIVE AUTO</b> cũng có thể tự động gửi lệnh THẬT nếu được arm riêng. Lệnh chỉ được gửi sau khi qua <b>risk gate deterministic</b> và được ghi vào <b>audit log</b>.</div>
       <ul class="modal-list">
         <li>Mọi lệnh bắt buộc có SL; rủi ro/lệnh ≤ giới hạn cấu hình; chặn spread xấu, quá số vị thế, vượt dừng lỗ ngày, ngoài whitelist.</li>
+        ${liveAutoGatesHtml(st)}
         <li>Phiên arm có thời hạn và chỉ sống trong phiên bản này; rời chế độ LIVE sẽ tự disarm.</li>
         <li>Không có gì đảm bảo lợi nhuận — bạn tự chịu trách nhiệm.</li>
       </ul>
-      <label class="check-line"><input type="checkbox" id="live-ack1"><span>Tôi hiểu đây là lệnh THẬT và đồng ý tự chịu rủi ro.</span></label>
+      <label class="check-line"><input type="checkbox" id="live-ack1"><span>Tôi hiểu đây là lệnh THẬT trên ${esc(acct)} và đồng ý tự chịu rủi ro.</span></label>
       <div class="modal-actions">
         <button class="btn btn-ghost" data-action="close-modal">Hủy</button>
         <button class="btn btn-danger" id="live-modal-next" disabled data-action="live-modal-next">Tiếp tục →</button>
@@ -2971,9 +3088,10 @@
     const st = S.state;
     const phrase = (st && st.safety && st.safety.live_execution_confirm_phrase) || "XAC NHAN LIVE";
     S.liveModalStep = 2;
+    const acct = liveAccountLabel(st);
     showModal(`
       <h3>🔥 Xác nhận lần 2 — LIVE EXECUTION</h3>
-      <div class="modal-warn">Nhập <b>chính xác</b> cụm từ <span class="phrase">${esc(phrase)}</span> và tích xác nhận để arm phiên giao dịch thật.</div>
+      <div class="modal-warn">Nhập <b>chính xác</b> cụm từ <span class="phrase">${esc(phrase)}</span> và tích xác nhận để arm phiên giao dịch THẬT trên <b>${esc(acct)}</b>.</div>
       <label class="modal-label" for="live-exec-phrase">Cụm từ xác nhận</label>
       <input type="text" class="modal-input" id="live-exec-phrase" placeholder="${esc(phrase)}" autocomplete="off" spellcheck="false">
       <label class="check-line" style="margin-top:10px"><input type="checkbox" id="live-ack2"><span>Tôi xác nhận arm LIVE EXECUTION — các lệnh thật sẽ đi qua risk gate và audit log.</span></label>

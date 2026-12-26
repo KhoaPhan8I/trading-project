@@ -426,5 +426,57 @@ class StaleMarketFollowupTests(LiveAutoBase):
         self.assertIn("stale_data", " ".join(g["reasons"]))
 
 
+class LiveModalWordingTests(unittest.TestCase):
+    def setUp(self):
+        self.js = open(os.path.join(ROOT, "trading_web", "static", "app.js"), encoding="utf-8").read()
+        self.html = open(os.path.join(ROOT, "trading_web", "static", "index.html"), encoding="utf-8").read()
+
+    def test_mode_modal_and_other_live_wording_branch_on_execution_enabled(self):
+        js = self.js
+        for helper in ("function liveModeEnabled(", "function liveAccountLabel(",
+                       "function liveAutoGateFacts(", "function liveAutoGatesHtml(",
+                       "function evoScoreValue(", "function evoScoreText("):
+            self.assertIn(helper, js)
+        # enabled branch: truthful real-order warning + account + risk gates
+        self.assertIn("live_execution_enabled=true", js)
+        self.assertIn("SẼ gửi lệnh THẬT", js)
+        self.assertIn("LIVE EXECUTION", js)
+        self.assertIn("LIVE AUTO", js)
+        self.assertIn("XAC NHAN LIVE", js)
+        self.assertIn("rủi ro/lệnh", js)
+        self.assertIn("hard cap", js)
+        self.assertIn("KL tối đa", js)
+        self.assertIn("lệnh/ngày", js)
+        self.assertIn("vị thế", js)
+        self.assertIn("dừng lỗ ngày", js)
+        self.assertIn("magic", js)
+        self.assertIn("liveAccountLabel(st)", js)
+        self.assertIn("login", js)
+        self.assertIn("server", js)
+        # disabled branch keeps existing read-only wording
+        self.assertIn("Chế độ LIVE chỉ hiển thị dữ liệu tài khoản MT5 thật ở dạng <b>chỉ đọc</b>", js)
+        self.assertIn("Tôi hiểu LIVE là chế độ chỉ đọc và không thực hiện giao dịch thật.", js)
+        self.assertIn("XÁC NHẬN LIVE (READ-ONLY)", js)
+        # typed confirm phrase contract unchanged
+        self.assertIn('"LIVE READ-ONLY"', js)
+        # mode steps / header pill / banners / LIVE EXECUTION arm modal dynamic
+        self.assertIn("if (liveOn) {", js)
+        self.assertIn("if (liveExecOn) {", js)
+        self.assertIn("LIVE · LỆNH THẬT", js)
+        self.assertIn("CHẾ ĐỘ LIVE — LIVE EXECUTION ĐANG BẬT", js)
+        self.assertIn("giao dịch tiền thật", js)
+        self.assertIn('id="mode-badge" data-action="open-mode-modal" title="Đổi chế độ PAPER / LIVE"', self.html)
+
+    def test_evolution_polish_score_sentinel_and_processed_wording(self):
+        js = self.js
+        self.assertNotIn("xuất chi", js)
+        self.assertIn("Đã xử lý", js)
+        self.assertIn("evoScoreText(am, stats)", js)
+        self.assertIn("chưa chấm", js)
+        # -999 / null score is mapped to "chưa chấm", never printed raw
+        self.assertIn("n <= -900", js)
+        self.assertNotIn('am.score !== undefined ? esc(String(am.score))', js)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)
