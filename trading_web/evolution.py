@@ -208,11 +208,37 @@ def mutate_genome(genome: Dict[str, Any], rng: random.Random,
 
 
 # --------------------------------------------------------------- samples/eval
+def _feature_source(row: Dict[str, Any]) -> Dict[str, Any]:
+    """Best available evaluation-feature block for a decision/outcome row."""
+    feat = row.get("features") if isinstance(row.get("features"), dict) else {}
+    if feat and any(feat.get(k) is not None for k in ("confidence", "uncertainty", "rr")):
+        return feat
+    return {}
+
+
+def _is_scored_sample(sample: Any) -> bool:
+    """True only when the sample carries real decision features (not legacy zeros)."""
+    if not isinstance(sample, dict):
+        return False
+    if "scored" in sample:
+        return bool(sample.get("scored"))
+    if "legacy" in sample:
+        return not bool(sample.get("legacy"))
+    if sample.get("confidence") is None or sample.get("uncertainty") is None or sample.get("rr") is None:
+        return False
+    return True
+
+
 def _extract_sample(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
-    """Normalize a decision/outcome row into a replay sample."""
+    """Normalize a decision/outcome row into a replay sample.
+
+    Legacy outcome rows without logged features are kept (for totals and
+    symbol/regime buckets) but explicitly marked ``scored: False`` so they are
+    never treated as confidence=0/uncertainty=1 zeros inside genome scoring.
+    """
     if not isinstance(row, dict):
         return None
-    feat = row.get("features") if isinstance(row.get("features"), dict) else {}
+    feat = _feature_source(row)
     outcome = row.get("outcome") if isinstance(row.get("outcome"), dict) else {}
     pnl_r: Optional[float] = None
     win: Optional[bool] = None
@@ -232,44 +258,82 @@ def _extract_sample(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     else:
         return None
     if win is None:
-        win = pnl_r > 0
-    confidence = _f(feat.get("confidence", row.get("confidence")), 0.0)
-    uncertainty = _f(feat.get("uncertainty", row.get("uncertainty")), 1.0)
-    rr = _f(feat.get("rr", row.get("rr")), 0.0)
-    if rr <= 0:
-        risk_obj = row.get("risk") if isinstance(row.get("risk"), dict) else {}
-        rr = _f(risk_obj.get("rr"), 0.0)
-    if rr <= 0:
-        entry = _f(row.get("entry"), 0.0)
-        sl = _f(row.get("sl"), 0.0)
-        tp = _f(row.get("tp"), 0.0)
-        if entry > 0 and sl > 0 and tp > 0 and abs(entry - sl) > 0:
-            rr = abs(tp - entry) / abs(entry - sl)
-    if rr <= 0:
-        rr = _f(feat.get("rr"), 0.0)
-    align = feat.get("vote_alignment")
-    if align is None:
-        align = row.get("vote_alignment")
-    if align is None:
-        votes = row.get("votes") if isinstance(row.get("votes"), dict) else {}
-        bull = _f(votes.get("bull"), 0.0)
-        bear = _f(votes.get("bear"), 0.0)
-        action = str(row.get("action") or row.get("side") or "").upper()
-        if votes:
-            align = (bull - bear) if action == "BUY" else ((bear - bull) if action == "SELL" else 0.0)
-    sample = {
-        "confidence": confidence,
-        "uncertainty": uncertainty,
-        "rr": rr,
-        "vote_alignment": align if align is not None else 0.0,
-        "regime": str(feat.get("regime", row.get("regime")) or "UNCERTAIN"),
+        oc2 = str(row.get("outcome") or "").upper()
+        if oc2 == "WIN":
+            win = True
+        elif oc2 == "LOSS":
+            win = False
+        else:
+            win = pnl_r > 0
+    risk_obj = row.get("risk") if isinstance(row.get("risk"), dict) else {}
+    # A row has features only when at least confidence/uncertainty/rr are all
+    # explicitly present (new outcomes / live decision-attached outcomes).
+    has_features = bool(feat) or all(
+        row.get(k) is not None for k in ("confidence", "uncertainty", "rr"))
+    scored = bool(has_features)
+    if scored:
+        confidence = _f(feat.get("confidence", row.get("confidence")), 0.0)
+        uncertainty = _f(feat.get("uncertainty", row.get("uncertainty")), 1.0)
+        rr = _f(feat.get("rr", row.get("rr")), 0.0)
+        if rr <= 0:
+            rr = _f(risk_obj.get("rr"), 0.0)
+        if rr <= 0:
+            entry = _f(row.get("entry"), 0.0)
+            sl = _f(row.get("sl"), 0.0)
+            tp = _f(row.get("tp"), 0.0)
+            if entry > 0 and sl > 0 and tp > 0 and abs(entry - sl) > 0:
+                rr = abs(tp - entry) / abs(entry - sl)
+        align = feat.get("vote_alignment")
+        if align is None:
+            align = row.get("vote_alignment")
+        if align is None:
+            votes = row.get("votes") if isinstance(row.get("votes"), dict) else {}
+            bull = _f(votes.get("bull"), 0.0)
+            bear = _f(votes.get("bear"), 0.0)
+            action = str(row.get("action") or row.get("side") or "").upper()
+            if votes:
+                align = (bull - bear) if action == "BUY" else ((bear - bull) if action == "SELL" else 0.0)
+        sl_atr = feat.get("sl_atr")
+        if sl_atr is None:
+            sl_atr = row.get("sl_atr")
+        if sl_atr is None:
+            sl_atr = risk_obj.get("sl_atr")
+        if sl_atr is None:
+            atr = _f(risk_obj.get("atr"), 0.0)
+            sl_dist = _f(risk_obj.get("sl_distance"), 0.0)
+            if atr > 0 and sl_dist > 0:
+                sl_atr = sl_dist / atr
+        sample = {
+            "confidence": confidence,
+            "uncertainty": uncertainty,
+            "rr": rr,
+            "vote_alignment": align if align is not None else 0.0,
+            "sl_atr": _f(sl_atr, 0.0) if sl_atr is not None else None,
+            "regime": str(feat.get("regime", row.get("regime")) or "UNCERTAIN"),
+            "symbol": str(feat.get("symbol", row.get("symbol")) or ""),
+            "pnl_r": float(pnl_r),
+            "win": bool(win),
+            "outcome": "WIN" if win else ("LOSS" if (not win and pnl_r < 0) else "BE"),
+            "scored": True,
+            "legacy": False,
+            "source": row.get("source") or row.get("mode") or ("LIVE" if str(row.get("action") or "").upper() == "LIVE" else "PAPER"),
+            "ts": row.get("ts") or row.get("created_at"),
+        }
+        return sample
+    # legacy / unscored row: keep outcome info for totals+buckets, no fake zeros
+    return {
+        "confidence": None, "uncertainty": None, "rr": None,
+        "vote_alignment": None, "sl_atr": None,
+        "regime": str(row.get("regime") or "UNCERTAIN"),
         "symbol": str(row.get("symbol") or ""),
         "pnl_r": float(pnl_r),
         "win": bool(win),
         "outcome": "WIN" if win else ("LOSS" if (not win and pnl_r < 0) else "BE"),
+        "scored": False,
+        "legacy": True,
+        "source": row.get("source") or row.get("mode") or ("LIVE" if str(row.get("action") or "").upper() == "LIVE" else "PAPER"),
         "ts": row.get("ts") or row.get("created_at"),
     }
-    return sample
 
 
 def collect_samples(memory: Any) -> List[Dict[str, Any]]:
@@ -328,20 +392,81 @@ def collect_samples(memory: Any) -> List[Dict[str, Any]]:
     return samples
 
 
+def _metrics_from_rows(rows: List[Dict[str, Any]], recency_decay: float = 1.0) -> Dict[str, Any]:
+    """Single shared metric helper for totals, per-symbol/regime buckets and replay.
+
+    winrate / expectancy_r / profit_factor use the same (optionally recency
+    weighted) rows; max_drawdown_r is the peak-to-trough of the cumulative R
+    sequence in row order.  Every caller must pass rows in chronological order.
+    """
+    items = [s for s in (rows or []) if isinstance(s, dict)]
+    n = len(items)
+    if n == 0:
+        return {"n": 0, "wins": 0, "losses": 0, "be": 0, "winrate": 0.0,
+                "expectancy_r": 0.0, "profit_factor": 0.0, "score": -999.0,
+                "total_r": 0.0, "max_drawdown_r": 0.0}
+    decay = max(0.0, min(1.0, _f(recency_decay, 1.0) if recency_decay is not None else 1.0))
+    if decay <= 0:
+        decay = 1.0
+    weights = [1.0] * n if decay >= 0.999999 else [decay ** (n - 1 - i) for i in range(n)]
+    total_w = sum(weights) or 1.0
+    pnls = [_f(s.get("pnl_r"), 0.0) for s in items]
+    win_flags = []
+    for s, p in zip(items, pnls):
+        wflag = s.get("win")
+        if wflag is None:
+            wflag = bool(s.get("outcome") == "WIN") if s.get("outcome") is not None else p > 0
+        win_flags.append(bool(wflag))
+    wins = sum(1 for f in win_flags if f)
+    losses = sum(1 for f, p in zip(win_flags, pnls) if (not f) and p < 0)
+    be = n - wins - losses
+    exp_r = sum(w * p for w, p in zip(weights, pnls)) / total_w
+    winrate = sum(w * (1.0 if f else 0.0) for w, f in zip(weights, win_flags)) / total_w
+    gross_win = sum(w * max(0.0, p) for w, p in zip(weights, pnls))
+    gross_loss = sum(w * max(0.0, -p) for w, p in zip(weights, pnls))
+    if gross_loss > 0:
+        pf = gross_win / gross_loss
+    elif gross_win > 0:
+        pf = 999.0
+    else:
+        pf = 0.0
+    score = 0.6 * exp_r + 0.3 * winrate + 0.1 * min(pf, 3.0)
+    cum = 0.0
+    peak = 0.0
+    max_dd = 0.0
+    for p in pnls:
+        cum += p
+        peak = max(peak, cum)
+        max_dd = max(max_dd, peak - cum)
+    return {
+        "n": n, "wins": wins, "losses": losses, "be": be,
+        "winrate": round(winrate, 4),
+        "expectancy_r": round(exp_r, 4),
+        "profit_factor": round(pf, 4),
+        "score": round(score, 6),
+        "total_r": round(sum(pnls), 4),
+        "max_drawdown_r": round(max_dd, 4),
+    }
+
+
 def replay_genome(genome: Dict[str, Any], samples: List[Dict[str, Any]],
                   recency_decay: float = 0.97) -> Dict[str, Any]:
-    """Replay closed samples through the genome gates and score the filtered subset.
+    """Replay scored samples through the genome gates and score the filtered subset.
 
     Gates (deterministic, mirroring the Risk Manager):
       confidence >= min_confidence, uncertainty <= max_uncertainty,
       rr >= min_rr, vote_alignment >= vote_min_alignment.
+    Unscored/legacy rows (no logged features) are excluded and counted separately;
+    they are never mixed into genome scoring as confidence=0 zeros.
     Recent outcomes receive exponentially higher weight.
     Score = 0.6 * expectancy_r + 0.3 * winrate + 0.1 * min(profit_factor, 3).
     """
     g = bound_genome(genome, hard_max_risk_pct=1.0)
     all_samples = [s for s in (samples or []) if isinstance(s, dict)]
+    scored = [s for s in all_samples if _is_scored_sample(s)]
+    unscored = len(all_samples) - len(scored)
     taken: List[Dict[str, Any]] = []
-    for s in all_samples:
+    for s in scored:
         if _f(s.get("confidence"), 0.0) < g["min_confidence"] - 1e-9:
             continue
         if _f(s.get("uncertainty"), 1.0) > g["max_uncertainty"] + 1e-9:
@@ -352,54 +477,23 @@ def replay_genome(genome: Dict[str, Any], samples: List[Dict[str, Any]],
         if align is not None and _f(align, 0.0) < g["vote_min_alignment"] - 1e-9:
             continue
         taken.append(s)
-    n_total = len(all_samples)
+    n_total = len(scored)
     n = len(taken)
     if n == 0:
         return {
-            "n": 0, "n_total": n_total, "expectancy_r": 0.0, "winrate": 0.0,
+            "n": 0, "n_total": n_total, "unscored": unscored,
+            "expectancy_r": 0.0, "winrate": 0.0,
             "profit_factor": 0.0, "score": -999.0, "total_r": 0.0,
             "max_drawdown_r": 0.0, "skipped": n_total,
         }
-    decay = max(0.5, min(1.0, _f(recency_decay, 0.97) or 0.97))
-    weights = [decay ** (n - 1 - i) for i in range(n)]
-    total_w = sum(weights) or 1.0
-    pnls = [_f(s.get("pnl_r"), 0.0) for s in taken]
-    wins = [1.0 if (s.get("win") if s.get("win") is not None else p > 0) else 0.0 for s, p in zip(taken, pnls)]
-    exp_r = sum(w * p for w, p in zip(weights, pnls)) / total_w
-    winrate = sum(w * x for w, x in zip(weights, wins)) / total_w
-    gross_win = sum(w * max(0.0, p) for w, p in zip(weights, pnls))
-    gross_loss = sum(w * max(0.0, -p) for w, p in zip(weights, pnls))
-    if gross_loss > 0:
-        pf = gross_win / gross_loss
-    elif gross_win > 0:
-        pf = 999.0
-    else:
-        pf = 0.0
-    pf_for_score = min(pf, 3.0)
-    score = 0.6 * exp_r + 0.3 * winrate + 0.1 * pf_for_score
-    cum = 0.0
-    peak = 0.0
-    max_dd = 0.0
-    for p in pnls:
-        cum += p
-        peak = max(peak, cum)
-        max_dd = max(max_dd, peak - cum)
+    m = _metrics_from_rows(taken, recency_decay)
     return {
-        "n": n, "n_total": n_total,
-        "expectancy_r": round(exp_r, 5),
-        "winrate": round(winrate, 5),
-        "profit_factor": round(pf, 4),
-        "score": round(score, 6),
-        "total_r": round(sum(pnls), 4),
-        "max_drawdown_r": round(max_dd, 4),
+        "n": n, "n_total": n_total, "unscored": unscored,
+        "expectancy_r": m["expectancy_r"], "winrate": m["winrate"],
+        "profit_factor": m["profit_factor"], "score": m["score"],
+        "total_r": m["total_r"], "max_drawdown_r": m["max_drawdown_r"],
         "skipped": n_total - n,
     }
-
-
-_PERMISSIVE_GENOME = {
-    "min_confidence": 0.50, "max_uncertainty": 0.75, "min_rr": 1.2,
-    "default_sl_atr": 1.0, "risk_pct": 1.0, "vote_min_alignment": 0.5,
-}
 
 
 def evaluate_genome(genome: Dict[str, Any], samples: List[Dict[str, Any]],
@@ -409,12 +503,17 @@ def evaluate_genome(genome: Dict[str, Any], samples: List[Dict[str, Any]],
 
 
 def summary_stats(samples: List[Dict[str, Any]]) -> Dict[str, Any]:
-    """Overall winrate/expectancy/drawdown + per-symbol/per-regime stats."""
+    """Overall winrate/expectancy/drawdown + per-symbol/per-regime stats.
+
+    Totals and every bucket use the SAME shared helper ``_metrics_from_rows``
+    over ALL closed rows (including legacy/unscored ones so old outcomes still
+    count in totals).  ``unscored``/``legacy`` counts are surfaced separately;
+    the genome evaluator only ever sees scored rows.
+    """
     rows = [s for s in (samples or []) if isinstance(s, dict)]
-    res = replay_genome(_PERMISSIVE_GENOME, rows) if rows else {
-        "n": 0, "n_total": 0, "expectancy_r": 0.0, "winrate": 0.0,
-        "profit_factor": 0.0, "score": -999.0, "total_r": 0.0, "max_drawdown_r": 0.0,
-    }
+    scored_n = sum(1 for s in rows if _is_scored_sample(s))
+    unscored_n = len(rows) - scored_n
+    totals = _metrics_from_rows(rows, 1.0)
 
     def bucket(key: str) -> Dict[str, Any]:
         groups: Dict[str, List[Dict[str, Any]]] = {}
@@ -423,20 +522,28 @@ def summary_stats(samples: List[Dict[str, Any]]) -> Dict[str, Any]:
             groups.setdefault(k, []).append(s)
         out: Dict[str, Any] = {}
         for k, items in sorted(groups.items()):
-            r = replay_genome(_PERMISSIVE_GENOME, items)
-            out[k] = {"n": r["n_total"], "winrate": r["winrate"], "expectancy_r": r["expectancy_r"],
-                      "total_r": r["total_r"], "max_drawdown_r": r["max_drawdown_r"]}
+            m = _metrics_from_rows(items, 1.0)
+            b_scored = sum(1 for s in items if _is_scored_sample(s))
+            out[k] = {
+                "n": m["n"], "wins": m["wins"], "losses": m["losses"], "be": m["be"],
+                "winrate": m["winrate"], "expectancy_r": m["expectancy_r"],
+                "profit_factor": m["profit_factor"],
+                "total_r": m["total_r"], "max_drawdown_r": m["max_drawdown_r"],
+                "scored": b_scored, "unscored": len(items) - b_scored,
+                "legacy": len(items) - b_scored,
+            }
         return out
 
-    wins = sum(1 for s in rows if s.get("win"))
-    losses = sum(1 for s in rows if not s.get("win") and _f(s.get("pnl_r"), 0.0) < 0)
     return {
-        "total": len(rows), "wins": wins, "losses": losses,
-        "be": len(rows) - wins - losses,
-        "winrate": round(wins / (wins + losses), 4) if (wins + losses) else 0.0,
-        "expectancy_r": round(sum(_f(s.get("pnl_r"), 0.0) for s in rows) / len(rows), 4) if rows else 0.0,
-        "total_r": round(sum(_f(s.get("pnl_r"), 0.0) for s in rows), 4),
-        "max_drawdown_r": res.get("max_drawdown_r", 0.0),
+        "total": len(rows), "n": len(rows), "wins": totals["wins"], "losses": totals["losses"],
+        "be": totals["be"], "winrate": totals["winrate"],
+        "expectancy_r": totals["expectancy_r"],
+        "profit_factor": totals["profit_factor"],
+        "total_r": totals["total_r"],
+        "max_drawdown_r": totals["max_drawdown_r"],
+        "scored": scored_n, "scored_count": scored_n,
+        "unscored": unscored_n, "unscored_count": unscored_n,
+        "legacy": unscored_n, "legacy_count": unscored_n,
         "per_symbol": bucket("symbol"),
         "per_regime": bucket("regime"),
     }
@@ -625,22 +732,28 @@ class EvolutionEngine:
         if samples is None:
             samples = collect_samples(self.memory)
         samples = [s for s in (samples or []) if isinstance(s, dict)]
+        scored_samples = [s for s in samples if _is_scored_sample(s)]
+        unscored_n = len(samples) - len(scored_samples)
         active = self.active_genome()
         gen = int(self.state.get("generation") or 0)
         active_metrics = replay_genome(active, samples, self.recency_decay)
-        if len(samples) < self.min_samples:
+        if len(scored_samples) < self.min_samples:
             row = {
                 "kind": "generation", "generation": gen, "promoted": False,
-                "reason": "min_samples_not_met", "n": len(samples), "min_samples": self.min_samples,
+                "reason": "min_samples_not_met", "n": len(scored_samples),
+                "n_total": len(samples), "unscored": unscored_n, "min_samples": self.min_samples,
                 "params_before": active, "params_after": active,
                 "score_before": active_metrics.get("score"), "score_after": active_metrics.get("score"),
                 "metrics_before": active_metrics, "metrics_after": active_metrics,
             }
             with self._lock:
                 self.state["last_cycle"] = {k: row[k] for k in (
-                    "generation", "promoted", "reason", "n", "min_samples", "score_before", "score_after")}
+                    "generation", "promoted", "reason", "n", "n_total", "unscored",
+                    "min_samples", "score_before", "score_after")}
                 self.state["last_cycle"]["ts"] = _iso(now)
                 self.state["last_outcomes_seen"] = len(samples)
+                self.state["last_cycle_ts"] = now
+                self.state["last_cycle_outcomes_count"] = len(samples)
             self._append_history(row)
             if persist:
                 self._save()
@@ -683,7 +796,8 @@ class EvolutionEngine:
         row = {
             "kind": "generation", "generation": new_gen, "promoted": promoted, "reason": reason,
             "n": int(best["metrics"].get("n") if best else active_metrics.get("n") or 0),
-            "n_total": len(samples), "min_samples": self.min_samples,
+            "n_total": len(samples), "scored": len(scored_samples), "unscored": unscored_n,
+            "min_samples": self.min_samples,
             "params_before": active, "params_after": after_genome,
             "score_before": active_metrics.get("score"), "score_after": after_metrics.get("score"),
             "metrics_before": active_metrics, "metrics_after": after_metrics,
@@ -724,9 +838,12 @@ class EvolutionEngine:
             f"BOUNDS={json.dumps(bounds, ensure_ascii=False)}. "
             "Suggestions chỉ là ứng viên, KHÔNG tự động được áp dụng nếu evaluator không chứng minh tốt hơn."
         )
+        stats = summary_stats(samples)
         lines = [
             f"GENOME_HIỆN_TẠI: {json.dumps(active, ensure_ascii=False)}",
-            f"TỔNG_KẾT: {json.dumps(summary_stats(samples), ensure_ascii=False)[:1200]}",
+            f"TỔNG_KẾT: {json.dumps(stats, ensure_ascii=False)[:1200]}",
+            (f"UNSCORED_LEGACY_OUTCOMES: {stats.get('unscored', 0)}/{stats.get('total', 0)} "
+             "(thiếu confidence/uncertainty/rr/vote_alignment — chỉ báo cáo, KHÔNG đưa vào chấm genome)"),
             "BÀI_HỌC_GẦN_ĐÂY:",
         ]
         for l in self.lessons(8):
@@ -947,13 +1064,16 @@ class EvolutionEngine:
         except Exception:  # noqa: BLE001
             samples = []
         n_out = len(samples)
+        n_scored = sum(1 for s in samples if _is_scored_sample(s))
+        out["scored"] = n_scored
+        out["unscored"] = n_out - n_scored
         last_cycle_ts = _f(self.state.get("last_cycle_ts"), now)
         last_cycle_n = int(_f(self.state.get("last_cycle_outcomes_count"), 0))
         last_refl_ts = _f(self.state.get("last_reflection_ts"), now)
         last_refl_n = int(_f(self.state.get("last_reflection_outcomes_count"), 0))
         want_cycle = ((now - last_cycle_ts) >= self.cycle_interval_sec
-                      or (n_out - last_cycle_n) >= self.cycle_every_outcomes and n_out > 0)
-        if want_cycle and n_out >= self.min_samples:
+                      or (n_scored - last_cycle_n) >= self.cycle_every_outcomes and n_scored > 0)
+        if want_cycle and n_scored >= self.min_samples:
             try:
                 res = self.run_cycle(now=now, samples=samples)
                 out["cycle_ran"] = True

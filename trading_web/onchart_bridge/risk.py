@@ -325,6 +325,7 @@ def evaluate_risk(
         "effective_risk_pct": eff_risk,
         "sl_distance": round(sl_distance, 6),
         "atr": round(atr, 6),
+        "sl_atr": round(sl_distance / atr, 4) if atr > 0 else 0.0,
     })
     proposal["entry"] = round(entry, 6)
     proposal["sl"] = round(sl, 6)

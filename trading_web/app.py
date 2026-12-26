@@ -157,6 +157,9 @@ class TradingWebApp:
         self._live_auto_lock = threading.RLock()
         self._live_auto_state = live_auto.load_live_auto_state(self._live_auto_path, self.clock())
         self._live_perf = live_auto.load_live_perf(self._live_perf_path, self.clock())
+        self._position_features_path = os.path.join(self.state_dir, "position_features.json")
+        self._position_features_lock = threading.RLock()
+        self._position_features = self._load_position_features()
         # Expire any stale arm on startup and persist the transition.
         try:
             live_auto.save_live_auto_state(self._live_auto_path, self._live_auto_state)
@@ -322,11 +325,85 @@ class TradingWebApp:
             syms = [self.watched["symbol"]]
         return syms
 
-    def _auto_view(self, now: float) -> Dict[str, Any]:
+    def _max_stale_bars(self) -> float:
+        data_cfg = self.cfg.get("data") if isinstance(self.cfg.get("data"), dict) else {}
+        try:
+            val = float(data_cfg.get("max_stale_bars", 10))
+        except (TypeError, ValueError):
+            val = 10.0
+        if val != val or val < 0:
+            val = 10.0
+        return val
+
+    def _market_stale_info(self, md: Optional[Dict[str, Any]] = None, symbol: Optional[str] = None,
+                           tf: Optional[str] = None, now: Optional[float] = None) -> Dict[str, Any]:
+        """Detect frozen/closed market using the latest CLOSED bar timestamp."""
+        now = self.clock() if now is None else float(now)
+        symbol = symbol or self.watched["symbol"]
+        tf = (tf or self.watched["timeframe"]).upper()
+        bar_sec = TF_SECONDS.get(tf, 300)
+        max_bars = self._max_stale_bars()
+        limit_sec = max_bars * bar_sec
+        err = None
+        if md is None:
+            try:
+                md = self.market.get_market(symbol, tf, 120, source="auto")
+            except Exception as exc:  # noqa: BLE001
+                md = None
+                err = f"{type(exc).__name__}: {exc}"[:160]
+        last_t = 0.0
+        if isinstance(md, dict):
+            try:
+                closed = structure.closed_bars_from_market(md)
+                if closed:
+                    last_t = float(closed[-1].get("t") or 0.0)
+                if last_t <= 0:
+                    bars = md.get("bars") or []
+                    if bars:
+                        last_t = float(bars[-1].get("t") or 0.0)
+                if last_t <= 0:
+                    last_t = float(md.get("last_bar_time") or md.get("bar_time") or 0.0)
+            except Exception:  # noqa: BLE001
+                last_t = 0.0
+        stale_sec = max(0, int(round(now - last_t))) if last_t > 0 else None
+        stale = True if last_t <= 0 else ((now - last_t) > limit_sec)
+        info = {
+            "market_stale": bool(stale),
+            "last_bar_time": int(last_t) if last_t > 0 else None,
+            "last_bar_time_iso": _iso(last_t) if last_t > 0 else None,
+            "stale_sec": stale_sec,
+            "stale_limit_sec": limit_sec,
+            "stale_bars": max_bars,
+            "max_stale_bars": max_bars,
+            "bar_seconds": bar_sec,
+            "symbol": symbol,
+            "timeframe": tf,
+            "stale_reason": ("no_bars" if last_t <= 0 else ("market_unavailable" if err else ("stale" if stale else None))),
+        }
+        if err:
+            info["error"] = err
+        self._last_stale_info = info
+        return info
+
+    def _auto_view(self, now: float, md: Optional[Dict[str, Any]] = None,
+                   stale_info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         with self._lock:
             ac = dict(self.auto_cycle)
         nxt = ac.get("next_cycle_at")
         cool = ac.get("cooldown_until")
+        if stale_info is None:
+            try:
+                cached = getattr(self, "_last_stale_info", None)
+                if (isinstance(cached, dict) and md is None
+                        and cached.get("symbol") == self.watched["symbol"]
+                        and cached.get("timeframe") == self.watched["timeframe"]):
+                    stale_info = cached
+                else:
+                    stale_info = self._market_stale_info(md=md, now=now)
+            except Exception:  # noqa: BLE001
+                stale_info = {}
+        stale_info = stale_info or {}
+        market_stale = bool(stale_info.get("market_stale"))
         return {
             "enabled": bool(ac["enabled"]), "interval_sec": int(ac["interval_sec"]),
             "symbols": list(ac.get("symbols") or []), "effective_symbols": self._auto_symbols(),
@@ -343,6 +420,15 @@ class TradingWebApp:
             "backing_off": bool(cool and cool > now),
             "last_error": ac.get("last_error"),
             "evolution": ac.get("evolution"),
+            "market_stale": market_stale,
+            "last_bar_time": stale_info.get("last_bar_time"),
+            "last_bar_time_iso": stale_info.get("last_bar_time_iso"),
+            "stale_sec": stale_info.get("stale_sec"),
+            "stale_limit_sec": stale_info.get("stale_limit_sec"),
+            "stale_bars": stale_info.get("stale_bars"),
+            "max_stale_bars": stale_info.get("max_stale_bars"),
+            "auto_paused": bool(ac["enabled"] and market_stale),
+            "paused_reason": "market_stale" if market_stale else None,
             "min_interval_sec": AUTO_MIN_INTERVAL, "max_interval_sec": AUTO_MAX_INTERVAL,
         }
 
@@ -427,41 +513,154 @@ class TradingWebApp:
                     quotes[sym] = q
         return quotes
 
-    def _record_paper_trade(self, trade: Dict[str, Any]) -> None:
-        # Attach the decision features so the evolution evaluator can replay
-        # confidence / uncertainty / rr / regime / vote alignment.
-        feats: Dict[str, Any] = {}
+    # ------------------------------------------ evaluation feature persistence
+    def _load_position_features(self) -> Dict[str, Any]:
+        try:
+            with open(self._position_features_path, "r", encoding="utf-8") as fh:
+                obj = json.load(fh)
+            if isinstance(obj, dict):
+                return obj
+        except (OSError, ValueError):
+            pass
+        return {}
+
+    def _save_position_features(self) -> None:
+        with self._position_features_lock:
+            try:
+                items = list(self._position_features.items())[-1000:]
+                self._position_features = dict(items)
+                _atomic_write_json(self._position_features_path, self._position_features)
+            except Exception:  # noqa: BLE001
+                pass
+
+    @staticmethod
+    def _decision_features(decision: Optional[Dict[str, Any]]) -> Dict[str, Any]:
+        """Extract bounded evaluation features from a verdict/decision dict."""
+        if not isinstance(decision, dict):
+            return {}
+        risk_obj = decision.get("risk") if isinstance(decision.get("risk"), dict) else {}
+        votes = decision.get("votes") if isinstance(decision.get("votes"), dict) else {}
+        feat = decision.get("features") if isinstance(decision.get("features"), dict) else {}
+        confidence = feat.get("confidence", decision.get("confidence"))
+        uncertainty = feat.get("uncertainty", decision.get("uncertainty"))
+        rr = feat.get("rr", risk_obj.get("rr"))
+        if rr is None:
+            rr = decision.get("rr")
+        if rr is None or float(rr or 0.0) <= 0:
+            entry = float(decision.get("entry") or 0.0)
+            sl = float(decision.get("sl") or 0.0)
+            tp = float(decision.get("tp") or 0.0)
+            if entry > 0 and sl > 0 and tp > 0 and abs(entry - sl) > 0:
+                rr = abs(tp - entry) / abs(entry - sl)
+        align = feat.get("vote_alignment", votes.get("agent_alignment"))
+        if align is None:
+            align = decision.get("vote_alignment")
+        if align is None and votes:
+            try:
+                bull = float(votes.get("bull", 0.0) or 0.0)
+                bear = float(votes.get("bear", 0.0) or 0.0)
+                act = str(decision.get("action") or decision.get("side") or "").upper()
+                align = (bull - bear) if act == "BUY" else ((bear - bull) if act == "SELL" else 0.0)
+            except (TypeError, ValueError):
+                align = None
+        sl_atr = feat.get("sl_atr", risk_obj.get("sl_atr"))
+        if sl_atr is None:
+            atr = float(risk_obj.get("atr") or 0.0)
+            sl_dist = float(risk_obj.get("sl_distance") or 0.0)
+            if atr > 0 and sl_dist > 0:
+                sl_atr = sl_dist / atr
+        out = {
+            "confidence": confidence,
+            "uncertainty": uncertainty,
+            "rr": rr,
+            "vote_alignment": align,
+            "regime": feat.get("regime", decision.get("regime")),
+            "sl_atr": sl_atr,
+            "symbol": feat.get("symbol", decision.get("symbol")),
+        }
+        return out
+
+    def _remember_position_features(self, position_id: Optional[str] = None,
+                                    decision_id: Optional[str] = None,
+                                    features: Optional[Dict[str, Any]] = None) -> None:
+        if not features:
+            return
+        clean = {k: v for k, v in features.items() if v is not None}
+        if not clean:
+            return
+        with self._position_features_lock:
+            if position_id:
+                self._position_features[f"pos:{position_id}"] = dict(clean)
+            if decision_id:
+                self._position_features[f"dec:{decision_id}"] = dict(clean)
+        self._save_position_features()
+        # Also attach the feature block directly onto the open PAPER position so
+        # it travels with the position in paper.json (paper module untouched).
+        if position_id:
+            try:
+                paper = getattr(self, "paper", None)
+                lock = getattr(paper, "_lock", None)
+                if paper is not None and lock is not None:
+                    with lock:
+                        for p in paper.state.get("positions", []):
+                            if p.get("id") == position_id:
+                                p["features"] = dict(clean)
+                                if hasattr(paper, "_save"):
+                                    paper._save()
+                                break
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _get_position_features(self, trade: Dict[str, Any]) -> Dict[str, Any]:
+        if not isinstance(trade, dict):
+            return {}
+        own = trade.get("features")
+        if isinstance(own, dict) and any(own.get(k) is not None for k in ("confidence", "uncertainty", "rr")):
+            return dict(own)
+        pid = trade.get("position_id")
         did = trade.get("decision_id")
-        if did and hasattr(self.memory, "decision_by_id"):
+        with self._position_features_lock:
+            if pid and isinstance(self._position_features.get(f"pos:{pid}"), dict):
+                return dict(self._position_features[f"pos:{pid}"])
+            if did and isinstance(self._position_features.get(f"dec:{did}"), dict):
+                return dict(self._position_features[f"dec:{did}"])
+        return {}
+
+    def _record_paper_trade(self, trade: Dict[str, Any]) -> None:
+        # Carry evaluation features onto the outcome row even after the decision
+        # row was evicted from bounded decision memory.
+        feats = self._get_position_features(trade)
+        did = trade.get("decision_id")
+        if not feats and did and hasattr(self.memory, "decision_by_id"):
             try:
                 dec = self.memory.decision_by_id(str(did))
-                if isinstance(dec, dict):
-                    f = dec.get("features") if isinstance(dec.get("features"), dict) else {}
-                    feats = {
-                        "confidence": f.get("confidence", dec.get("confidence")),
-                        "uncertainty": f.get("uncertainty", dec.get("uncertainty")),
-                        "rr": f.get("rr", (dec.get("risk") or {}).get("rr") if isinstance(dec.get("risk"), dict) else None),
-                        "regime": f.get("regime", dec.get("regime")),
-                        "vote_alignment": f.get("vote_alignment"),
-                        "symbol": dec.get("symbol") or trade.get("symbol"),
-                    }
+                feats = self._decision_features(dec) if isinstance(dec, dict) else {}
             except Exception:  # noqa: BLE001
                 feats = {}
+        if not feats:
+            feats = {k: trade.get(k) for k in ("confidence", "regime") if trade.get(k) is not None}
+        feats = {**feats}
+        if feats and feats.get("symbol") is None:
+            feats["symbol"] = trade.get("symbol")
+        if feats and feats.get("regime") is None:
+            feats["regime"] = trade.get("regime")
+        has_feats = any(feats.get(k) is not None for k in ("confidence", "uncertainty", "rr"))
         try:
             self.memory.record_outcome({
                 "symbol": trade.get("symbol"), "side": trade.get("side"), "action": "PAPER",
+                "source": "PAPER", "mode": "PAPER",
                 "regime": trade.get("regime") or feats.get("regime") or "",
                 "outcome": trade.get("outcome"), "pnl": trade.get("pnl"),
                 "pnl_r": trade.get("pnl_r"), "exit_reason": trade.get("exit_reason"),
                 "decision_id": did,
                 "confidence": feats.get("confidence"), "uncertainty": feats.get("uncertainty"),
                 "rr": feats.get("rr"), "vote_alignment": feats.get("vote_alignment"),
-                "features": feats if feats else None,
+                "sl_atr": feats.get("sl_atr"),
+                "features": feats if has_feats else None,
                 "note": f"PAPER {trade.get('id')} entry={trade.get('entry')} exit={trade.get('exit')} lot={trade.get('lot')}",
             })
         except Exception:  # noqa: BLE001
             pass
-        did = trade.get("decision_id")
         if did and hasattr(self.memory, "update_decision_outcome"):
             try:
                 self.memory.update_decision_outcome(str(did), trade)
@@ -473,6 +672,7 @@ class TradingWebApp:
     # --------------------------------------------------------------- health
     def health(self) -> Dict[str, Any]:
         fcc = self._refresh_fcc_health(force=False)
+        md: Optional[Dict[str, Any]] = None
         try:
             md = self.market.get_market(self.watched["symbol"], self.watched["timeframe"], 120, source="auto")
             market_info = {"symbol": md["symbol"], "source": md["source"], "source_label": md["source_label"],
@@ -480,6 +680,7 @@ class TradingWebApp:
                            "age_sec": md["age_sec"], "bid": md["bid"], "ask": md["ask"]}
         except Exception as exc:  # noqa: BLE001
             market_info = {"error": f"{type(exc).__name__}: {exc}"[:160]}
+        stale_info = self._market_stale_info(md=md, now=self.clock())
         with self._lock:
             running = [j for j in self._jobs.values() if j.get("status") == "running"]
             last_seq = self._seq
@@ -491,11 +692,15 @@ class TradingWebApp:
             "live_execution_enabled": self.live_execution_enabled,
             "live_execution_active": self._live_session_armed(),
             "fcc": fcc, "market": market_info,
+            "market_stale": bool(stale_info.get("market_stale")),
+            "last_bar_time": stale_info.get("last_bar_time"),
+            "last_bar_time_iso": stale_info.get("last_bar_time_iso"),
+            "stale_sec": stale_info.get("stale_sec"),
             "mt5_python": self.market.find_mt5_python() if hasattr(self.market, "find_mt5_python") else None,
             "pending_jobs": len(running), "last_seq": last_seq,
             "skills": self.skills.names() if hasattr(self.skills, "names") else [],
             "memory": self.memory.stats() if hasattr(self.memory, "stats") else {},
-            "auto": self._auto_view(self.clock()),
+            "auto": self._auto_view(self.clock(), md=md, stale_info=stale_info),
             "live_session_armed": self._live_session_armed(),
             "live_auto": self.live_auto_status(),
             "evolution": {"enabled": bool(getattr(self.evolution, "enabled", True)),
@@ -731,6 +936,21 @@ class TradingWebApp:
             verdict["is_live_data"] = bool(md.get("is_live"))
             verdict["auto_cycle"] = bool(auto_run)
             verdict["job_id"] = job_id
+            stale_info = self._market_stale_info(md=md, symbol=symbol, tf=tf, now=self.clock())
+            verdict["stale_data"] = bool(stale_info.get("market_stale"))
+            verdict["stale_sec"] = stale_info.get("stale_sec")
+            verdict["last_bar_time"] = stale_info.get("last_bar_time")
+            verdict["stale_limit_sec"] = stale_info.get("stale_limit_sec")
+            # council.run_council already recorded the decision row before we knew
+            # staleness; stamp it now so manual decide-now decisions carry the label.
+            try:
+                if hasattr(self.memory, "update_decision"):
+                    self.memory.update_decision(str(verdict.get("id")), {
+                        "stale_data": verdict["stale_data"], "stale_sec": verdict["stale_sec"],
+                        "last_bar_time": verdict["last_bar_time"],
+                    })
+            except Exception:  # noqa: BLE001
+                pass
             with self._lock:
                 job = self._jobs.get(job_id)
                 verdict["seq"] = job.get("seq") if job else None
@@ -740,6 +960,9 @@ class TradingWebApp:
             if hasattr(self.memory, "update_decision"):
                 self.memory.update_decision(str(verdict.get("id")), {
                     "execution": execution, "auto_cycle": bool(auto_run),
+                    "stale_data": bool(stale_info.get("market_stale")),
+                    "stale_sec": stale_info.get("stale_sec"),
+                    "last_bar_time": stale_info.get("last_bar_time"),
                     "summary_vi": verdict.get("summary_vi"), "proposed": verdict.get("proposed"),
                     "votes": verdict.get("votes"),
                 })
@@ -800,6 +1023,9 @@ class TradingWebApp:
         if self.mode != "PAPER":
             out["note"] = "không ở chế độ PAPER — bỏ qua thực thi"
             return out
+        if verdict.get("stale_data"):
+            out["note"] = f"stale_data — dữ liệu đông cứng (bar {verdict.get('last_bar_time')}), bỏ qua thực thi AUTO"
+            return out
         quotes = self._paper_quotes(md)
         if md and md.get("symbol"):
             quotes.setdefault(md["symbol"], md)
@@ -834,6 +1060,7 @@ class TradingWebApp:
                 out["note"] = f"không mở được lệnh PAPER: {perr}"
                 return out
             pos = res["position"]
+            self._remember_position_features(pos.get("id"), verdict.get("id"), self._decision_features(verdict))
             out.update({"opened": True, "position_id": pos.get("id"), "order_id": res["order"].get("id"),
                         "side": action, "lot": pos.get("lot"), "entry": pos.get("entry"),
                         "sl": pos.get("sl"), "tp": pos.get("tp"),
@@ -1034,6 +1261,38 @@ class TradingWebApp:
             "outcome": closed.get("outcome"), "exit_reason": closed.get("exit_reason"),
             "source": closed.get("source", "LIVE_AUTO"), "magic": closed.get("magic"),
         })
+        # LIVE AUTO closed trades also become outcome rows in the shared memory
+        # store (marked LIVE / LIVE_AUTO vs PAPER) with the decision features.
+        feats = closed.get("features") if isinstance(closed.get("features"), dict) else {}
+        if not feats:
+            feats = self._get_position_features(closed)
+        feats = {**feats} if feats else {}
+        if feats:
+            if feats.get("symbol") is None:
+                feats["symbol"] = closed.get("symbol")
+            if feats.get("regime") is None:
+                feats["regime"] = closed.get("regime")
+        has_feats = any(feats.get(k) is not None for k in ("confidence", "uncertainty", "rr"))
+        try:
+            self.memory.record_outcome({
+                "symbol": closed.get("symbol"), "side": closed.get("side"), "action": "LIVE",
+                "source": closed.get("source", "LIVE_AUTO"), "mode": "LIVE", "is_live": True,
+                "regime": closed.get("regime") or feats.get("regime") or "",
+                "outcome": closed.get("outcome"), "pnl": closed.get("pnl"),
+                "pnl_r": closed.get("pnl_r"), "exit_reason": closed.get("exit_reason"),
+                "decision_id": closed.get("decision_id"), "ticket": closed.get("ticket"),
+                "confidence": feats.get("confidence"), "uncertainty": feats.get("uncertainty"),
+                "rr": feats.get("rr"), "vote_alignment": feats.get("vote_alignment"),
+                "sl_atr": feats.get("sl_atr"),
+                "features": feats if has_feats else None,
+                "note": (f"LIVE_AUTO {closed.get('id')} ticket={closed.get('ticket')} entry={closed.get('entry')} "
+                         f"exit={closed.get('exit')} lot={closed.get('lot')} magic={closed.get('magic')}"),
+            })
+            did = closed.get("decision_id")
+            if did and hasattr(self.memory, "update_decision_outcome"):
+                self.memory.update_decision_outcome(str(did), closed)
+        except Exception:  # noqa: BLE001
+            pass
         try:
             self.memory.record_event("outcome" if oc != "LOSS" else "warn",
                                      f"LIVE AUTO đóng {closed.get('symbol')} {closed.get('side')} {oc} {pnl:+.2f} ({closed.get('exit_reason')})",
@@ -1183,6 +1442,7 @@ class TradingWebApp:
                     "pnl": pnl, "pnl_r": pnl_r, "outcome": outcome,
                     "exit_reason": exit_reason, "magic": magic,
                     "decision_id": tr.get("decision_id"), "source": "LIVE_AUTO",
+                    "features": tr.get("features") if isinstance(tr.get("features"), dict) else None,
                     "opened_ts": tr.get("opened_ts"), "opened_at": tr.get("opened_at"),
                 }
                 self._record_live_closed_trade(closed_row, perf, now=now)
@@ -1244,12 +1504,41 @@ class TradingWebApp:
             arm_blocked_reason = None
         perf = self._live_perf_summary(now=now)
         magic = self._live_auto_magic()
+        try:
+            stale_info = self._market_stale_info(now=now)
+        except Exception:  # noqa: BLE001
+            stale_info = {}
+        stale_data = bool(stale_info.get("market_stale"))
+        can_trade = bool(active and not circuit and not stale_data)
+        if circuit:
+            block_reason = "circuit_breaker"
+        elif stale_data:
+            block_reason = "stale_data"
+        elif not enabled:
+            block_reason = "live_execution_disabled"
+        elif not mode_live:
+            block_reason = "mode_not_live"
+        elif not armed:
+            block_reason = "live_auto_not_armed"
+        else:
+            block_reason = None
         return {
             "ok": True,
             "enabled": enabled,
             "mode": self.mode,
             "armed": armed,
             "active": active,
+            "can_trade": can_trade,
+            "trade_block_reason": block_reason,
+            "cannot_trade_reason": block_reason,
+            "block_reason": block_reason,
+            "stale_data": stale_data,
+            "market_stale": stale_data,
+            "stale_sec": stale_info.get("stale_sec"),
+            "last_bar_time": stale_info.get("last_bar_time"),
+            "last_bar_time_iso": stale_info.get("last_bar_time_iso"),
+            "stale_limit_sec": stale_info.get("stale_limit_sec"),
+            "stale_bars": stale_info.get("stale_bars"),
             "armed_at": st.get("armed_at"),
             "armed_at_iso": live_auto.iso_utc(float(st["armed_at"])) if st.get("armed_at") else None,
             "expires_at": exp if armed else None,
@@ -1428,6 +1717,25 @@ class TradingWebApp:
             self._live_auto_block("live_auto_not_armed", {"symbol": symbol, "action": action, "expires_at": st.get("expires_at")})
             out["note"] = "LIVE AUTO chưa arm hoặc đã hết hạn — không gửi lệnh thật"
             return out
+        # Phase 4 follow-up: stale/frozen data is a hard no-trade condition for
+        # LIVE AUTO. Arm stays intact; every order attempt is vetoed + audited.
+        stale_info = self._market_stale_info(
+            md=md, symbol=symbol, tf=(verdict.get("timeframe") or self.watched["timeframe"]), now=now)
+        if stale_info.get("market_stale") or verdict.get("stale_data"):
+            self._live_auto_block("stale_data", {
+                "symbol": symbol, "action": action,
+                "stale_sec": stale_info.get("stale_sec"),
+                "last_bar_time": stale_info.get("last_bar_time"),
+                "stale_limit_sec": stale_info.get("stale_limit_sec"),
+                "verdict_stale_data": bool(verdict.get("stale_data")),
+            })
+            out.update({
+                "stale_data": True, "stale": stale_info,
+                "note": (f"LIVE AUTO BỊ CHẶN: stale_data — dữ liệu đông cứng từ bar "
+                         f"{stale_info.get('last_bar_time_iso') or stale_info.get('last_bar_time') or '—'} "
+                         f"({stale_info.get('stale_sec')}s > {stale_info.get('stale_limit_sec')}s)"),
+            })
+            return out
         snap = self.live_broker.snapshot(force=True)
         if not snap.get("ok") or not isinstance(snap.get("account"), dict):
             day = self._live_perf_ensure_day(now)
@@ -1555,7 +1863,8 @@ class TradingWebApp:
             verdict, account=account, positions_own=own_positions, quote=quote,
             day_state=self._live_day_state(account), live_cfg=self.live_cfg,
             risk_limits=limits, fcc_healthy=fcc_ok, symbol_cfg=self.symbols.get(symbol),
-            perf_day=day, tracked_open=list(self._live_perf.get("open") or []), now=now)
+            perf_day=day, tracked_open=list(self._live_perf.get("open") or []), now=now,
+            market_stale=bool(stale_info.get("market_stale")))
         out["gates"] = gates
         if not gates.get("approved"):
             reasons = list(gates.get("reasons") or [])
@@ -1607,6 +1916,7 @@ class TradingWebApp:
             "opened_at": live_auto.iso_utc(now), "opened_ts": now, "seen_open": False,
             "risk_amount": round(risk_amount, 4), "vpp": vpp, "last_mark": entry_px,
             "source": "LIVE_AUTO", "sentiment": None,
+            "features": self._decision_features(verdict),
         }
         with self._live_auto_lock:
             self._live_perf.setdefault("open", []).append(tracked)
@@ -2077,6 +2387,50 @@ class TradingWebApp:
                 self.auto_cycle["next_cycle_at"] = now + 2
             result["skipped"] = "council đang chạy — chờ xong"
             return result
+        # Phase 4 follow-up: frozen/closed market guard — skip council entirely
+        # (zero LLM calls, no decision row appended, no memory eviction).
+        stale_skipped: List[Dict[str, Any]] = []
+        fresh_symbols: List[str] = []
+        for sym in symbols:
+            if sym not in self.symbols:
+                continue
+            try:
+                md_sym = self.market.get_market(sym, watcher_tf, 120, source="auto")
+            except Exception:  # noqa: BLE001
+                md_sym = None
+            sinfo = self._market_stale_info(md=md_sym, symbol=sym, tf=watcher_tf, now=now)
+            if sinfo.get("market_stale"):
+                stale_skipped.append({
+                    "symbol": sym,
+                    **{k: sinfo.get(k) for k in ("last_bar_time", "last_bar_time_iso", "stale_sec",
+                                                 "stale_limit_sec", "stale_reason")},
+                })
+            else:
+                fresh_symbols.append(sym)
+        if symbols and not fresh_symbols:
+            first = stale_skipped[0] if stale_skipped else {"symbol": symbols[0]}
+            with self._lock:
+                self.auto_cycle["next_cycle_at"] = now + interval
+                self.auto_cycle["last_cycle_at"] = now
+                self.auto_cycle["last_cycle_symbols"] = []
+            self._save_auto_config()
+            reason = (f"market_stale — dữ liệu đông cứng từ bar "
+                      f"{first.get('last_bar_time_iso') or first.get('last_bar_time') or '—'} "
+                      f"({first.get('stale_sec')}s trước > giới hạn {first.get('stale_limit_sec')}s) "
+                      f"— tạm dừng auto cycle, không gọi hội đồng")
+            result.update({"ran": False, "skipped": reason, "market_stale": True,
+                           "stale": stale_skipped, "paused_reason": "market_stale"})
+            try:
+                self.memory.record_event("warn", f"Auto-cycle tạm dừng: {reason}",
+                                         first.get("symbol") or (symbols[0] if symbols else ""))
+            except Exception:  # noqa: BLE001
+                pass
+            self._log("info", f"auto tick paused: {reason} symbols={[x.get('symbol') for x in stale_skipped]}")
+            return result
+        if stale_skipped:
+            result["stale_symbols"] = [x.get("symbol") for x in stale_skipped]
+            result["stale"] = stale_skipped
+        symbols = fresh_symbols or symbols
         fcc = self._refresh_fcc_health(force=False)
         if not fcc.get("healthy"):
             self._note_fcc_result(ok=False, error=f"FCC OFFLINE: {fcc.get('error')}", now=now)
@@ -2187,6 +2541,12 @@ class TradingWebApp:
         if perr:
             return 400, {"ok": False, "error": perr}
         o = res["order"]
+        pos_obj = res.get("position") or {}
+        feats = self._decision_features(decision) if decision else {}
+        if decision is None and isinstance(data.get("features"), dict):
+            feats = dict(data.get("features"))
+        if feats:
+            self._remember_position_features(pos_obj.get("id"), data.get("decision_id"), feats)
         self.memory.record_event("info", f"PAPER mở lệnh {o['side']} {o['lot']} {o['symbol']} @ {o['entry']} (SL {o['sl']}, TP {o['tp']})", o["symbol"])
         return 200, {"ok": True, **res}
 
@@ -2397,9 +2757,10 @@ class TradingWebApp:
             "read_only": True,
             "orders": (md.get("live_orders") or []) if md else [],
         }
+        stale_info = self._market_stale_info(md=md, symbol=symbol, tf=tf, now=now)
         council_block = self._council_block(existing, fcc, now)
         latest = council_block.get("latest")
-        auto_block = self._auto_view(now)
+        auto_block = self._auto_view(now, md=md, stale_info=stale_info)
         structure_block: Dict[str, Any] = {}
         if md:
             try:
@@ -2427,6 +2788,12 @@ class TradingWebApp:
             "live_performance": live_auto_info.get("performance") or {},
             "evolution": evolution_info,
             "auto": auto_block,
+            "market_stale": bool(stale_info.get("market_stale")),
+            "last_bar_time": stale_info.get("last_bar_time"),
+            "last_bar_time_iso": stale_info.get("last_bar_time_iso"),
+            "stale_sec": stale_info.get("stale_sec"),
+            "stale_limit_sec": stale_info.get("stale_limit_sec"),
+            "stale_bars": stale_info.get("stale_bars"),
             "watched": {"symbol": symbol, "timeframe": tf},
             "symbols": [{"symbol": s["symbol"], "label": s.get("label", s["symbol"])} for s in self.cfg.get("symbols", [])],
             "timeframes": self.timeframes,

@@ -317,6 +317,7 @@ def evaluate_live_auto_entry(
     perf_day: Optional[Dict[str, Any]] = None,
     tracked_open: Optional[List[Dict[str, Any]]] = None,
     now: Optional[float] = None,
+    market_stale: bool = False,
 ) -> Dict[str, Any]:
     """Deterministic live-auto entry gates.  Pure function (no I/O, no LLM).
 
@@ -342,6 +343,7 @@ def evaluate_live_auto_entry(
     tp = _f(verdict.get("tp"))
     add_check("verdict_action", side in ("BUY", "SELL"), f"action={side or '-'}")
     add_check("fcc_online", bool(fcc_healthy), "FCC must be healthy to send live orders")
+    add_check("stale_data", not bool(market_stale), "market data frozen/stale — no trade")
     vr = verdict.get("risk") if isinstance(verdict.get("risk"), dict) else {}
     add_check("verdict_risk_approved", bool(vr.get("approved")) and not bool(vr.get("veto")),
               f"veto={bool(vr.get('veto'))} reasons={'; '.join(str(x) for x in (vr.get('veto_reasons') or [])[:3])}")

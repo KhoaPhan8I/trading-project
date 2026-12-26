@@ -445,6 +445,11 @@
       const la = st.live_auto || {};
       const laCb = la.circuit_breaker || {};
       const laAuto = st.auto || {};
+      if (st.market_stale) {
+        const barIso = st.last_bar_time_iso || null;
+        const barTxt = barIso ? fmtTime(barIso, true) : "—";
+        items.push({ cls: "warn", html: `⏸ <b>THỊ TRƯỜNG ĐÓNG CỬA / DỮ LIỆU ĐÔNG CỨNG</b> — nến đóng gần nhất <b>${esc(barTxt)}</b> (${esc(ageStr(st.stale_sec))} trước, giới hạn ${esc(String((laAuto && laAuto.max_stale_bars) ?? 10))} bars). <b>Auto cycle tạm dừng</b> — không gọi hội đồng/LLM, không ghi thêm quyết định; LIVE AUTO từ chối giao dịch (<code>stale_data</code>).` });
+      }
       if (laCb.open) {
         items.push({ cls: "danger", html: `⛔ <b>LIVE AUTO KHÓA CIRCUIT BREAKER</b> — lý do: <b>${esc(laCb.reason || "—")}</b> (ngày ${esc(laCb.date || "—")}). Hệ thống đã tự disarm và không gửi lệnh thật cho tới ngày mai hoặc tới khi bạn mở khoá thủ công.` });
       } else if (st.live_execution_enabled && st.mode === "LIVE" && laAuto.enabled && !la.armed) {
@@ -2455,7 +2460,8 @@
     if (badge) { badge.textContent = badgeText; badge.className = badgeCls; }
     if (headline) {
       headline.textContent = `chế độ ${la.mode || st.mode || "—"} · magic ${la.magic ?? "—"} · TTL ${la.ttl_sec ?? "—"}s` +
-        (la.armed ? ` · còn ${ageStr(la.remaining_sec)}` : (la.arm_blocked_reason && enabled ? ` · ${la.arm_blocked_reason}` : ""));
+        (la.armed ? ` · còn ${ageStr(la.remaining_sec)}` : (la.arm_blocked_reason && enabled ? ` · ${la.arm_blocked_reason}` : "")) +
+        (la.can_trade === false && la.trade_block_reason ? ` · không thể giao dịch: ${la.trade_block_reason}` : "");
     }
     const canArm = !!la.can_arm;
     if (armBtn) {
@@ -2488,26 +2494,30 @@
     const auditHtml = audit.length
       ? audit.slice(0, 6).map((e) => `<div class="audit-row"><span class="ft">${esc(fmtTime(e.ts))}</span><span class="fx"><b>${esc(e.event || "")}</b>${e.data && e.data.reason ? " · " + esc(String(e.data.reason).slice(0, 110)) : ""}${e.data && e.data.symbol ? " · " + esc(e.data.symbol) : ""}</span></div>`).join("")
       : `<div class="muted small">Chưa có bản ghi LIVE AUTO.</div>`;
+    const staleData = !!(la.stale_data || la.market_stale || la.trade_block_reason === "stale_data");
+    const staleNotice = staleData
+      ? `<div class="live-notice warn">⏸ <b>DỮ LIỆU ĐÔNG CỨNG — stale_data</b>: nến đóng gần nhất ${esc(la.last_bar_time_iso ? fmtTime(la.last_bar_time_iso, true) : (la.last_bar_time || "—"))} (${esc(ageStr(la.stale_sec))} trước, giới hạn ${esc(String(la.stale_bars ?? 10))} bars). LIVE AUTO <b>không thể giao dịch</b> (lý do <code>stale_data</code>); arm vẫn giữ nguyên${la.armed ? "" : " (chưa arm)"}.</div>`
+      : "";
     let html = "";
     if (!enabled) {
-      html = `<div class="live-notice ok">🛡 <b>LIVE AUTO đang tắt để an toàn</b> — ${esc(la.arm_blocked_reason || "live_execution_enabled=false")} Không có lệnh thật nào được gửi. Bật <code>safety.live_execution_enabled</code> trong <code>config.json</code> hoặc env <code>TRADING_WEB_LIVE_EXECUTION_ENABLED=1</code> nếu thực sự muốn giao dịch thật (xem README).</div>
+      html = staleNotice + `<div class="live-notice ok">🛡 <b>LIVE AUTO đang tắt để an toàn</b> — ${esc(la.arm_blocked_reason || "live_execution_enabled=false")} Không có lệnh thật nào được gửi. Bật <code>safety.live_execution_enabled</code> trong <code>config.json</code> hoặc env <code>TRADING_WEB_LIVE_EXECUTION_ENABLED=1</code> nếu thực sự muốn giao dịch thật (xem README).</div>
         <div class="live-gates">${gateRows}</div>
         <div class="panel-subhead" style="padding-left:0">HIỆU SUẤT PAPER vs LIVE</div>
         <div class="evo-genome">${paperCard}${liveCard}</div>`;
     } else if (circuit) {
-      html = `<div class="live-notice err">⛔ <b>KHÓA CIRCUIT BREAKER</b> — lý do <b>${esc(String(cb.reason || "—"))}</b> (ngày ${esc(String(cb.date || "—"))}). Hệ thống đã tự disarm và khoá LIVE AUTO hết ngày; tự mở khoá vào ngày mai hoặc bấm <b>MỞ KHOÁ CIRCUIT</b> sau khi xử lý xong.</div>
+      html = staleNotice + `<div class="live-notice err">⛔ <b>KHÓA CIRCUIT BREAKER</b> — lý do <b>${esc(String(cb.reason || "—"))}</b> (ngày ${esc(String(cb.date || "—"))}). Hệ thống đã tự disarm và khoá LIVE AUTO hết ngày; tự mở khoá vào ngày mai hoặc bấm <b>MỞ KHOÁ CIRCUIT</b> sau khi xử lý xong.</div>
         <div class="live-gates">${gateRows}</div>
         <div class="panel-subhead" style="padding-left:0">HIỆU SUẤT PAPER vs LIVE</div>
         <div class="evo-genome">${paperCard}${liveCard}</div>
         <div class="audit-box"><div class="muted small" style="margin-bottom:4px">AUDIT LIVE AUTO GẦN NHẤT (live_audit.jsonl)</div>${auditHtml}</div>`;
     } else if (!armed) {
-      html = `<div class="live-notice warn">⚠ <b>LIVE AUTO đang TẮT (chưa arm)</b> — cần: (1) chuyển chế độ <b>LIVE</b> (xác nhận 2 lớp), (2) bấm <b>ARM LIVE AUTO</b>, (3) tích 2 xác nhận rủi ro + gõ đúng <span class="phrase">${esc(la.confirm_phrase_required || "XAC NHAN LIVE")}</span>. Khi đủ điều kiện (mode LIVE + arm + auto_cycle bật), vòng lặp AUTO sẽ tự gửi lệnh THẬT qua risk gate, chỉ quản lý vị thế magic <b>${esc(String(la.magic ?? "—"))}</b>.</div>
+      html = staleNotice + `<div class="live-notice warn">⚠ <b>LIVE AUTO đang TẮT (chưa arm)</b> — cần: (1) chuyển chế độ <b>LIVE</b> (xác nhận 2 lớp), (2) bấm <b>ARM LIVE AUTO</b>, (3) tích 2 xác nhận rủi ro + gõ đúng <span class="phrase">${esc(la.confirm_phrase_required || "XAC NHAN LIVE")}</span>. Khi đủ điều kiện (mode LIVE + arm + auto_cycle bật), vòng lặp AUTO sẽ tự gửi lệnh THẬT qua risk gate, chỉ quản lý vị thế magic <b>${esc(String(la.magic ?? "—"))}</b>.</div>
         <div class="live-gates">${gateRows}</div>
         <div class="panel-subhead" style="padding-left:0">HIỆU SUẤT PAPER vs LIVE</div>
         <div class="evo-genome">${paperCard}${liveCard}</div>
         <div class="audit-box"><div class="muted small" style="margin-bottom:4px">AUDIT LIVE AUTO GẦN NHẤT (live_audit.jsonl)</div>${auditHtml}</div>`;
     } else {
-      html = `<div class="live-notice warn">🔥 <b>LIVE AUTO ĐANG ARM</b> — tự gửi lệnh THẬT khi vòng lặp AUTO chạy, tới <b>${esc(la.expires_at_iso || "—")}</b> (còn ${esc(ageStr(la.remaining_sec))}) · bởi ${esc(la.armed_by || "—")}${la.active ? "" : " · CHƯA ACTIVE (cần chế độ LIVE)"}.</div>
+      html = staleNotice + `<div class="live-notice warn">🔥 <b>LIVE AUTO ĐANG ARM</b> — tự gửi lệnh THẬT khi vòng lặp AUTO chạy, tới <b>${esc(la.expires_at_iso || "—")}</b> (còn ${esc(ageStr(la.remaining_sec))}) · bởi ${esc(la.armed_by || "—")}${la.active ? "" : " · CHƯA ACTIVE (cần chế độ LIVE)"}.</div>
         <div class="live-gates">${gateRows}</div>
         <div class="panel-subhead" style="padding-left:0">HIỆU SUẤT PAPER vs LIVE</div>
         <div class="evo-genome">${paperCard}${liveCard}</div>
@@ -2595,6 +2605,8 @@
       const auditHtml = audit.length
         ? audit.slice(0, 8).map((e) => `<div class="audit-row"><span class="ft">${esc(fmtTime(e.ts))}</span><span class="fx"><b>${esc(e.event || "")}</b>${e.data && e.data.reason ? " · " + esc(String(e.data.reason).slice(0, 100)) : ""}${e.data && e.data.symbol ? " · " + esc(e.data.symbol) : ""}</span></div>`).join("")
         : `<div class="muted small">Chưa có bản ghi LIVE AUTO.</div>`;
+      const staleEvoNotice = (la.stale_data || la.trade_block_reason === "stale_data")
+        ? `<div class="live-notice warn">⏸ Dữ liệu đông cứng (<code>stale_data</code>) — LIVE AUTO không thể giao dịch; arm vẫn giữ.</div>` : "";
       const perfRows = [
         ["Trades LIVE", perf.trades !== undefined ? perf.trades : "—"],
         ["Winrate", perf.winrate !== undefined ? (Math.round(perf.winrate * 1000) / 10) + "%" : "—"],
@@ -2609,6 +2621,7 @@
         </div>
         ${!en ? `<div class="live-notice ok">🛡 LIVE EXECUTION đang tắt để an toàn — không thể gửi lệnh thật. Bật trong <code>config.json</code> (<code>safety.live_execution_enabled</code>) nếu thực sự muốn giao dịch thật.</div>` : ""}
         ${la.arm_blocked_reason && en ? `<div class="live-notice warn">${esc(la.arm_blocked_reason)}</div>` : ""}
+        ${staleEvoNotice}
         ${armed && la.expires_at_iso ? `<div class="live-notice warn">🔥 <b>LIVE AUTO ĐANG ARM</b> tới ${esc(la.expires_at_iso)} (còn ${esc(ageStr(la.remaining_sec))}) · bởi ${esc(la.armed_by || "—")}. AUTO sẽ gửi lệnh THẬT khi mode LIVE + risk gate pass.</div>` : ""}
         ${cb.open ? `<div class="live-notice err">⛔ CIRCUIT BREAKER đang khóa (${esc(cb.reason || "—")}) cho ngày ${esc(cb.date || "—")}. Tự mở khoá vào ngày mai hoặc bấm “Mở khoá circuit”.</div>` : ""}
         <div class="live-gates">${gateRows}</div>
@@ -2668,6 +2681,7 @@
           <div class="metric"><div class="m-label">WINRATE</div><div class="m-val">${stats.winrate !== undefined ? (Math.round(stats.winrate * 1000) / 10) + "%" : "—"}</div></div>
           <div class="metric"><div class="m-label">EXPECTANCY</div><div class="m-val">${stats.expectancy_r !== undefined ? signedStr(stats.expectancy_r, 2) + "R" : "—"}</div></div>
           <div class="metric"><div class="m-label">MAX DRAWDOWN</div><div class="m-val">${stats.max_drawdown_r !== undefined ? signedStr(-Math.abs(Number(stats.max_drawdown_r) || 0), 2) + "R" : "—"}</div></div>
+          <div class="metric" title="Outcome rows thiếu confidence/uncertainty/rr/vote_alignment (legacy) — vẫn tính vào totals/buckets, KHÔNG đưa vào chấm genome"><div class="m-label">UNSCORED (LEGACY)</div><div class="m-val">${esc(String(stats.unscored ?? 0))} / ${esc(String(stats.total ?? 0))}</div></div>
           <div class="metric"><div class="m-label">SCORE ACTIVE</div><div class="m-val">${am.score !== undefined ? esc(String(am.score)) : "—"}</div></div>
         </div>
         <div class="evo-sub muted small">Cycle gần nhất: ${lcTxt}</div>

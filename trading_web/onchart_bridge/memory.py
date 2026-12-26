@@ -150,8 +150,12 @@ class MemoryStore:
                 "rr": risk.get("rr"),
                 "regime": verdict.get("regime"),
                 "vote_alignment": alignment,
+                "sl_atr": risk.get("sl_atr"),
                 "symbol": verdict.get("symbol"),
             },
+            "stale_data": bool(verdict.get("stale_data", False)),
+            "stale_sec": verdict.get("stale_sec"),
+            "last_bar_time": verdict.get("last_bar_time"),
             # Phase 2 transparency fields (full per-agent / risk / execution details)
             "proposed": verdict.get("proposed"),
             "votes": verdict.get("votes"),
