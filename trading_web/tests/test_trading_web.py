@@ -672,19 +672,44 @@ class HttpEndpointTests(AppTestCase):
         # state exposes latest verdict
         st = json.loads(self._get("/api/state"))
         self.assertEqual(st["council"]["latest"]["id"], v["id"])
-        # dedup: running job returns existing (start then immediately start again)
-        r1 = self._post("/api/council/run", {"symbol": "XAUUSDc", "timeframe": "M5"}, expect=202)
-        r2 = self._post("/api/council/run", {"symbol": "XAUUSDc", "timeframe": "M5"}, expect=202)
-        self.assertTrue(r1.get("job_id"))
-        self.assertEqual(r2.get("job_id"), r1.get("job_id"))
-        self.assertTrue(r2.get("dedup") or r1["job_id"] != r2["job_id"])
-        # wait for finish to avoid teardown races
-        deadline = time.time() + 10
-        while time.time() < deadline:
-            jj = json.loads(self._get(f"/api/council/status?job_id={r1['job_id']}"))
-            if jj.get("status") != "running":
-                break
-            time.sleep(0.03)
+        # dedup: hold the mocked council on a threading.Event until the second
+        # POST has returned, so the first job is deterministically still running
+        # when r2 arrives (prevents the "council finished too fast" flake).
+        gate = threading.Event()
+        started = threading.Event()
+        hold = {"on": True}
+        orig_complete = self.client.complete_json
+
+        def gated_complete(models, system, user, max_tokens=700, timeout=None, temperature=0.2):
+            if hold["on"]:
+                started.set()
+                gate.wait(timeout=10)
+            return orig_complete(models, system, user, max_tokens, timeout, temperature)
+
+        self.client.complete_json = gated_complete
+        try:
+            r1 = self._post("/api/council/run", {"symbol": "XAUUSDc", "timeframe": "M5"}, expect=202)
+            self.assertTrue(r1.get("job_id"))
+            self.assertTrue(started.wait(timeout=10), "first council did not reach the mocked LLM call")
+            r2 = self._post("/api/council/run", {"symbol": "XAUUSDc", "timeframe": "M5"}, expect=202)
+            self.assertEqual(r2.get("job_id"), r1.get("job_id"))
+            self.assertTrue(r2.get("dedup"))
+            gate.set()
+            hold["on"] = False
+            # wait for finish to avoid teardown races
+            deadline = time.time() + 10
+            jj = None
+            while time.time() < deadline:
+                jj = json.loads(self._get(f"/api/council/status?job_id={r1['job_id']}"))
+                if jj.get("status") != "running":
+                    break
+                time.sleep(0.03)
+            self.assertIsNotNone(jj)
+            self.assertEqual(jj.get("status"), "done", jj.get("error"))
+        finally:
+            gate.set()
+            hold["on"] = False
+            self.client.complete_json = orig_complete
         # paper order from decision
         order = self._post("/api/paper/order", {"decision_id": v["id"]})
         self.assertTrue(order["ok"])
