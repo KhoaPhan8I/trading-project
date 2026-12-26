@@ -38,6 +38,7 @@ ACTIVITY_TYPES: Tuple[str, ...] = (
     "MODIFYING_SL_TP",
     "CLOSING_POSITION",
     "BIAS_CHANGED",
+    "LOOP_STAGE",
 )
 
 
@@ -259,7 +260,9 @@ class AgentActivityFeed:
     def emit(self, event_type: str, symbol: str, timeframe: str, label: str, *,
              price: Optional[float] = None, t: Optional[float] = None,
              object_id: Optional[str] = None, bias: Optional[str] = None,
-             meta: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+             meta: Optional[Dict[str, Any]] = None,
+             stage: Optional[str] = None, outcome: Optional[str] = None,
+             cycle_id: Optional[str] = None) -> Dict[str, Any]:
         etype = str(event_type or "").strip().upper()
         if etype not in ACTIVITY_TYPES:
             raise ValueError(f"invalid activity event type: {event_type!r} (expected one of {ACTIVITY_TYPES})")
@@ -280,6 +283,10 @@ class AgentActivityFeed:
                 "meta": copy.deepcopy(meta) if isinstance(meta, dict) else {},
                 "created_at": _iso(now_ts),
             }
+            if stage is not None:
+                ev["stage"] = str(stage).strip().upper()
+                ev["outcome"] = str(outcome or "").strip().lower()
+                ev["cycle_id"] = str(cycle_id) if cycle_id else None
             self._events.append(ev)
             if len(self._events) > self.max_events:
                 self._events = self._events[-self.max_events:]
@@ -348,6 +355,18 @@ class AgentChartController:
         if self._valid_timeframes and tf not in self._valid_timeframes:
             raise ValueError(f"unknown timeframe: {tf}")
         return sym, tf
+
+    # ------------------------------------------------------ loop stage events
+    def emit_stage(self, cycle_id: str, stage: str, outcome: str, symbol: Optional[str] = None,
+                   timeframe: Optional[str] = None, label: str = "",
+                   meta: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """Publish one machine-readable Agent-loop stage outcome."""
+        sym, tf = self._resolve_sym_tf(symbol, timeframe)
+        with self._lock:
+            return self.activity.emit(
+                "LOOP_STAGE", sym, tf, label or f"{stage}: {outcome}",
+                meta=meta, stage=stage, outcome=outcome, cycle_id=cycle_id,
+            )
 
     # ------------------------------------------------- viewport & navigation
     def set_symbol(self, symbol: str, timeframe: Optional[str] = None, *,

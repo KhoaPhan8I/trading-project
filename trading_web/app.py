@@ -18,6 +18,7 @@ import math
 
 from . import advisor, evolution, live_auto, paper as paper_mod, performance, structure, systems_view
 from .agent_activity import AgentChartController
+from .agent_loop import LOOP_STAGES, AgentLoop
 from .chart_registry import VALID_KINDS as CHART_VALID_KINDS, VALID_STATES as CHART_VALID_STATES, ChartObjectRegistry
 from .existing_systems import ExistingSystems
 from .live_broker import LiveAuditLog, LiveBroker, evaluate_live_order
@@ -223,6 +224,7 @@ class TradingWebApp:
             valid_timeframes=list(self.timeframes),
             clock=self.clock,
         )
+        self.loop = AgentLoop(self)
         self._scheduler: Optional[threading.Thread] = None
         if start_scheduler:
             self._scheduler = threading.Thread(target=self._scheduler_loop, name="tw-auto-cycle", daemon=True)
@@ -952,63 +954,59 @@ class TradingWebApp:
                      "trigger": "auto" if auto_run else "manual"}
 
     def _run_council_job(self, job_id: str, symbol: str, tf: str, source: str, auto_run: bool = False) -> None:
-        verdict: Optional[Dict[str, Any]] = None
         try:
-            md = self.market.get_market(symbol, tf, 300, source="auto" if source in ("", "auto") else source, force=True)
-            snap = self.build_council_snapshot(symbol, tf, md)
-            ccfg = copy.deepcopy(self.cfg)
-            ccfg["risk"] = self.risk_limits(symbol)
-            verdict = council.run_council(snap, ccfg, self.client, self.skills, self.memory)
-            schema.validate_verdict(verdict)
-            verdict["market_source"] = md.get("source")
-            verdict["market_source_label"] = md.get("source_label")
-            verdict["is_demo_data"] = bool(md.get("is_demo"))
-            verdict["is_live_data"] = bool(md.get("is_live"))
-            verdict["auto_cycle"] = bool(auto_run)
-            verdict["job_id"] = job_id
-            stale_info = self._market_stale_info(md=md, symbol=symbol, tf=tf, now=self.clock())
-            verdict["stale_data"] = bool(stale_info.get("market_stale"))
-            verdict["stale_sec"] = stale_info.get("stale_sec")
-            verdict["last_bar_time"] = stale_info.get("last_bar_time")
-            verdict["stale_limit_sec"] = stale_info.get("stale_limit_sec")
-            # council.run_council already recorded the decision row before we knew
-            # staleness; stamp it now so manual decide-now decisions carry the label.
+            res = self.loop.run_cycle(symbol, tf, source, auto_run=auto_run, job_id=job_id)
+        except Exception as exc:  # noqa: BLE001
+            traceback.print_exc()
+            res = {"cycle_id": None, "verdict": None, "md": None, "error": f"{type(exc).__name__}: {exc}"[:240],
+                   "paused": "loop_error", "stale_info": {}, "stages": {}, "stage_meta": {},
+                   "execution": {"auto": bool(auto_run), "opened": False, "closed": [], "note": ""}}
+        verdict, err = res.get("verdict"), res.get("error")
+        stale_info = res.get("stale_info") or {}
+        stale_paused = verdict is None and res.get("paused") == "stale_data"
+        if verdict is None:
+            if stale_paused:
+                verdict = self._safe_wait_verdict(symbol, tf, f"stale_data — dữ liệu đông cứng (bar {stale_info.get('last_bar_time')}), bỏ qua thực thi AUTO")
+            else:
+                verdict = self._safe_wait_verdict(symbol, tf, f"LỖI HỆ THỐNG — fallback WAIT ({err})")
+                res["execution"]["note"] = "LỖI HỆ THỐNG — fail-closed WAIT"
+            md = res.get("md") or {}
+            verdict.update({
+                "market_source": md.get("source"), "market_source_label": md.get("source_label"),
+                "is_demo_data": bool(md.get("is_demo")), "is_live_data": bool(md.get("is_live")),
+                "auto_cycle": bool(auto_run), "job_id": job_id,
+                "stale_data": bool(stale_info.get("market_stale")), "stale_sec": stale_info.get("stale_sec"),
+                "last_bar_time": stale_info.get("last_bar_time"), "stale_limit_sec": stale_info.get("stale_limit_sec"),
+            })
             try:
-                if hasattr(self.memory, "update_decision"):
-                    self.memory.update_decision(str(verdict.get("id")), {
-                        "stale_data": verdict["stale_data"], "stale_sec": verdict["stale_sec"],
-                        "last_bar_time": verdict["last_bar_time"],
-                    })
+                schema.validate_verdict(verdict)
             except Exception:  # noqa: BLE001
                 pass
-            with self._lock:
-                job = self._jobs.get(job_id)
-                verdict["seq"] = job.get("seq") if job else None
-            # Phase 2: AUTO cycles execute the verdict on the PAPER broker.
-            execution = self._process_verdict(verdict, auto_run=auto_run, md=md)
-            verdict["execution"] = execution
-            try:
-                self.chart_controller.sync_market_analysis(
-                    symbol, tf, snap.get("bars") or [], verdict=verdict,
-                    point=float(snap.get("point") or 0.01), digits=int(snap.get("digits") or 2),
-                )
-                if execution.get("opened"):
-                    self.chart_controller.notify_order_submitted(
-                        side=str(execution.get("side") or verdict.get("action") or ""),
-                        price=float(execution.get("entry") or verdict.get("entry") or 0.0),
-                        position_size=float(execution.get("lot") or verdict.get("lot") or 0.01),
-                        symbol=symbol, timeframe=tf,
-                        sl=execution.get("sl"), tp=execution.get("tp"),
-                        ticket=execution.get("ticket") or execution.get("position_id"),
-                        t=float(snap.get("bar_time") or 0.0) or None,
-                    )
-                elif execution.get("closed"):
-                    self.chart_controller.notify_position_closed(
-                        price=float(md.get("mid") or md.get("bid") or 0.0),
-                        symbol=symbol, timeframe=tf, reason=str(verdict.get("action") or "CLOSE"),
-                    )
-            except Exception:  # noqa: BLE001
-                pass
+        execution = res["execution"]
+        if err and not stale_paused and "LỖI HỆ THỐNG" not in str(execution.get("note") or ""):
+            failed = [s for s, o in (res.get("stages") or {}).items() if o == "error"]
+            execution["note"] = f"{execution.get('note') or ''} · LỖI HỆ THỐNG — fail-closed ({', '.join(failed) or err})".strip(" ·")
+        verdict["execution"] = execution
+        verdict["loop"] = {"cycle_id": res.get("cycle_id"), "stages": res.get("stages") or {},
+                           "paused": res.get("paused")}
+        with self._lock:
+            job = self._jobs.get(job_id)
+            verdict["seq"] = job.get("seq") if job else None
+            if job is not None:
+                job.update({"status": "error" if err else "done", "finished_at": _iso(self.clock()),
+                            "finished_ts": self.clock(), "result": verdict,
+                            "market_source": verdict.get("market_source"), "error": err})
+            self._latest[self._key(symbol, tf)] = verdict
+        self._save_latest()
+        if err:
+            if not (res.get("stages") or {}).get("VALIDATE") == "ok":
+                self.memory.record_decision(verdict)
+            self.memory.record_event("error", f"Hội đồng lỗi {symbol} {tf}: {err}", symbol)
+            self._log("error", f"council error {symbol} {tf}: {err}")
+            if auto_run:
+                self._note_fcc_result(ok=False, error=err)
+            return
+        try:
             if hasattr(self.memory, "update_decision"):
                 self.memory.update_decision(str(verdict.get("id")), {
                     "execution": execution, "auto_cycle": bool(auto_run),
@@ -1018,123 +1016,15 @@ class TradingWebApp:
                     "summary_vi": verdict.get("summary_vi"), "proposed": verdict.get("proposed"),
                     "votes": verdict.get("votes"),
                 })
-            with self._lock:
-                job = self._jobs.get(job_id)
-                if job is not None:
-                    job.update({"status": "done", "finished_at": _iso(self.clock()), "finished_ts": self.clock(),
-                                "result": verdict, "market_source": md.get("source"), "error": None})
-                self._latest[self._key(symbol, tf)] = verdict
-            self._save_latest()
-            self.memory.record_event("info", f"Hội đồng xong {symbol} {tf}: {verdict.get('summary_vi', '')[:140]}"
-                                             + (f" · AUTO: {execution.get('note', '')}" if auto_run else ""), symbol)
-            self._log("info", f"council done {symbol} {tf} action={verdict.get('action')} auto={auto_run} exec={execution.get('note')}")
-            if auto_run:
-                fcc_ok = bool((verdict.get("fcc") or {}).get("healthy"))
-                self._note_fcc_result(ok=fcc_ok, error=None if fcc_ok else str((verdict.get("fcc") or {}).get("error") or "FCC OFFLINE"))
-        except Exception as exc:  # noqa: BLE001
-            err = f"{type(exc).__name__}: {exc}"[:240]
-            traceback.print_exc()
-            verdict = self._safe_wait_verdict(symbol, tf, f"LỖI HỆ THỐNG — fallback WAIT ({err})")
-            verdict["job_id"] = job_id
-            verdict["auto_cycle"] = bool(auto_run)
-            verdict["execution"] = {"opened": False, "closed": [], "note": "LỖI HỆ THỐNG — fail-closed WAIT"}
-            try:
-                schema.validate_verdict(verdict)
-            except Exception:  # noqa: BLE001
-                pass
-            with self._lock:
-                job = self._jobs.get(job_id)
-                if job is not None:
-                    job.update({"status": "error", "finished_at": _iso(self.clock()), "finished_ts": self.clock(),
-                                "error": err, "result": verdict})
-                verdict["seq"] = job.get("seq") if job else None
-                self._latest[self._key(symbol, tf)] = verdict
-            self._save_latest()
-            try:
-                self.memory.record_decision(verdict)
-                self.memory.record_event("error", f"Hội đồng lỗi {symbol} {tf}: {err}", symbol)
-            except Exception:  # noqa: BLE001
-                pass
-            self._log("error", f"council error {symbol} {tf}: {err}")
-            if auto_run:
-                self._note_fcc_result(ok=False, error=err)
-
-    def _process_verdict(self, verdict: Dict[str, Any], auto_run: bool, md: Dict[str, Any]) -> Dict[str, Any]:
-        """Execute an AUTO verdict on the PAPER broker (open on BUY/SELL, close on CLOSE/HOLD)."""
-        action = str(verdict.get("action") or "WAIT").upper()
-        symbol = str(verdict.get("symbol") or "")
-        out: Dict[str, Any] = {"auto": bool(auto_run), "opened": False, "closed": [], "note": ""}
-        if not auto_run:
-            out["note"] = "thủ công — không tự động vào lệnh"
-            return out
-        if not bool(self.auto_cycle.get("auto_execute", True)):
-            out["note"] = "auto_execute đang tắt"
-            return out
-        if self.mode == "LIVE":
-            return self._process_live_auto_verdict(verdict, md)
-        if self.mode != "PAPER":
-            out["note"] = "không ở chế độ PAPER — bỏ qua thực thi"
-            return out
-        if verdict.get("stale_data"):
-            out["note"] = f"stale_data — dữ liệu đông cứng (bar {verdict.get('last_bar_time')}), bỏ qua thực thi AUTO"
-            return out
-        quotes = self._paper_quotes(md)
-        if md and md.get("symbol"):
-            quotes.setdefault(md["symbol"], md)
-        # Mark to market + process SL/TP before deciding on new actions.
-        for t in self.paper.mark(quotes):
-            self._record_paper_trade(t)
-            self.memory.record_event("outcome", f"PAPER tự động đóng {t['symbol']} {t['exit_reason']}: {t['outcome']} {t['pnl']:+.2f} ({t['pnl_r']:+.2f}R)", t["symbol"])
-        risk = verdict.get("risk") or {}
-        if action in ("BUY", "SELL"):
-            if risk.get("veto") or not risk.get("approved", False):
-                out["note"] = "RISK VETO — không vào lệnh"
-                return out
-            lot = float(verdict.get("lot") or 0.0)
-            entry = float(verdict.get("entry") or 0.0)
-            sl = float(verdict.get("sl") or 0.0)
-            tp = float(verdict.get("tp") or 0.0)
-            if lot <= 0 or entry <= 0 or sl <= 0 or tp <= 0:
-                out["note"] = "kế hoạch vào lệnh không hợp lệ (lot/entry/sl/tp)"
-                return out
-            limits = self.risk_limits(symbol)
-            pv = self.paper.view(quotes)
-            max_pos = int(limits.get("max_positions", 2))
-            if len(pv["positions"]) >= max_pos:
-                out["note"] = f"đã đủ max_positions ({len(pv['positions'])}/{max_pos}) — bỏ qua vào lệnh"
-                return out
-            res, perr = self.paper.open_position({
-                "symbol": symbol, "side": action, "lot": lot, "entry": entry, "sl": sl, "tp": tp,
-                "source": "AUTO", "decision_id": verdict.get("id"),
-                "note": f"AUTO {verdict.get('id')}",
-            }, quotes, decision=verdict)
-            if perr:
-                out["note"] = f"không mở được lệnh PAPER: {perr}"
-                return out
-            pos = res["position"]
-            self._remember_position_features(pos.get("id"), verdict.get("id"), self._decision_features(verdict))
-            out.update({"opened": True, "position_id": pos.get("id"), "order_id": res["order"].get("id"),
-                        "side": action, "lot": pos.get("lot"), "entry": pos.get("entry"),
-                        "sl": pos.get("sl"), "tp": pos.get("tp"),
-                        "note": f"đã tự động mở PAPER {action} {pos.get('lot')} lot {symbol} @ {pos.get('entry')}"})
-            self.memory.record_event("info", f"AUTO mở lệnh PAPER {action} {pos['lot']} {symbol} @ {pos['entry']} (SL {pos['sl']}, TP {pos['tp']})", symbol)
-            self._log("trade", f"AUTO OPEN {symbol} {action} lot={pos['lot']} entry={pos['entry']} sl={pos['sl']} tp={pos['tp']} decision={verdict.get('id')}")
-            return out
-        if action in ("CLOSE", "HOLD"):
-            reason = "COUNCIL_CLOSE" if action == "CLOSE" else "COUNCIL_HOLD"
-            trades = self.paper.close_symbol(symbol, quotes, reason=reason)
-            for t in trades:
-                self._record_paper_trade(t)
-                self.memory.record_event("outcome", f"Hội đồng {action} → đóng PAPER {t['symbol']} {t['outcome']} {t['pnl']:+.2f} ({t['pnl_r']:+.2f}R)", t["symbol"])
-            out["closed"] = [t.get("id") for t in trades]
-            if trades:
-                out["note"] = f"hội đồng {action} — đã đóng {len(trades)} vị thế PAPER"
-                self._log("trade", f"AUTO CLOSE {symbol} reason={reason} trades={out['closed']}")
-            else:
-                out["note"] = f"hội đồng {action} — không có vị thế PAPER nào để đóng"
-            return out
-        out["note"] = f"{action} — không có hành động PAPER"
-        return out
+        except Exception:  # noqa: BLE001
+            self._log("error", "decision bookkeeping failed: " + traceback.format_exc()[-300:])
+        self.memory.record_event("info", f"Hội đồng xong {symbol} {tf}: {verdict.get('summary_vi', '')[:140]}"
+                                         + (f" · AUTO: {execution.get('note', '')}" if auto_run else ""), symbol)
+        self._log("info", f"council done {symbol} {tf} action={verdict.get('action')} auto={auto_run} "
+                          f"exec={execution.get('note')} stages={res.get('stages')}")
+        if auto_run and not stale_paused:
+            fcc_ok = bool((verdict.get("fcc") or {}).get("healthy"))
+            self._note_fcc_result(ok=fcc_ok, error=None if fcc_ok else str((verdict.get("fcc") or {}).get("error") or "FCC OFFLINE"))
 
     # ------------------------------------------------------- phase 4 LIVE AUTO
     def _live_auto_magic(self) -> int:
@@ -2737,6 +2627,10 @@ class TradingWebApp:
             "latest_veto": bool((latest or {}).get("risk", {}).get("veto", False)) if latest else None,
         }
 
+    def _loop_view(self) -> Dict[str, Any]:
+        st = self.loop.state()
+        return {**st, "cycles_completed": self.loop.cycles_completed, "stages": list(LOOP_STAGES)}
+
     def get_state(self) -> Dict[str, Any]:
         now = self.clock()
         symbol = self.watched["symbol"]
@@ -2841,6 +2735,7 @@ class TradingWebApp:
             "live_performance": live_auto_info.get("performance") or {},
             "evolution": evolution_info,
             "auto": auto_block,
+            "loop": self._loop_view(),
             "market_stale": bool(stale_info.get("market_stale")),
             "last_bar_time": stale_info.get("last_bar_time"),
             "last_bar_time_iso": stale_info.get("last_bar_time_iso"),

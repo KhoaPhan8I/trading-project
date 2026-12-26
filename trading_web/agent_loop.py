@@ -1,0 +1,385 @@
+"""Agent loop: one council cycle run as eleven machine-readable stages.
+
+The loop runs in-process behind TradingWebApp (never over HTTP) and publishes one
+LOOP_STAGE activity event per stage through AgentChartController, so a viewer can
+follow OBSERVE -> LEARN with a monotonic seq and machine-readable stage/outcome.
+"""
+from __future__ import annotations
+
+import copy
+import json
+import os
+import threading
+import traceback
+import uuid
+from datetime import datetime, timezone
+from typing import Any, Dict, List, Optional, Tuple
+
+from . import structure
+from .onchart_bridge import council, schema
+
+LOOP_STAGES = (
+    "OBSERVE", "ANALYZE", "FORM_HYPOTHESIS", "VALIDATE", "RISK_CHECK", "EXECUTE",
+    "MONITOR", "ADAPT", "CLOSE", "EVALUATE", "LEARN",
+)
+# RUNNING acts freely; every other state blocks new orders and Agent-initiated closes.
+LOOP_STATES = ("RUNNING", "PAUSED", "EMERGENCY_STOP", "SAFE_LOCK")
+CONFLUENCE_TF = "H1"
+_STAGE = Tuple[str, Dict[str, Any]]
+
+
+def _err(exc: BaseException) -> str:
+    return f"{type(exc).__name__}: {exc}"[:240]
+
+
+def _iso(ts: float) -> str:
+    return datetime.fromtimestamp(ts, tz=timezone.utc).isoformat(timespec="seconds")
+
+
+class AgentLoop:
+    def __init__(self, app: Any) -> None:
+        self.app = app
+        self._lock = threading.RLock()
+        self._cycle_lock = threading.Lock()
+        self._path = os.path.join(app.state_dir, "loop_state.json")
+        self._state: Dict[str, Any] = {"state": "RUNNING", "reason": None, "updated_at": None}
+        self._recorded: set = set()
+        self.cycles_completed = 0
+        try:
+            with open(self._path, "r", encoding="utf-8") as fh:
+                raw = json.load(fh)
+            if isinstance(raw, dict) and str(raw.get("state")) in LOOP_STATES:
+                self._state.update({"state": str(raw["state"]), "reason": raw.get("reason"),
+                                    "updated_at": raw.get("updated_at")})
+        except (OSError, ValueError):
+            pass
+
+    # ------------------------------------------------------------ loop state
+    def state(self) -> Dict[str, Any]:
+        with self._lock:
+            return dict(self._state)
+
+    def set_state(self, name: str, reason: Any = None) -> Dict[str, Any]:
+        if name not in LOOP_STATES:
+            raise ValueError(f"unknown loop state: {name}")
+        with self._lock:
+            self._state = {"state": name, "reason": reason, "updated_at": _iso(self.app.clock())}
+            try:
+                tmp = self._path + ".tmp"
+                with open(tmp, "w", encoding="utf-8") as fh:
+                    json.dump(self._state, fh, ensure_ascii=False)
+                os.replace(tmp, self._path)
+            except OSError:
+                pass
+            return dict(self._state)
+
+    # ---------------------------------------------------------------- cycle
+    def run_cycle(self, symbol: str, tf: str, source: str = "auto", auto_run: bool = False,
+                  job_id: Optional[str] = None) -> Dict[str, Any]:
+        """Run one full cycle; always emits all eleven stage events in order."""
+        cycle_id = "cyc_" + uuid.uuid4().hex[:10]
+        ctx: Dict[str, Any] = {
+            "symbol": symbol, "tf": tf, "source": source or "auto", "auto_run": bool(auto_run),
+            "job_id": job_id, "cycle_id": cycle_id, "verdict": None, "closed": [], "error": None,
+            "execution": {"auto": bool(auto_run), "opened": False, "closed": [], "note": ""},
+        }
+        stages: Dict[str, str] = {}
+        meta: Dict[str, Dict[str, Any]] = {}
+        with self._cycle_lock:
+            paused: Optional[str] = None
+            for stage in LOOP_STAGES:
+                m: Dict[str, Any] = {}
+                if paused is not None:
+                    outcome, m = "skipped", {"reason": f"cycle_paused:{paused}"}
+                else:
+                    try:
+                        outcome, m = getattr(self, "_stage_" + stage.lower())(ctx)
+                        paused = ctx.pop("pause", None)
+                    except Exception as exc:  # noqa: BLE001
+                        ctx["error"] = _err(exc)
+                        outcome, m = "error", {"error": ctx["error"]}
+                        paused = f"{stage.lower()}_error"
+                        traceback.print_exc()
+                        self.set_state("SAFE_LOCK", f"{stage}: {ctx['error']}")
+                self._emit(ctx, stage, outcome, m)
+                stages[stage], meta[stage] = outcome, m
+            self.cycles_completed += 1
+        ctx["stages"], ctx["stage_meta"], ctx["paused"] = stages, meta, paused
+        return ctx
+
+    def _emit(self, ctx: Dict[str, Any], stage: str, outcome: str, meta: Dict[str, Any]) -> None:
+        label = f"{stage}: {outcome}"
+        if meta.get("reason"):
+            label += f" ({meta['reason']})"
+        elif meta.get("error"):
+            label += f" ({meta['error']})"
+        self.app.chart_controller.emit_stage(ctx["cycle_id"], stage, outcome, ctx["symbol"], ctx["tf"],
+                                             label=label, meta=meta)
+
+    # -------------------------------------------------------------- stages
+    def _stage_observe(self, ctx: Dict[str, Any]) -> _STAGE:
+        app, symbol, tf = self.app, ctx["symbol"], ctx["tf"]
+        md = app.market.get_market(symbol, tf, 300, source=ctx["source"], force=True)
+        ctx["md"] = md
+        ctx["h1"] = self._view(ctx, md)
+        quotes = app._paper_quotes(md)
+        quotes.setdefault(symbol, md)
+        ctx["quotes"] = quotes
+        # Broker-side SL/TP first, so the snapshot and every later stage see true positions.
+        closed = app.paper.mark(quotes)
+        self._collect(ctx, closed, "broker")
+        if self.state()["state"] == "SAFE_LOCK":
+            self.set_state("RUNNING", "recovered: broker maintenance ok")
+        ctx["snap"] = app.build_council_snapshot(symbol, tf, md)
+        stale = app._market_stale_info(md=md, symbol=symbol, tf=tf, now=app.clock())
+        ctx["stale_info"] = stale
+        meta: Dict[str, Any] = {
+            "market_source": md.get("source"), "last_bar_time": stale.get("last_bar_time"),
+            "stale_sec": stale.get("stale_sec"), "stale_limit_sec": stale.get("stale_limit_sec"),
+            "broker_closed": [t.get("id") for t in closed],
+        }
+        if stale.get("market_stale"):
+            meta["stale_symbol"] = symbol
+            if ctx["auto_run"]:
+                ctx["pause"] = "stale_data"
+            return "stale_data", meta
+        return "ok", meta
+
+    def _view(self, ctx: Dict[str, Any], md: Dict[str, Any]) -> Optional[Dict[str, Any]]:
+        """AI cursor + view events: observe the symbol, look at the higher timeframe, focus the price zone."""
+        app, ctl = self.app, self.app.chart_controller
+        symbol, tf = ctx["symbol"], ctx["tf"]
+        bars = md.get("bars") or []
+        last_t = float(bars[-1].get("t") or 0) or None if bars else None
+        price = float(md.get("mid") or md.get("bid") or 0.0) or None
+        ctl.set_symbol(symbol, tf, price=price, t=last_t, label=f"Observe {symbol} {tf}")
+        h1 = None
+        if tf != CONFLUENCE_TF and CONFLUENCE_TF in getattr(app, "timeframes", ()):
+            try:
+                h1 = app.market.get_market(symbol, CONFLUENCE_TF, 200, source=ctx["source"], force=True)
+                hb = h1.get("bars") or []
+                ctl.set_timeframe(CONFLUENCE_TF, symbol, price=float(h1.get("mid") or h1.get("bid") or 0.0) or None,
+                                  t=float(hb[-1].get("t") or 0) or None if hb else None,
+                                  label=f"Check {CONFLUENCE_TF} structure ({symbol})")
+                ctl.set_timeframe(tf, symbol, price=price, t=last_t, label=f"Back to {tf} ({symbol})")
+            except Exception:  # noqa: BLE001
+                h1 = None
+        recent = structure.closed_bars_from_market(md)[-12:]
+        if recent:
+            low = min(float(b["l"]) for b in recent)
+            high = max(float(b["h"]) for b in recent)
+            ctl.pan_to_price_zone(low, high, t0=float(recent[0]["t"]), t1=last_t, t=last_t,
+                                  label=f"Focus zone {low:g}-{high:g} ({symbol} {tf})")
+        return h1
+
+    def _stage_analyze(self, ctx: Dict[str, Any]) -> _STAGE:
+        app, snap = self.app, ctx["snap"]
+        h1 = ctx.get("h1")
+        hb = (h1 or {}).get("bars") or []
+        res = app.chart_controller.sync_market_analysis(
+            ctx["symbol"], ctx["tf"], snap["bars"], mtf_bars={CONFLUENCE_TF: hb} if h1 else None,
+            point=float(snap["point"]), digits=int(snap["digits"]))
+        ctx["analysis"] = res
+        return "ok", {k: res.get(k) for k in ("bias", "alignment", "confluence_score", "confluent_matches",
+                                               "created_count", "updated_count", "active_object_count")}
+
+    def _stage_form_hypothesis(self, ctx: Dict[str, Any]) -> _STAGE:
+        a = ctx.get("analysis") or {}
+        direction = {"BULLISH": "LONG", "BEARISH": "SHORT"}.get(str(a.get("bias") or ""), "NEUTRAL")
+        hyp = {"direction": direction, "bias": a.get("bias"), "alignment": a.get("alignment"),
+               "confluence_score": a.get("confluence_score")}
+        ctx["hypothesis"] = hyp
+        return ("ok" if direction != "NEUTRAL" else "no_action"), hyp
+
+    def _stage_validate(self, ctx: Dict[str, Any]) -> _STAGE:
+        app, symbol, tf = self.app, ctx["symbol"], ctx["tf"]
+        snap = ctx["snap"]
+        ccfg = copy.deepcopy(app.cfg)
+        ccfg["risk"] = app.risk_limits(symbol)
+        verdict = council.run_council(snap, ccfg, app.client, app.skills, app.memory)
+        schema.validate_verdict(verdict)
+        md, stale = ctx["md"], ctx["stale_info"]
+        verdict.update({
+            "market_source": md.get("source"), "market_source_label": md.get("source_label"),
+            "is_demo_data": bool(md.get("is_demo")), "is_live_data": bool(md.get("is_live")),
+            "auto_cycle": ctx["auto_run"], "job_id": ctx["job_id"],
+            "stale_data": bool(stale.get("market_stale")), "stale_sec": stale.get("stale_sec"),
+            "last_bar_time": stale.get("last_bar_time"), "stale_limit_sec": stale.get("stale_limit_sec"),
+        })
+        # council.run_council recorded the decision row before we knew staleness; stamp it now.
+        try:
+            if hasattr(app.memory, "update_decision"):
+                app.memory.update_decision(str(verdict.get("id")), {
+                    "stale_data": verdict["stale_data"], "stale_sec": verdict["stale_sec"],
+                    "last_bar_time": verdict["last_bar_time"],
+                })
+        except Exception:  # noqa: BLE001
+            pass
+        ctx["verdict"] = verdict
+        app.chart_controller.sync_market_analysis(symbol, tf, snap["bars"], verdict=verdict,
+                                                  point=float(snap["point"]), digits=int(snap["digits"]))
+        risk = verdict.get("risk") or {}
+        return "ok", {"decision_id": verdict.get("id"), "action": verdict.get("action"),
+                      "confidence": verdict.get("confidence"), "uncertainty": verdict.get("uncertainty"),
+                      "rr": risk.get("rr"), "stale_data": verdict["stale_data"]}
+
+    def _execution_gate(self, ctx: Dict[str, Any]) -> Optional[Tuple[str, str]]:
+        """Why this cycle must not act on its own (None = may act); mirrors the legacy guards in order."""
+        app, ex, verdict = self.app, ctx["execution"], ctx["verdict"]
+        if not ex["auto"]:
+            return "manual_run", "thủ công — không tự động vào lệnh"
+        if not bool(app.auto_cycle.get("auto_execute", True)):
+            return "auto_execute_off", "auto_execute đang tắt"
+        if app.mode == "LIVE":
+            return "live_mode", ""
+        if app.mode != "PAPER":
+            return "mode_not_paper", "không ở chế độ PAPER — bỏ qua thực thi"
+        if verdict.get("stale_data"):
+            return "stale_data", (f"stale_data — dữ liệu đông cứng (bar {verdict.get('last_bar_time')}), "
+                                  "bỏ qua thực thi AUTO")
+        return None
+
+    def _stage_risk_check(self, ctx: Dict[str, Any]) -> _STAGE:
+        app, ex, verdict = self.app, ctx["execution"], ctx["verdict"]
+        gate = self._execution_gate(ctx)
+        ctx["gate"] = gate[0] if gate else None
+        if gate:
+            code, note = gate
+            if note:
+                ex["note"] = note
+            if code == "stale_data":
+                return "blocked", {"block_reasons": ["stale_data"], "last_bar_time": verdict.get("last_bar_time")}
+            return "no_action", {"reason": code}
+        action = str(verdict.get("action") or "WAIT").upper()
+        if action not in ("BUY", "SELL"):
+            return "no_action", {"action": action}
+        symbol = str(verdict.get("symbol") or "")
+        risk = verdict.get("risk") or {}
+        plan = {k: float(verdict.get(k) or 0.0) for k in ("lot", "entry", "sl", "tp")}
+        limits = app.risk_limits(symbol)
+        n_open = len(app.paper.view(ctx["quotes"])["positions"])
+        max_pos = int(limits.get("max_positions", 2))
+        loop_state = self.state()["state"]
+        blockers: List[Tuple[str, str, str]] = []
+        if risk.get("veto") or not risk.get("approved", False):
+            blockers.append(("council_veto", "RISK VETO — không vào lệnh",
+                             " ".join(str(r) for r in (risk.get("veto_reasons") or ["council_veto"]))))
+        if min(plan.values()) <= 0:
+            blockers.append(("invalid_plan", "kế hoạch vào lệnh không hợp lệ (lot/entry/sl/tp)", "invalid_plan"))
+        if n_open >= max_pos:
+            blockers.append(("max_positions", f"đã đủ max_positions ({n_open}/{max_pos}) — bỏ qua vào lệnh",
+                             "max_positions"))
+        if loop_state != "RUNNING":
+            blockers.append((f"loop_state:{loop_state}", f"loop {loop_state} — không vào lệnh mới",
+                             f"loop_state:{loop_state}"))
+        ctx["block_reasons"] = [b[2] for b in blockers]
+        if blockers:
+            ex["note"] = blockers[0][1]
+            return "blocked", {"block_reasons": ctx["block_reasons"]}
+        ctx["risk_ok"] = True
+        return "ok", {"approved": True, "risk_pct": verdict.get("risk_pct"), "rr": risk.get("rr"),
+                      "open_positions": n_open, "max_positions": max_pos}
+
+    def _stage_execute(self, ctx: Dict[str, Any]) -> _STAGE:
+        app, ex, verdict = self.app, ctx["execution"], ctx["verdict"]
+        gate = ctx.get("gate")
+        if gate:
+            if gate == "live_mode":
+                ctx["execution"] = ex = app._process_live_auto_verdict(verdict, ctx.get("md"))
+                return ("filled" if ex.get("opened") else "blocked"), {"note": ex.get("note"), "live": True}
+            return "no_action", {"reason": gate}
+        action = str(verdict.get("action") or "WAIT").upper()
+        if action not in ("BUY", "SELL"):
+            return "no_action", {"action": action}
+        if not ctx.get("risk_ok"):
+            return "blocked", {"block_reasons": ctx.get("block_reasons") or []}
+        symbol = str(verdict.get("symbol") or "")
+        lot, entry = float(verdict.get("lot") or 0.0), float(verdict.get("entry") or 0.0)
+        sl, tp = float(verdict.get("sl") or 0.0), float(verdict.get("tp") or 0.0)
+        res, perr = app.paper.open_position({
+            "symbol": symbol, "side": action, "lot": lot, "entry": entry, "sl": sl, "tp": tp,
+            "source": "AUTO", "decision_id": verdict.get("id"), "note": f"AUTO {verdict.get('id')}",
+        }, ctx["quotes"], decision=verdict)
+        if perr:
+            ex["note"] = f"không mở được lệnh PAPER: {perr}"
+            return "blocked", {"block_reasons": [str(perr)]}
+        pos = res["position"]
+        app._remember_position_features(pos.get("id"), verdict.get("id"), app._decision_features(verdict))
+        ex.update({"opened": True, "position_id": pos.get("id"), "order_id": res["order"].get("id"),
+                   "side": action, "lot": pos.get("lot"), "entry": pos.get("entry"),
+                   "sl": pos.get("sl"), "tp": pos.get("tp"),
+                   "note": f"đã tự động mở PAPER {action} {pos.get('lot')} lot {symbol} @ {pos.get('entry')}"})
+        app.memory.record_event("info", f"AUTO mở lệnh PAPER {action} {pos['lot']} {symbol} @ {pos['entry']} "
+                                         f"(SL {pos['sl']}, TP {pos['tp']})", symbol)
+        app._log("trade", f"AUTO OPEN {symbol} {action} lot={pos['lot']} entry={pos['entry']} "
+                          f"sl={pos['sl']} tp={pos['tp']} decision={verdict.get('id')}")
+        app.chart_controller.notify_order_submitted(
+            action, float(pos.get("entry") or entry), float(pos.get("lot") or lot),
+            symbol=symbol, timeframe=ctx["tf"], sl=pos.get("sl"), tp=pos.get("tp"),
+            ticket=pos.get("id"), t=float(ctx["snap"].get("bar_time") or 0.0) or None)
+        return "filled", {"position_id": pos.get("id"), "order_id": ex["order_id"], "side": action,
+                          "lot": pos.get("lot"), "entry": pos.get("entry"), "sl": pos.get("sl"),
+                          "tp": pos.get("tp")}
+
+    def _stage_monitor(self, ctx: Dict[str, Any]) -> _STAGE:
+        pv = self.app.paper.view(ctx.get("quotes") or {})
+        return "ok", {"open_positions": len(pv["positions"]), "floating_pnl": pv.get("floating_pnl"),
+                      "equity": pv.get("equity"), "broker_closed": [t.get("id") for t, o, _ in ctx["closed"] if o == "broker"]}
+
+    def _stage_adapt(self, ctx: Dict[str, Any]) -> _STAGE:
+        return "no_action", {}
+
+    def _stage_close(self, ctx: Dict[str, Any]) -> _STAGE:
+        app, ex, verdict = self.app, ctx["execution"], ctx["verdict"]
+        if ctx.get("gate"):
+            return "no_action", {"reason": ctx["gate"]}
+        action = str(verdict.get("action") or "WAIT").upper()
+        if action not in ("CLOSE", "HOLD"):
+            return "no_action", {"action": action}
+        symbol = str(verdict.get("symbol") or "")
+        reason = "COUNCIL_CLOSE" if action == "CLOSE" else "COUNCIL_HOLD"
+        trades = app.paper.close_symbol(symbol, ctx["quotes"], reason=reason)
+        self._collect(ctx, trades, "council", action=action)
+        ex["closed"] = [t.get("id") for t in trades]
+        if trades:
+            ex["note"] = f"hội đồng {action} — đã đóng {len(trades)} vị thế PAPER"
+            app._log("trade", f"AUTO CLOSE {symbol} reason={reason} trades={ex['closed']}")
+        else:
+            ex["note"] = f"hội đồng {action} — không có vị thế PAPER nào để đóng"
+        return ("closed" if trades else "no_action"), {"reason": reason, "closed": ex["closed"]}
+
+    def _collect(self, ctx: Dict[str, Any], trades: List[Dict[str, Any]], origin: str,
+                 action: str = "") -> None:
+        """Stash confirmed closes and mirror each one to the chart as soon as the broker reports it."""
+        for t in trades or []:
+            ctx["closed"].append((t, origin, action))
+            self.app.chart_controller.notify_position_closed(
+                float(t.get("exit") or 0.0), side=str(t.get("side") or ""), pnl=t.get("pnl"),
+                reason=str(t.get("exit_reason") or ""), symbol=t.get("symbol") or ctx["symbol"],
+                timeframe=ctx["tf"], t=float(t.get("closed_ts") or 0) or None)
+
+    def _stage_evaluate(self, ctx: Dict[str, Any]) -> _STAGE:
+        app, recorded = self.app, 0
+        for t, origin, action in ctx["closed"]:
+            if t.get("id") in self._recorded:
+                continue
+            self._recorded.add(t.get("id"))
+            app._record_paper_trade(t)
+            if origin == "broker":
+                app.memory.record_event(
+                    "outcome", f"PAPER tự động đóng {t['symbol']} {t['exit_reason']}: {t['outcome']} "
+                               f"{t['pnl']:+.2f} ({t['pnl_r']:+.2f}R)", t["symbol"])
+            else:
+                app.memory.record_event(
+                    "outcome", f"Hội đồng {action} → đóng PAPER {t['symbol']} {t['outcome']} "
+                               f"{t['pnl']:+.2f} ({t['pnl_r']:+.2f}R)", t["symbol"])
+            recorded += 1
+        ids = [t.get("id") for t, _, _ in ctx["closed"]]
+        return ("ok" if ids else "no_action"), {"closed": ids, "recorded": recorded}
+
+    def _stage_learn(self, ctx: Dict[str, Any]) -> _STAGE:
+        mem = self.app.memory
+        if not ctx["closed"]:
+            return "no_action", {}
+        return "ok", {"outcomes_total": len(mem.recent_outcomes(100000)),
+                      "lessons_total": len(mem.lessons(100000))}
