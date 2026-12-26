@@ -106,6 +106,7 @@
     if (ov.api) ov.api.requestUpdate();
     renderLegend();
     renderMeta();
+    renderStatus();
     place();
   }
 
@@ -303,7 +304,10 @@
     $("sc-legend-1").innerHTML = `<div class="sc-rows">${row("volume", null, "Volume", last ? fmtVol(last.v) : "—")}</div>`;
     $("sc-legend-2").innerHTML = `<div class="sc-rows">${row("rsi", M.C.rsi, "RSI14", n2(ind.rsi14))}</div>`;
     const demo = $("sc-demo"); demo.classList.toggle("hidden", !(c.is_demo || (ctx.state && ctx.state.market && ctx.state.market.is_demo)));
-    const note = (c.note || (ctx.state && ctx.state.market && ctx.state.market.note) || "").trim();
+    // One thin line for everything that applies: stale market, LIVE read-only, data note.
+    const S1 = ctx.state || {}, liveNote = S1.mode === "LIVE" ? (S1.safety || {}).live_note || "" : "";
+    const stale = S1.market_stale ? `⏸ DỮ LIỆU ĐÔNG CỨNG · nến đóng ${fmt.fmtTime(S1.last_bar_time_iso).slice(0, 5)} (${fmt.ageStr(S1.stale_sec)} trước)` : "";
+    const note = [stale, liveNote, c.note || (S1.market && S1.market.note) || ""].map((s) => String(s || "").trim()).filter(Boolean).join(" · ");
     const noteEl = $("sc-note"); noteEl.textContent = note; noteEl.classList.toggle("hidden", !note);
   }
 
@@ -314,6 +318,31 @@
     src.className = "chip " + (m.is_live && !m.stale ? "chip-live" : m.stale ? "chip-warn" : "chip-demo");
     $("chart-live-dot").className = "live-dot " + (m.is_live && !m.stale ? "on" : "");
     $("chart-updated").textContent = m.as_of ? `as_of ${fmt.fmtTime(m.as_of)} · trễ ${fmt.ageStr(m.age_sec)} · ${m.source || ""}` : "";
+  }
+
+  // Trading status, bottom-left of the price pane. Paper numbers are labelled PAPER; live numbers come from LIVE AUTO.
+  function renderStatus() {
+    const c = ctx.c, st = ctx.state || {}, la = st.live_auto || {}, cb = la.circuit_breaker || {}, live = st.mode === "LIVE";
+    const perf = live ? la.performance || {} : st.paper_stats || {}, gates = live ? la.risk_gates || {} : (st.risk || {}).limits || {};
+    const armed = !!(la.armed && !cb.open), mode = !live ? "PAPER" : !st.live_execution_enabled ? "LIVE · READ-ONLY" : "LIVE AUTO · " + (armed ? "ĐÃ ARM" : "CHƯA ARM");
+    const tag = live ? "LIVE" : "PAPER", cur = live ? perf.currency || "USD" : (st.account || {}).currency || "USD";
+    const losses = live ? perf.consecutive_losses : Math.max(0, -(perf.streak || 0));
+    const hist = (st.council || {}).history || [], lat = (st.council || {}).latest;
+    const dec = lat && lat.symbol === c.symbol ? lat : hist.slice().reverse().find((d) => d.symbol === c.symbol);
+    const act = dec ? (/BUY/i.test(dec.action || dec.side) ? "MUA" : /SELL/i.test(dec.action || dec.side) ? "BÁN" : "CHỜ") : null;
+    const n = (v, d) => (v == null || isNaN(v) ? "—" : Number(v).toFixed(d)), sg = (v, d) => (v == null || isNaN(v) ? "—" : (v >= 0 ? "+" : "") + Number(v).toFixed(d));
+    const vs = (v, lim) => (v == null ? "—" : lim == null ? String(v) : `${v}/${lim}`);
+    const cell = (k, v, cls) => `<span class="sc-cell"><span class="sc-k">${k}</span><b class="sc-v${cls ? " " + cls : ""}">${v}</b></span>`;
+    const pnlR = live ? perf.total_pnl_r ?? perf.total_r : perf.total_pnl_r, pnl = perf.total_pnl;
+    $("sc-status").innerHTML =
+      `<span class="sc-chip ${!live ? "paper" : armed ? "live" : "warn"}">${mode}</span>` +
+      `<span class="sc-chip ${cb.open ? "bad" : "ok"}">CB ${cb.open ? "KÍCH HOẠT" + (cb.reason ? " · " + esc(cb.reason) : "") : "OK"}</span>` +
+      cell("HÔM NAY", vs(perf.today_trades ?? perf.trades_today, gates.max_daily_trades)) +
+      cell("CHUỖI LỖ", vs(losses, gates.max_consecutive_losses), gates.max_consecutive_losses != null && losses >= gates.max_consecutive_losses ? "down" : "") +
+      cell(tag + " P&L", `${sg(pnlR, 2)}R · ${sg(pnl, 2)} ${esc(cur)}`, pnl > 0.005 ? "up" : pnl < -0.005 ? "down" : "") +
+      cell("WIN", n(perf.winrate == null ? null : perf.winrate * 100, 1) + "%") +
+      cell("GEN", n((st.evolution || {}).generation, 0)) +
+      cell("QUYẾT ĐỊNH", dec ? `${fmt.fmtTime(dec.created_at)} · ${act}${dec.veto ? " · VETO" : ""} · ${n(dec.confidence == null ? null : dec.confidence * 100, 0)}%` : "—");
   }
 
   const fmtVol = (v) => { const x = fmt.num(v); return x === null ? "—" : x >= 1e6 ? (x / 1e6).toFixed(2) + "M" : x >= 1e3 ? (x / 1e3).toFixed(2) + "K" : String(Math.round(x)); };
@@ -331,9 +360,13 @@
     });
     const p0 = panes[0] && panes[0].getHTMLElement();
     if (!p0) return;
-    const r = p0.getBoundingClientRect(), status = $("sc-status"), demo = $("sc-demo");
+    const r = p0.getBoundingClientRect(), status = $("sc-status"), demo = $("sc-demo"), note = $("sc-note");
     status.style.top = Math.round(r.bottom - base.top - status.offsetHeight - 10) + "px";
     demo.style.top = Math.round(r.top - base.top + (r.height - demo.offsetHeight) / 2) + "px";
+    // The note line sits right of the legend and stops at the price axis, so it never covers the OHLC read-out.
+    const noteLeft = Math.max(r.left, $("sc-legend-0").getBoundingClientRect().right) - base.left + 12;
+    note.style.left = Math.round(noteLeft) + "px";
+    note.style.maxWidth = Math.round(r.right - base.left - chart.priceScale("right").width() - noteLeft - 12) + "px";
   }
 
   window.SuperChart = { init, render, error, chart: () => chart,
