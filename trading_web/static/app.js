@@ -100,6 +100,21 @@
     const sign = signed && n > 0 ? "+" : "";
     return sign + n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + (currency ? " " + currency : "");
   }
+  function isCentCurrency(cur) {
+    const c = String(cur || "").trim().toUpperCase();
+    return c.length === 3 && c.endsWith("C");
+  }
+  function centCurrencyUsd(v, cur) {
+    if (!isCentCurrency(cur)) return null;
+    const n = num(v);
+    return n === null ? null : n / 100;
+  }
+  function moneyWithUsd(v, currency, signed) {
+    const base = money(v, currency, signed);
+    const usd = centCurrencyUsd(v, currency);
+    if (usd === null) return base;
+    return `${base} ≈ ${money(usd, "USD", signed)}`;
+  }
   function pct(v, digits = 1) {
     const n = num(v);
     if (n === null) return "—";
@@ -386,11 +401,11 @@
 
     const acc = st.account || {};
     const cur = acc.currency || "USD";
-    $("a-equity").textContent = money(acc.equity, cur);
-    $("a-balance").textContent = money(acc.balance, cur);
+    $("a-equity").textContent = moneyWithUsd(acc.equity, cur);
+    $("a-balance").textContent = moneyWithUsd(acc.balance, cur);
     const fl = num(acc.floating_pnl, 0) || 0;
     const flEl = $("a-floating");
-    flEl.textContent = (fl > 0 ? "+" : "") + money(fl, cur);
+    flEl.textContent = moneyWithUsd(fl, cur, true);
     flEl.className = "acct-val " + (fl > 0.004 ? "pos" : fl < -0.004 ? "neg" : "flat");
 
     // Badges
@@ -1400,7 +1415,7 @@
     if (!execBits.length) execBits.push("Không có thực thi tự động (chạy thủ công / chưa đóng).");
     const ocHtml = oc
       ? `<div class="dec-outcome"><b>KẾT QUẢ:</b> <span class="outcome-pill ${esc(oc.outcome || "BE")}">${esc(oc.outcome || "BE")}</span>
-          ${oc.pnl !== undefined ? " · PnL " + money(oc.pnl, "USD") : ""}${oc.pnl_r !== undefined ? " · " + signedStr(oc.pnl_r, 2) + "R" : ""}
+          ${oc.pnl !== undefined ? " · PnL " + moneyWithUsd(oc.pnl, (S.state && S.state.account && S.state.account.currency) || "USD") : ""}${oc.pnl_r !== undefined ? " · " + signedStr(oc.pnl_r, 2) + "R" : ""}
           ${oc.exit_reason ? " · " + esc(oc.exit_reason) : ""}${oc.closed_at ? " · " + esc(fmtTime(oc.closed_at, true)) : ""}</div>`
       : `<div class="dec-outcome muted small">Chưa đóng — chưa có kết quả.</div>`;
     return `<div class="dec-detail">
@@ -2159,7 +2174,7 @@
     if (!agg) return;
     const e = agg.exposure || {};
     const p = e.paper || {}, r = e.real || {}, comb = e.combined || {};
-    const cur = "USD";
+    const cur = (S.state && S.state.account && S.state.account.currency) || "USD";
     const accounts = (e.accounts || []).map((a) => `<div>${esc(a.source)} · ${esc(a.login || "?")}@${esc(a.server || "?")} · ${esc(a.currency || "")} balance ${money(a.balance, "").trim()} · equity ${money(a.equity, "").trim()}</div>`).join("");
     const bySym = (e.by_symbol || []).length
       ? `<table class="exposure-table"><thead><tr><th>Symbol</th><th>PAPER</th><th>PAPER vol</th><th>PAPER PnL</th><th>REAL</th><th>REAL vol</th><th>REAL PnL</th></tr></thead><tbody>${(e.by_symbol || []).map((s) => `<tr><td>${esc(s.symbol)}</td><td>${s.paper_positions}</td><td>${Number(s.paper_volume || 0).toFixed(2)}</td><td class="${pnlClass(s.paper_pnl)}">${signedStr(s.paper_pnl, 2)}</td><td>${s.real_positions}</td><td>${Number(s.real_volume || 0).toFixed(2)}</td><td class="${pnlClass(s.real_pnl)}">${signedStr(s.real_pnl, 2)}</td></tr>`).join("")}</tbody></table>`

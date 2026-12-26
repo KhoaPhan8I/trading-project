@@ -26,6 +26,24 @@ def _f(v: Any, default: float = 0.0) -> float:
         return default
 
 
+CENT_CURRENCY_USD_FACTOR = 0.01
+
+
+def is_cent_currency(currency: Any) -> bool:
+    """True for cent-style account currencies (USC, EUC, GBC, ...)."""
+    cur = str(currency or "").strip().upper()
+    return len(cur) == 3 and cur.endswith("C")
+
+
+def usd_equivalent(amount: Any, currency: Any) -> Optional[float]:
+    """USD equivalent for cent account units (1 USC = 0.01 USD), else None."""
+    cur = str(currency or "").strip().upper()
+    if not is_cent_currency(cur):
+        return None
+    val = _f(amount, 0.0)
+    return round(val * CENT_CURRENCY_USD_FACTOR, 4)
+
+
 class PaperBroker:
     def __init__(self, state_path: str, cfg: Dict[str, Any], clock=time.time):
         self.state_path = state_path
@@ -37,6 +55,12 @@ class PaperBroker:
         self.currency = str(pcfg.get("currency", "USD"))
         self._lock = threading.RLock()
         self.state = self._load()
+
+    def set_currency(self, currency: Optional[str]) -> None:
+        """Update the display currency only (never touches balances/pnl/pnl_r)."""
+        cur = str(currency or "").strip().upper()
+        if cur:
+            self.currency = cur
 
     # ------------------------------------------------------------- persistence
     def _fresh_state(self) -> Dict[str, Any]:

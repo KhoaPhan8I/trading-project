@@ -426,6 +426,70 @@ class StaleMarketFollowupTests(LiveAutoBase):
         self.assertIn("stale_data", " ".join(g["reasons"]))
 
 
+class PaperCurrencyTests(LiveAutoBase):
+    enable_live = False
+
+    def _patch_live_md(self, app, currency):
+        md = app.market.get_market("XAUUSDc", "M5", 120, source="auto")
+        live = copy.deepcopy(md)
+        live["live_account"] = {"login": 111, "server": "Mock-Demo", "currency": currency,
+                                "balance": 1000.0, "equity": 1000.0}
+
+        def fake_get_market(sym="XAUUSDc", timeframe="M5", limit=120, source="auto", force=False):
+            m = copy.deepcopy(live)
+            m["symbol"] = sym
+            m["timeframe"] = timeframe
+            return m
+
+        app.market.get_market = fake_get_market
+        return live
+
+    def test_paper_currency_follows_live_account_and_usd_equivalent_without_mutating_values(self):
+        app = self.app
+        st0 = app.get_state()
+        self.assertEqual(st0["account"]["currency"], "USD")
+        self.assertFalse(st0["account"]["is_cent_currency"])
+        # open a PAPER position so floating PnL / balance are non-trivial
+        code, res = app.open_paper_order({"symbol": "XAUUSDc", "side": "BUY", "lot": 0.01,
+                                          "sl": 3590.0, "tp": 3620.0})
+        self.assertEqual(code, 200, res)
+        before = app.get_state()
+        eq0 = before["account"]["equity"]
+        bal0 = before["account"]["balance"]
+        fl0 = before["account"]["floating_pnl"]
+        self._patch_live_md(app, "USC")
+        st = app.get_state()
+        self.assertEqual(st["account"]["currency"], "USC")
+        self.assertTrue(st["account"]["is_cent_currency"])
+        self.assertEqual(st["account"]["usd_factor"], 0.01)
+        self.assertAlmostEqual(st["account"]["equity_usd"], round(eq0 * 0.01, 2), places=2)
+        self.assertAlmostEqual(st["account"]["balance_usd"], round(bal0 * 0.01, 2), places=2)
+        self.assertAlmostEqual(st["account"]["floating_pnl_usd"], round(fl0 * 0.01, 2), places=2)
+        # label change does not alter stored numeric values (still in USC units)
+        self.assertEqual(st["account"]["equity"], eq0)
+        self.assertEqual(st["account"]["balance"], bal0)
+        self.assertEqual(st["account"]["floating_pnl"], fl0)
+        self.assertEqual(st["paper_stats"], before["paper_stats"])
+        with open(os.path.join(self.tmp, "paper.json"), "r", encoding="utf-8") as fh:
+            saved = json.load(fh)
+        self.assertAlmostEqual(saved["balance"], bal0, places=4)
+        self.assertEqual(len(saved["positions"]), 1)
+        self.assertAlmostEqual(saved["positions"][0]["lot"], 0.01, places=4)
+
+    def test_paper_currency_fallback_config_and_cent_equivalent(self):
+        cfg = copy.deepcopy(self.cfg)
+        cfg["paper"] = {**(cfg.get("paper") or {}), "currency": "EUC"}
+        app = self.make_app(cfg=cfg)
+        try:
+            st = app.get_state()
+            self.assertEqual(st["account"]["currency"], "EUC")
+            self.assertTrue(st["account"]["is_cent_currency"])
+            self.assertAlmostEqual(st["account"]["equity_usd"], round(st["account"]["equity"] * 0.01, 2), places=2)
+            self.assertEqual(app.paper.currency, "EUC")
+        finally:
+            app.shutdown()
+
+
 class LiveModalWordingTests(unittest.TestCase):
     def setUp(self):
         self.js = open(os.path.join(ROOT, "trading_web", "static", "app.js"), encoding="utf-8").read()
@@ -476,6 +540,18 @@ class LiveModalWordingTests(unittest.TestCase):
         # -999 / null score is mapped to "chưa chấm", never printed raw
         self.assertIn("n <= -900", js)
         self.assertNotIn('am.score !== undefined ? esc(String(am.score))', js)
+
+    def test_paper_currency_header_uses_account_currency_and_usd_equivalent(self):
+        js = self.js
+        self.assertIn("function isCentCurrency(", js)
+        self.assertIn("function centCurrencyUsd(", js)
+        self.assertIn("function moneyWithUsd(", js)
+        self.assertIn("moneyWithUsd(acc.equity, cur)", js)
+        self.assertIn("moneyWithUsd(acc.balance, cur)", js)
+        self.assertIn("moneyWithUsd(fl, cur, true)", js)
+        self.assertIn('moneyWithUsd(oc.pnl, (S.state && S.state.account && S.state.account.currency) || "USD")', js)
+        self.assertNotIn('money(oc.pnl, "USD")', js)
+        self.assertNotIn('const cur = "USD";', js)
 
     def test_footer_live_state_is_rendered_from_state_never_hardcoded_off(self):
         self.assertIn('id="footer-live-state"', self.html)

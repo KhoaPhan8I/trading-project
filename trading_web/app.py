@@ -16,7 +16,7 @@ import csv
 import io
 import math
 
-from . import advisor, evolution, live_auto, performance, structure, systems_view
+from . import advisor, evolution, live_auto, paper as paper_mod, performance, structure, systems_view
 from .existing_systems import ExistingSystems
 from .live_broker import LiveAuditLog, LiveBroker, evaluate_live_order
 from .market import MarketService, TF_SECONDS
@@ -499,12 +499,29 @@ class TradingWebApp:
             self._fcc_health_at = self.clock()
         return dict(h)
 
+    def _apply_paper_currency_from_md(self, md: Optional[Dict[str, Any]]) -> None:
+        """Paper P&L math uses symbol tick_value/tick_size, i.e. the live MT5
+        account currency. Use live account currency when available; otherwise
+        keep paper.currency (config fallback). Currency is display-only and
+        never mutates balances/pnl/pnl_r."""
+        try:
+            acct = md.get("live_account") if isinstance(md, dict) else None
+            if isinstance(acct, dict):
+                cur = str(acct.get("currency") or "").strip().upper()
+                if cur and cur != self.paper.currency:
+                    self.paper.set_currency(cur)
+                    self._log("info", f"paper currency -> {cur} (live MT5 account currency)")
+        except Exception:  # noqa: BLE001
+            pass
+
     def _paper_quotes(self, md: Optional[Dict[str, Any]] = None) -> Dict[str, Dict[str, Any]]:
         if md is None:
             try:
                 md = self.market.get_market(self.watched["symbol"], self.watched["timeframe"], 120, source="auto")
             except Exception:  # noqa: BLE001
                 md = None
+        if md:
+            self._apply_paper_currency_from_md(md)
         quotes: Dict[str, Dict[str, Any]] = {}
         if md:
             quotes[md["symbol"]] = md
@@ -2804,6 +2821,13 @@ class TradingWebApp:
             "account": {
                 "mode": self.mode, "currency": pv["currency"], "balance": pv["balance"], "equity": pv["equity"],
                 "floating_pnl": pv["floating_pnl"], "initial_balance": pv["initial_balance"],
+                "is_cent_currency": paper_mod.is_cent_currency(pv["currency"]),
+                **({
+                    "usd_factor": paper_mod.CENT_CURRENCY_USD_FACTOR,
+                    "equity_usd": round(pv["equity"] * paper_mod.CENT_CURRENCY_USD_FACTOR, 2),
+                    "balance_usd": round(pv["balance"] * paper_mod.CENT_CURRENCY_USD_FACTOR, 2),
+                    "floating_pnl_usd": round(pv["floating_pnl"] * paper_mod.CENT_CURRENCY_USD_FACTOR, 2),
+                } if paper_mod.is_cent_currency(pv["currency"]) else {}),
                 "live_readonly": md.get("live_account") if md else None,
                 "live_positions": (md.get("live_positions") or []) if md else [],
                 "live_orders": (md.get("live_orders") or []) if md else [],
