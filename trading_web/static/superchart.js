@@ -71,7 +71,8 @@
       vol: M.volume(c), rsi: M.line(c, ind.rsi14_series),
     };
     const n = sets.candles.length, first = sets.candles[0].time;
-    // slide = index of the previously first bar in the new data: 0 = same window, > 0 = the window moved, -1 = other symbol/timeframe
+    // slide = index of the previous first bar in the new data: 0 = same window, > 0 = older bars were added,
+    // -1 = the window moved forward (every bar roll, the first bar is dropped) or another symbol/timeframe.
     const slide = old ? sets.candles.findIndex((b) => b.time === old.first) : -1;
     if (old && slide === 0) {
       // Same window: only the tail can have changed; update in place so the chart is never rebuilt.
@@ -84,6 +85,7 @@
       keepRange = { from: n - VIEW_BARS, to: n - 1 + RIGHT_OFFSET };
     } else {
       // Follow the latest bar only when the viewer was at the right edge; otherwise keep the same bars in view.
+      // After a moved window Lightweight Charts v5 does both by itself, so only an added or grown window sets a range.
       const wasRight = before.to >= old.n - 1 + RIGHT_OFFSET - 2;
       const shift = wasRight ? n - old.n : slide > 0 ? slide : 0;
       keepRange = shift ? { from: before.from + shift, to: before.to + shift } : null;
