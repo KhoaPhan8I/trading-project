@@ -49,14 +49,15 @@
     return out;
   }
 
-  // Time of the bar that contains epoch ``ts`` (last bar with t <= ts); null when before the loaded window.
-  function barTimeAt(c, ts) {
+  // Index of the bar that contains epoch ``ts`` (last bar with t <= ts); null when before the loaded window.
+  function barIndexAt(c, ts) {
     const bars = c.bars || [], t = pos(ts);
     if (!bars.length || t == null || t < bars[0].t) return null;
     let lo = 0, hi = bars.length - 1;
     while (lo < hi) { const mid = (lo + hi + 1) >> 1; if (bars[mid].t <= t) lo = mid; else hi = mid - 1; }
-    return bars[lo].t + shift(c);
+    return lo;
   }
+  const barTimeAt = (c, ts) => { const i = barIndexAt(c, ts); return i === null ? null : c.bars[i].t + shift(c); };
 
   const appMagic = (st) => Number((st && st.live_auto && st.live_auto.magic) || (st && st.safety && st.safety.live_auto_magic));
 
@@ -105,5 +106,5 @@
     return out.sort((a, b) => a.time - b.time);
   }
 
-  return { C, shift, time, candles, volume, line, atrBand, barTimeAt, positions, pendingOrders, plan, tradeMarkers, appMagic };
+  return { C, shift, time, candles, volume, line, atrBand, barIndexAt, barTimeAt, positions, pendingOrders, plan, tradeMarkers, appMagic };
 });

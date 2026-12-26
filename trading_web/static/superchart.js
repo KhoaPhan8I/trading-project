@@ -37,6 +37,7 @@
     SERIES.rsi = chart.addSeries(LWC.LineSeries, line(M.C.rsi), 2);
     SERIES.rsi.priceScale().applyOptions({ scaleMargins: { top: 0.15, bottom: 0.1 } });
     SERIES.candles.attachPrimitive(ov);
+    marks = LWC.createSeriesMarkers(SERIES.candles, []);
     [70, 30].forEach((p) => SERIES.rsi.createPriceLine({ price: p, color: "rgba(251,113,133,0.55)", lineStyle: LWC.LineStyle.Dashed, title: "" }));
     SERIES.rsi.createPriceLine({ price: 50, color: "rgba(148,163,184,0.4)", lineStyle: LWC.LineStyle.Dotted, axisLabelVisible: false, title: "" });
     chart.panes()[1].setStretchFactor(0.16);
@@ -101,6 +102,7 @@
       swings: on("swings") ? st.swings || [] : [],
       events: on("events") ? st.events || [] : [],
     };
+    renderTrades();
     if (ov.api) ov.api.requestUpdate();
     renderLegend();
     renderMeta();
@@ -114,15 +116,21 @@
   }
 
   // ------------------------------------------------------------------ overlays
-  // One primitive on the candle series draws the AGI layers that are not series: ATR band and zones under the
-  // candles, structure labels above them. render() fills data; an eye toggle empties its layer.
+  // One primitive on the candle series draws the AGI layers that are not series: ATR band, zones and the
+  // risk/reward boxes under the candles, structure labels above them, and the tags on the price axis.
+  // render() fills data; an eye toggle empties its layer.
   const ov = {
-    api: null, draws: 0, data: { band: [], zones: [], swings: [], events: [] },
+    api: null, draws: 0, data: { band: [], zones: [], swings: [], events: [] }, boxes: [], tags: [],
     attached(param) { this.api = param; },
     detached() { this.api = null; },
     updateAllViews() {},
     paneViews() {
       return ["bottom", "normal"].map((z) => ({ zOrder: () => z, renderer: () => ({ draw: (t) => this.draw(t, z) }) }));
+    },
+    priceAxisViews() {
+      const s = this.api && this.api.series;
+      if (!s) return [];
+      return this.tags.map((t) => ({ coordinate: () => s.priceToCoordinate(t.price), text: () => t.text, textColor: () => "#06121f", backColor: () => t.back, tickVisible: () => false }));
     },
     draw(target, zOrder) {
       const api = this.api; if (!api) return;
@@ -163,6 +171,17 @@
             caps.push([tx, ly, tw]);
             g.fillText(lbl, tx, ly);
           });
+          this.boxes.forEach((b) => {
+            const x0 = x(b.x0); if (x0 > w) return;
+            const yE = y(b.entry);
+            [[b.sl, "rgba(244,63,94,0.13)", "rgba(251,113,133,0.45)"], [b.tp, "rgba(16,185,129,0.13)", "rgba(52,211,153,0.45)"]].forEach(([price, fill, stroke]) => {
+              if (!(price > 0)) return;
+              const top = Math.min(yE, y(price)), hgt = Math.abs(y(price) - yE);
+              if (hgt < 0.5) return;
+              g.fillStyle = fill; g.fillRect(x0, top, w - x0, hgt);
+              g.strokeStyle = stroke; g.lineWidth = 1; g.strokeRect(Math.round(x0) + 0.5, Math.round(top) + 0.5, Math.round(w - x0) - 1, Math.round(hgt) - 1);
+            });
+          });
           return;
         }
         g.textAlign = "center"; g.font = "700 9.5px " + fmt.mono;
@@ -193,9 +212,58 @@
           g.strokeStyle = col; g.lineWidth = 1; g.strokeRect(tx + 0.5, ty + 0.5, tw - 1, 12);
           g.fillStyle = col; g.fillText(txt, tx + 4, ty + 7);
         });
+        g.font = "700 10px " + fmt.mono;
+        this.tags.forEach((t) => {
+          if (!t.label) return;
+          const py = y(t.price);
+          if (py < 16 || py > h - 2) return;
+          const tw = g.measureText(t.label).width + 10, tx = w - tw - 4, ty = py - 17;
+          g.fillStyle = "rgba(8,13,22,0.9)"; g.fillRect(tx, ty, tw, 14);
+          g.strokeStyle = t.color; g.lineWidth = 1; g.strokeRect(tx + 0.5, ty + 0.5, tw - 1, 13);
+          g.fillStyle = t.color; g.fillText(t.label, tx + 5, ty + 7);
+        });
       });
     },
   };
+
+  // ------------------------------------------------------------ trading system
+  // Plan, positions, pending orders and closed trades, rebuilt from the API state on every render.
+  // Entry, SL, TP and order lines are price lines on the candle series; the plan tag and the live P&L tags
+  // sit on the price axis; closed trades are series markers.
+  let marks, lines = [], trade = {};
+  const sideVi = (s) => (/SELL/i.test(String(s)) ? "BÁN" : "MUA");
+  const pos = (v) => { const x = Number(v); return isFinite(x) && x > 0 ? x : 0; };
+
+  function renderTrades() {
+    const c = ctx.c, st = ctx.state || {};
+    trade = { plan: M.plan(c, st), poss: M.positions(c, st), orders: M.pendingOrders(c, st) };
+    trade.closed = (st.closed_trades || []).filter((t) => t.symbol === c.symbol).length;
+    lines.forEach((l) => SERIES.candles.removePriceLine(l)); lines = [];
+    ov.boxes = []; ov.tags = [];
+    const line = (price, color, title, opts) => { if (price > 0) lines.push(SERIES.candles.createPriceLine(Object.assign({ price, color, title, lineWidth: 1.2, lineStyle: LWC.LineStyle.Dashed }, opts))); };
+    const box = (i, entry, sl, tp) => ov.boxes.push({ x0: i === null ? Math.max(0, cur.n - 34) : i, entry, sl, tp });
+    const pl = trade.plan;
+    if (on("levels") && pl) {
+      const name = `CHỜ ${sideVi(pl.side)} ${pl.lot}`;
+      line(pl.entry, M.C.entry, "", { axisLabelVisible: false, lineStyle: LWC.LineStyle.Solid });
+      line(pos(pl.sl), M.C.sl, "SL");
+      line(pos(pl.tp), M.C.tp, "TP");
+      box(Math.max(0, cur.n - 34), pos(pl.entry), pos(pl.sl), pos(pl.tp));
+      ov.tags.push({ price: pl.entry, text: name, back: M.C.entry });
+    }
+    if (on("live")) {
+      trade.poss.forEach((ps) => {
+        const live = ps.source === "LIVE", color = live ? M.C.live : M.C.paper, name = `${sideVi(ps.side)} ${ps.lot}`;
+        line(ps.entry, color, "", { axisLabelVisible: false });
+        line(pos(ps.sl), M.C.sl, ps.source + " SL");
+        line(pos(ps.tp), M.C.tp, ps.source + " TP");
+        box(M.barIndexAt(c, ps.ts), pos(ps.entry), pos(ps.sl), pos(ps.tp));
+        ov.tags.push({ price: ps.entry, text: `${ps.source} ${ps.profit >= 0 ? "+" : ""}${ps.profit.toFixed(2)} ${ps.currency}`, back: ps.profit > 0.005 ? UP : ps.profit < -0.005 ? DOWN : MUTED, label: name, color });
+      });
+      trade.orders.forEach((o) => line(o.price, /BUY/i.test(o.side) ? UP : DOWN, `${o.kind} ${o.lot}`));
+    }
+    marks.setMarkers(on("markers") ? M.tradeMarkers(c, st) : []);
+  }
 
   // ------------------------------------------------------------------ legend
   const row = (key, swatch, name, value) => {
@@ -221,11 +289,14 @@
     const ev = st.last_event || {};
     const structure = [st.trend, ev.kind ? ev.kind + " " + (ev.dir || "") : (st.bos && st.bos !== "NONE" ? "BOS " + st.bos : ""), (st.zones || []).length ? (st.zones || []).length + " zone" : ""].filter(Boolean).join(" · ") || "—";
     const vol = st.volatility || "—", atrp = st.atr_pct === null || st.atr_pct === undefined ? "—" : Number(st.atr_pct).toFixed(3) + "%";
+    const pl = trade.plan || {}, risk = pl.entry > 0 && pl.sl > 0 && pl.tp > 0 ? (Math.abs(pl.tp - pl.entry) / Math.abs(pl.entry - pl.sl)).toFixed(1) : "—";
     $("sc-legend-0").innerHTML =
       `<div class="sc-title"><b>${esc(c.symbol)}</b><span class="sc-tf">${esc(c.timeframe)}</span><span id="sc-ohlc" class="sc-ohlc">${ohlcHtml()}</span></div>` +
       `<div class="sc-rows">${row("ema20", M.C.ema20, "EMA20", p(ind.ema20_last))}${row("ema50", M.C.ema50, "EMA50", p(ind.ema50_last))}` +
       `${row("atrb", M.C.band, "ATR14", p(ind.atr14))}${row("adx", null, "ADX14", n2(ind.adx14))}` +
-      `${row("zones", null, "ZONE", (st.zones || []).length)}${row("swings", null, "SWING", (st.swings || []).length)}${row("events", null, "BOS/CHoCH", (st.events || []).length)}</div>` +
+      `${row("zones", null, "ZONE", (st.zones || []).length)}${row("swings", null, "SWING", (st.swings || []).length)}${row("events", null, "BOS/CHoCH", (st.events || []).length)}` +
+      `${row("levels", M.C.entry, "KẾ HOẠCH", pl.entry > 0 ? `${sideVi(pl.side)} ${pl.lot} · RR ${risk}` : "—")}` +
+      `${row("live", M.C.paper, "VỊ THẾ", trade.poss ? trade.poss.length + ((trade.orders || []).length ? " +" + trade.orders.length + " chờ" : "") : "—")}${row("markers", M.C.win, "GIAO DỊCH", trade.closed || 0)}</div>` +
       `<div class="sc-regime"><span class="sc-badge" style="color:${ind.trend === "TREND_UP" ? "#34d399" : ind.trend === "TREND_DOWN" ? "#fb7185" : "#cbd5e1"}">${esc(ind.trend || "—")}</span>` +
       `<span class="sc-badge">${esc(structure)}</span><span class="sc-badge" style="color:${vol === "HIGH" ? "#fbbf24" : vol === "LOW" ? "#94a3b8" : "#cbd5e1"}">VOL ${esc(vol)} · ATR ${esc(atrp)}</span></div>`;
     const bars = c.bars, last = bars[bars.length - 1];
@@ -265,5 +336,7 @@
     demo.style.top = Math.round(r.top - base.top + (r.height - demo.offsetHeight) / 2) + "px";
   }
 
-  window.SuperChart = { init, render, error, chart: () => chart, stats: () => ({ draws: ov.draws, band: ov.data.band.length, zones: ov.data.zones.length, swings: ov.data.swings.length, events: ov.data.events.length }) };
+  window.SuperChart = { init, render, error, chart: () => chart,
+    stats: () => ({ draws: ov.draws, band: ov.data.band.length, zones: ov.data.zones.length, swings: ov.data.swings.length, events: ov.data.events.length,
+      plan: trade.plan, positions: trade.poss, orders: trade.orders, closed: trade.closed, lines: lines.length, tags: ov.tags, boxes: ov.boxes }) };
 })();
