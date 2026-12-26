@@ -44,7 +44,7 @@
     const ind = c.indicators || {}, s = shift(c), out = [], width = k || 2;
     (c.bars || []).forEach((b, i) => {
       const mid = ind.ema20 && ind.ema20[i], atr = ind.atr14_series && ind.atr14_series[i];
-      if (mid != null && atr != null) out.push({ time: b.t + s, upper: mid + width * atr, lower: mid - width * atr });
+      if (mid != null && atr != null) out.push({ i, time: b.t + s, upper: mid + width * atr, lower: mid - width * atr });
     });
     return out;
   }

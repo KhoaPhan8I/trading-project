@@ -685,8 +685,10 @@ button { cursor: pointer; }
 .sc-ohlc em { font-style: normal; margin-left: 4px; }
 .sc-ohlc.up { color: var(--green-bright); }
 .sc-ohlc.down { color: var(--red); }
-.sc-rows { display: grid; grid-template-columns: repeat(2, max-content); column-gap: 26px; }
+.sc-rows { display: grid; grid-template-columns: repeat(3, max-content); column-gap: 24px; }
+@media (max-width: 1100px) { .sc-rows { grid-template-columns: repeat(2, max-content); } }
 .sc-row.off { opacity: 0.48; }
+.sc-row.off .sc-val { visibility: hidden; }
 .sc-eye { width: 18px; height: 18px; display: grid; place-items: center; padding: 0; border: 0; border-radius: 4px; background: none; color: var(--muted); cursor: pointer; }
 .sc-eye:hover { color: var(--text); background: rgba(148, 163, 184, 0.16); }
 .sc-eye:focus-visible { outline: 1px solid var(--cyan); }

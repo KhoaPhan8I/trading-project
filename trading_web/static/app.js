@@ -2813,7 +2813,7 @@
   // ------------------------------------------------------------- boot
   async function boot() {
     bindEvents();
-    SuperChart.init({ price, num, fmtTime, ageStr });
+    SuperChart.init({ price, num, fmtTime, ageStr, mono: MONO });
     let hashView = (window.location.hash || "").replace(/^#\/?/, "");
     if (hashView === "systems" || hashView === "journal" || hashView === "evolution") { openDrawer(); setView(hashView); }
     await fetchState();

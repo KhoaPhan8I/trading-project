@@ -36,6 +36,7 @@
     SERIES.vol.priceScale().applyOptions({ scaleMargins: { top: 0.15, bottom: 0 } });
     SERIES.rsi = chart.addSeries(LWC.LineSeries, line(M.C.rsi), 2);
     SERIES.rsi.priceScale().applyOptions({ scaleMargins: { top: 0.15, bottom: 0.1 } });
+    SERIES.candles.attachPrimitive(ov);
     [70, 30].forEach((p) => SERIES.rsi.createPriceLine({ price: p, color: "rgba(251,113,133,0.55)", lineStyle: LWC.LineStyle.Dashed, title: "" }));
     SERIES.rsi.createPriceLine({ price: 50, color: "rgba(148,163,184,0.4)", lineStyle: LWC.LineStyle.Dotted, axisLabelVisible: false, title: "" });
     chart.panes()[1].setStretchFactor(0.16);
@@ -93,6 +94,14 @@
     SERIES.ema50.applyOptions({ visible: on("ema50") });
     SERIES.vol.applyOptions({ visible: on("volume") });
     SERIES.rsi.applyOptions({ visible: on("rsi") });
+    const st = c.structure || {};
+    ov.data = {
+      band: on("atrb") ? M.atrBand(c, 2) : [],
+      zones: on("zones") ? st.zones || [] : [],
+      swings: on("swings") ? st.swings || [] : [],
+      events: on("events") ? st.events || [] : [],
+    };
+    if (ov.api) ov.api.requestUpdate();
     renderLegend();
     renderMeta();
     place();
@@ -103,6 +112,90 @@
     fb.textContent = msg;
     fb.classList.remove("hidden");
   }
+
+  // ------------------------------------------------------------------ overlays
+  // One primitive on the candle series draws the AGI layers that are not series: ATR band and zones under the
+  // candles, structure labels above them. render() fills data; an eye toggle empties its layer.
+  const ov = {
+    api: null, draws: 0, data: { band: [], zones: [], swings: [], events: [] },
+    attached(param) { this.api = param; },
+    detached() { this.api = null; },
+    updateAllViews() {},
+    paneViews() {
+      return ["bottom", "normal"].map((z) => ({ zOrder: () => z, renderer: () => ({ draw: (t) => this.draw(t, z) }) }));
+    },
+    draw(target, zOrder) {
+      const api = this.api; if (!api) return;
+      const d = this.data, s = api.series, ts = api.chart.timeScale(), vr = ts.getVisibleLogicalRange() || { from: 0, to: 0 };
+      const x = (i) => ts.logicalToCoordinate(i), y = (v) => s.priceToCoordinate(v);
+      const inView = (i, pad) => i >= vr.from - pad && i <= vr.to + pad;
+      this.draws++;
+      target.useMediaCoordinateSpace(({ context: g, mediaSize: { width: w, height: h } }) => {
+        g.textBaseline = "middle";
+        if (zOrder === "bottom") {
+          if (d.band.length > 1) {
+            const edge = (key) => { g.beginPath(); d.band.forEach((pt, i) => { if (i) g.lineTo(x(pt.i), y(pt[key])); else g.moveTo(x(pt.i), y(pt[key])); }); };
+            edge("upper");
+            for (let i = d.band.length - 1; i >= 0; i--) g.lineTo(x(d.band[i].i), y(d.band[i].lower));
+            g.fillStyle = "rgba(167,139,250,0.09)"; g.fill();
+            g.strokeStyle = "rgba(167,139,250,0.35)"; g.lineWidth = 1;
+            edge("upper"); g.stroke();
+            edge("lower"); g.stroke();
+          }
+          const caps = [];
+          g.font = "700 10px " + fmt.mono;
+          d.zones.forEach((z) => {
+            if (!(z.top > z.bottom)) return;
+            const x0 = x(z.start_idx), yT = y(z.top), yB = y(z.bottom);
+            if (x0 > w || yB < 0 || yT > h) return;
+            const sup = z.kind === "SUPPLY";
+            g.fillStyle = sup ? "rgba(244,63,94,0.085)" : "rgba(16,185,129,0.085)";
+            g.strokeStyle = sup ? "rgba(251,113,133,0.35)" : "rgba(52,211,153,0.35)";
+            g.lineWidth = 1; g.setLineDash(sup ? [4, 3] : []);
+            g.fillRect(x0, yT, w - x0, yB - yT);
+            g.strokeRect(Math.round(x0) + 0.5, Math.round(yT) + 0.5, Math.round(w - x0) - 1, Math.round(yB - yT) - 1);
+            g.setLineDash([]);
+            g.fillStyle = sup ? "rgba(253,164,175,0.9)" : "rgba(110,231,183,0.9)";
+            const lbl = `${sup ? "SUPPLY" : "DEMAND"} ${fmt.price(z.top, ctx.c.digits)}–${fmt.price(z.bottom, ctx.c.digits)}${z.touches > 1 ? " ×" + z.touches : ""}`;
+            const tw = g.measureText(lbl).width, tx = Math.max(4, Math.min(x0 + 4, w - tw - 4));
+            let ly = sup ? yT + 9 : yB - 9;
+            for (let k = 0; k < 4 && caps.some((r) => tx < r[0] + r[2] && tx + tw > r[0] && Math.abs(ly - r[1]) < 11); k++) ly += sup ? 11 : -11;
+            caps.push([tx, ly, tw]);
+            g.fillText(lbl, tx, ly);
+          });
+          return;
+        }
+        g.textAlign = "center"; g.font = "700 9.5px " + fmt.mono;
+        d.swings.forEach((sw) => {
+          if (!inView(sw.idx, 1)) return;
+          const px = x(sw.idx), py = y(sw.price);
+          if (py < 12 || py > h - 12) return;
+          const hi = sw.kind === "HIGH";
+          g.fillStyle = hi ? M.C.swingHigh : M.C.swingLow;
+          g.beginPath();
+          if (hi) { g.moveTo(px, py - 3); g.lineTo(px - 4, py - 10); g.lineTo(px + 4, py - 10); }
+          else { g.moveTo(px, py + 3); g.lineTo(px - 4, py + 10); g.lineTo(px + 4, py + 10); }
+          g.closePath(); g.fill();
+          g.fillText(sw.label || "", px, hi ? py - 17 : py + 17);
+        });
+        g.textAlign = "left"; g.font = "800 10px " + fmt.mono;
+        d.events.forEach((ev) => {
+          const x1 = x(ev.idx), x0 = x(ev.swing_idx);
+          if (x1 < -60 || x0 > w) return;
+          const py = y(ev.price);
+          if (py < -4 || py > h + 4) return;
+          const bull = ev.dir === "BULL", col = bull ? (ev.kind === "CHoCH" ? M.C.chochBull : M.C.bosBull) : (ev.kind === "CHoCH" ? M.C.chochBear : M.C.bosBear);
+          g.strokeStyle = col; g.lineWidth = 1.3; g.setLineDash([3, 3]);
+          g.beginPath(); g.moveTo(Math.min(x0, x1), Math.round(py) + 0.5); g.lineTo(Math.max(x0, x1), Math.round(py) + 0.5); g.stroke();
+          g.setLineDash([]);
+          const txt = `${ev.kind} ${bull ? "↑" : "↓"}`, tw = g.measureText(txt).width + 8, tx = Math.max(0, Math.min(x1 + 3, w - tw - 2)), ty = Math.max(1, Math.min(py - 16, h - 14));
+          g.fillStyle = "rgba(8,13,22,0.88)"; g.fillRect(tx, ty, tw, 13);
+          g.strokeStyle = col; g.lineWidth = 1; g.strokeRect(tx + 0.5, ty + 0.5, tw - 1, 12);
+          g.fillStyle = col; g.fillText(txt, tx + 4, ty + 7);
+        });
+      });
+    },
+  };
 
   // ------------------------------------------------------------------ legend
   const row = (key, swatch, name, value) => {
@@ -131,7 +224,8 @@
     $("sc-legend-0").innerHTML =
       `<div class="sc-title"><b>${esc(c.symbol)}</b><span class="sc-tf">${esc(c.timeframe)}</span><span id="sc-ohlc" class="sc-ohlc">${ohlcHtml()}</span></div>` +
       `<div class="sc-rows">${row("ema20", M.C.ema20, "EMA20", p(ind.ema20_last))}${row("ema50", M.C.ema50, "EMA50", p(ind.ema50_last))}` +
-      `${row("atrb", M.C.band, "ATR14", p(ind.atr14))}${row("adx", null, "ADX14", n2(ind.adx14))}</div>` +
+      `${row("atrb", M.C.band, "ATR14", p(ind.atr14))}${row("adx", null, "ADX14", n2(ind.adx14))}` +
+      `${row("zones", null, "ZONE", (st.zones || []).length)}${row("swings", null, "SWING", (st.swings || []).length)}${row("events", null, "BOS/CHoCH", (st.events || []).length)}</div>` +
       `<div class="sc-regime"><span class="sc-badge" style="color:${ind.trend === "TREND_UP" ? "#34d399" : ind.trend === "TREND_DOWN" ? "#fb7185" : "#cbd5e1"}">${esc(ind.trend || "—")}</span>` +
       `<span class="sc-badge">${esc(structure)}</span><span class="sc-badge" style="color:${vol === "HIGH" ? "#fbbf24" : vol === "LOW" ? "#94a3b8" : "#cbd5e1"}">VOL ${esc(vol)} · ATR ${esc(atrp)}</span></div>`;
     const bars = c.bars, last = bars[bars.length - 1];
@@ -171,5 +265,5 @@
     demo.style.top = Math.round(r.top - base.top + (r.height - demo.offsetHeight) / 2) + "px";
   }
 
-  window.SuperChart = { init, render, error, chart: () => chart };
+  window.SuperChart = { init, render, error, chart: () => chart, stats: () => ({ draws: ov.draws, band: ov.data.band.length, zones: ov.data.zones.length, swings: ov.data.swings.length, events: ov.data.events.length }) };
 })();
