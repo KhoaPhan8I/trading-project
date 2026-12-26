@@ -397,26 +397,26 @@ class TradingWebApp:
         }
         if err:
             info["error"] = err
-        self._last_stale_info = info
         return info
 
-    def _auto_view(self, now: float, md: Optional[Dict[str, Any]] = None,
-                   stale_info: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    def _traded_stale_info(self, now: float) -> Dict[str, Any]:
+        """Freshness of every symbol the auto cycle trades, never of the merely watched one.
+
+        Scalar fields describe the first stale symbol (the first traded symbol when all are fresh).
+        """
+        infos = [self._market_stale_info(symbol=s, tf=self.watched["timeframe"], now=now) for s in self._auto_symbols()]
+        stale = [i for i in infos if i.get("market_stale")]
+        return {**((stale or infos)[0] if infos else {}), "market_stale": bool(stale), "stale_symbols": stale}
+
+    def _auto_view(self, now: float) -> Dict[str, Any]:
         with self._lock:
             ac = dict(self.auto_cycle)
         nxt = ac.get("next_cycle_at")
         cool = ac.get("cooldown_until")
-        if stale_info is None:
-            try:
-                cached = getattr(self, "_last_stale_info", None)
-                if (isinstance(cached, dict) and md is None
-                        and cached.get("symbol") == self.watched["symbol"]
-                        and cached.get("timeframe") == self.watched["timeframe"]):
-                    stale_info = cached
-                else:
-                    stale_info = self._market_stale_info(md=md, now=now)
-            except Exception:  # noqa: BLE001
-                stale_info = {}
+        try:
+            stale_info = self._traded_stale_info(now)
+        except Exception:  # noqa: BLE001
+            stale_info = {}
         stale_info = stale_info or {}
         market_stale = bool(stale_info.get("market_stale"))
         return {
@@ -436,6 +436,9 @@ class TradingWebApp:
             "last_error": ac.get("last_error"),
             "evolution": ac.get("evolution"),
             "market_stale": market_stale,
+            "stale_data": market_stale,
+            "stale_symbols": [i.get("symbol") for i in (stale_info.get("stale_symbols") or [])],
+            "stale": list(stale_info.get("stale_symbols") or []),
             "last_bar_time": stale_info.get("last_bar_time"),
             "last_bar_time_iso": stale_info.get("last_bar_time_iso"),
             "stale_sec": stale_info.get("stale_sec"),
@@ -746,7 +749,7 @@ class TradingWebApp:
             "pending_jobs": len(running), "last_seq": last_seq,
             "skills": self.skills.names() if hasattr(self.skills, "names") else [],
             "memory": self.memory.stats() if hasattr(self.memory, "stats") else {},
-            "auto": self._auto_view(self.clock(), md=md, stale_info=stale_info),
+            "auto": self._auto_view(self.clock()),
             "live_session_armed": self._live_session_armed(),
             "live_auto": self.live_auto_status(),
             "evolution": {"enabled": bool(getattr(self.evolution, "enabled", True)),
@@ -1461,7 +1464,7 @@ class TradingWebApp:
         perf = self._live_perf_summary(now=now)
         magic = self._live_auto_magic()
         try:
-            stale_info = self._market_stale_info(now=now)
+            stale_info = self._traded_stale_info(now)
         except Exception:  # noqa: BLE001
             stale_info = {}
         stale_data = bool(stale_info.get("market_stale"))
@@ -1491,6 +1494,7 @@ class TradingWebApp:
             "block_reasons": block_reasons,
             "stale_data": stale_data,
             "market_stale": stale_data,
+            "stale_symbols": [i.get("symbol") for i in (stale_info.get("stale_symbols") or [])],
             "stale_sec": stale_info.get("stale_sec"),
             "last_bar_time": stale_info.get("last_bar_time"),
             "last_bar_time_iso": stale_info.get("last_bar_time_iso"),
@@ -1676,6 +1680,8 @@ class TradingWebApp:
             return out
         # Phase 4 follow-up: stale/frozen data is a hard no-trade condition for
         # LIVE AUTO. Arm stays intact; every order attempt is vetoed + audited.
+        if (md or {}).get("symbol") != symbol:
+            md = None  # another symbol's bars are no proof of the traded symbol's freshness
         stale_info = self._market_stale_info(
             md=md, symbol=symbol, tf=(verdict.get("timeframe") or self.watched["timeframe"]), now=now)
         if stale_info.get("market_stale") or verdict.get("stale_data"):
@@ -2371,12 +2377,14 @@ class TradingWebApp:
                 self.auto_cycle["last_cycle_at"] = now
                 self.auto_cycle["last_cycle_symbols"] = []
             self._save_auto_config()
-            reason = (f"market_stale — dữ liệu đông cứng từ bar "
+            stale_names = ", ".join(str(x.get("symbol")) for x in stale_skipped) or "—"
+            reason = (f"market_stale (stale_data) — {stale_names}: dữ liệu đông cứng từ bar "
                       f"{first.get('last_bar_time_iso') or first.get('last_bar_time') or '—'} "
                       f"({first.get('stale_sec')}s trước > giới hạn {first.get('stale_limit_sec')}s) "
                       f"— tạm dừng auto cycle, không gọi hội đồng")
-            result.update({"ran": False, "skipped": reason, "market_stale": True,
-                           "stale": stale_skipped, "paused_reason": "market_stale"})
+            result.update({"ran": False, "skipped": reason, "market_stale": True, "stale_data": True,
+                           "stale": stale_skipped, "stale_symbols": [x.get("symbol") for x in stale_skipped],
+                           "paused_reason": "market_stale"})
             try:
                 self.memory.record_event("warn", f"Auto-cycle tạm dừng: {reason}",
                                          first.get("symbol") or (symbols[0] if symbols else ""))
@@ -2720,7 +2728,7 @@ class TradingWebApp:
         stale_info = self._market_stale_info(md=md, symbol=symbol, tf=tf, now=now)
         council_block = self._council_block(existing, fcc, now)
         latest = council_block.get("latest")
-        auto_block = self._auto_view(now, md=md, stale_info=stale_info)
+        auto_block = self._auto_view(now)
         structure_block: Dict[str, Any] = {}
         if md:
             try:
