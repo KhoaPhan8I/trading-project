@@ -28,6 +28,7 @@ Implements Master Prompt Section 4.2, Section 6.F, Section 7 & Section 10:
 from __future__ import annotations
 
 import copy
+import functools
 import json
 import math
 import os
@@ -277,6 +278,7 @@ class BrokerExecutionAdapter(ABC):
         magic: int = DEFAULT_MAGIC,
         comment: str = "",
         deviation: int = 20,
+        reason: str = "AGENT_CLOSE",
     ) -> Dict[str, Any]:
         """Fully close an open position."""
 
@@ -309,10 +311,28 @@ class BrokerExecutionAdapter(ABC):
         """List resting pending orders scoped to ``magic``."""
 
 
+def _persisted(func: Callable[..., Any]) -> Callable[..., Any]:
+    """Save the adapter state after the outermost public mutation (no-op without ``state_path``)."""
+
+    @functools.wraps(func)
+    def wrapper(self: "PaperSimulatedBrokerAdapter", *args: Any, **kwargs: Any) -> Any:
+        with self._lock:
+            self._persist_depth += 1
+            try:
+                return func(self, *args, **kwargs)
+            finally:
+                self._persist_depth -= 1
+                if self._persist_depth == 0 and self.state_path is not None:
+                    self._save_state_locked()
+
+    return wrapper
+
+
 class PaperSimulatedBrokerAdapter(BrokerExecutionAdapter):
     """Realistic simulated/paper broker fill engine with deterministic fault injection.
 
     Never disguised as ``LIVE``: ``source_mode`` is strictly ``"SIMULATED"`` or ``"PAPER"``.
+    With ``state_path`` the open positions, pending orders, deals and balance survive a restart.
     """
 
     def __init__(
@@ -325,6 +345,7 @@ class PaperSimulatedBrokerAdapter(BrokerExecutionAdapter):
         leverage: float = 100.0,
         magic: int = DEFAULT_MAGIC,
         clock: Callable[[], float] = time.time,
+        state_path: Optional[str] = None,
     ) -> None:
         sm = str(source_mode or "SIMULATED").strip().upper()
         if sm not in ("SIMULATED", "PAPER"):
@@ -336,6 +357,8 @@ class PaperSimulatedBrokerAdapter(BrokerExecutionAdapter):
         self.broker_venue = sm
         self.magic = int(magic or DEFAULT_MAGIC)
         self.clock = clock
+        self.state_path = os.path.abspath(state_path) if state_path else None
+        self._persist_depth = 0
         self._lock = threading.RLock()
 
         pcfg = (self.cfg.get("paper") or {}) if isinstance(self.cfg, dict) else {}
@@ -363,29 +386,148 @@ class PaperSimulatedBrokerAdapter(BrokerExecutionAdapter):
         self.simulate_partial_fill: Union[bool, float] = False
         self.simulated_slippage_points: float = 0.0
 
-        # Seed default quotes from config symbols if present
+        self._load_state()
+
+        # Seed default quotes from config symbols if present (no save: state was just loaded)
         now = self.clock()
-        for s in (self.cfg.get("symbols") or []):
-            if isinstance(s, dict) and s.get("symbol"):
-                sym = str(s["symbol"])
-                base = _f(s.get("base_price"), 100.0)
-                pt = _f(s.get("point"), 0.01)
-                digits = _i(s.get("digits"), 2)
-                ask = round(base + pt * 10.0, digits)
-                bid = round(base, digits)
-                self.update_quote(
-                    sym,
-                    bid=bid,
-                    ask=ask,
-                    ts=now,
-                    bars=[{"t": int(now), "o": bid, "h": ask, "l": bid, "c": bid, "v": 100.0}],
-                    evaluate_triggers=False,
-                )
+        self._persist_depth += 1
+        try:
+            for s in (self.cfg.get("symbols") or []):
+                if isinstance(s, dict) and s.get("symbol"):
+                    sym = str(s["symbol"])
+                    base = _f(s.get("base_price"), 100.0)
+                    pt = _f(s.get("point"), 0.01)
+                    digits = _i(s.get("digits"), 2)
+                    ask = round(base + pt * 10.0, digits)
+                    bid = round(base, digits)
+                    self.update_quote(
+                        sym,
+                        bid=bid,
+                        ask=ask,
+                        ts=now,
+                        bars=[{"t": int(now), "o": bid, "h": ask, "l": bid, "c": bid, "v": 100.0}],
+                        evaluate_triggers=False,
+                    )
+        finally:
+            self._persist_depth -= 1
+
+    # --------------------------------------------------- restart persistence
+    def _load_state(self) -> None:
+        if self.state_path is None:
+            return
+        try:
+            with open(self.state_path, "r", encoding="utf-8") as fh:
+                raw = json.load(fh)
+        except (OSError, ValueError):
+            return
+        if not isinstance(raw, dict) or raw.get("source_mode") != self.source_mode:
+            return
+        with self._lock:
+            self.balance = round(_f(raw.get("balance"), self.initial_balance), 4)
+            self._next_ticket = max(self._next_ticket, _i(raw.get("next_ticket"), self._next_ticket))
+            self._next_deal = max(self._next_deal, _i(raw.get("next_deal"), self._next_deal))
+            self._positions = {
+                _i(p.get("ticket"), -1): p
+                for p in (raw.get("positions") or [])
+                if isinstance(p, dict) and _i(p.get("ticket"), -1) > 0
+            }
+            self._orders = {
+                _i(o.get("ticket"), -1): o
+                for o in (raw.get("orders") or [])
+                if isinstance(o, dict) and _i(o.get("ticket"), -1) > 0
+            }
+            self._deals = [d for d in (raw.get("deals") or []) if isinstance(d, dict)]
+
+    def _save_state_locked(self) -> None:
+        assert self.state_path is not None
+        payload = {
+            "version": 1,
+            "source_mode": self.source_mode,
+            "balance": self.balance,
+            "next_ticket": self._next_ticket,
+            "next_deal": self._next_deal,
+            "positions": list(self._positions.values()),
+            "orders": list(self._orders.values()),
+            "deals": self._deals[-5000:],
+        }
+        os.makedirs(os.path.dirname(self.state_path) or ".", exist_ok=True)
+        tmp = self.state_path + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as fh:
+            json.dump(payload, fh)
+        os.replace(tmp, self.state_path)
 
     # ---------------------------------------------- symbol & quote simulation
     def register_symbol_spec(self, spec: SymbolSpec) -> None:
         with self._lock:
             self._custom_specs[spec.symbol] = spec
+
+    @_persisted
+    def adopt_position(
+        self,
+        *,
+        symbol: str,
+        side: str,
+        volume: float,
+        price_open: float,
+        sl: float = 0.0,
+        tp: float = 0.0,
+        time: Optional[float] = None,
+        comment: str = "LEGACY_IMPORT",
+        magic: int = DEFAULT_MAGIC,
+    ) -> int:
+        """Register a position that already exists on the account (legacy paper import).
+
+        The balance is not touched: the entry was booked before this adapter existed.
+        """
+        with self._lock:
+            now = self.clock() if time is None else float(time)
+            sym = str(symbol or "").strip()
+            s = str(side or "").strip().upper()
+            if s not in ("BUY", "SELL") or _f(volume) <= 0 or _f(price_open) <= 0:
+                raise ValueError(f"adopt_position requires BUY/SELL, volume > 0 and price_open > 0: {symbol} {side}")
+            spec = self.resolve_symbol_spec(sym)
+            digits = spec.digits if spec is not None else 8
+            ticket = self._alloc_ticket_locked()
+            self._positions[ticket] = {
+                "ticket": ticket,
+                "symbol": sym,
+                "side": s,
+                "lot": round(_f(volume), 8),
+                "volume": round(_f(volume), 8),
+                "entry": _f(price_open),
+                "price_open": _f(price_open),
+                "price": _f(price_open),
+                "price_current": _f(price_open),
+                "sl": round(_f(sl), digits) if _f(sl) > 0 else 0.0,
+                "tp": round(_f(tp), digits) if _f(tp) > 0 else 0.0,
+                "profit": 0.0,
+                "swap": 0.0,
+                "time": int(now),
+                "magic": int(magic or self.magic),
+                "comment": str(comment or "")[:31],
+            }
+            self._deals.append(
+                {
+                    "ticket": self._alloc_deal_locked(),
+                    "order": ticket,
+                    "position_id": ticket,
+                    "symbol": sym,
+                    "type": 0 if s == "BUY" else 1,
+                    "entry": 0,  # DEAL_ENTRY_IN
+                    "volume": round(_f(volume), 8),
+                    "price": _f(price_open),
+                    "profit": 0.0,
+                    "swap": 0.0,
+                    "commission": 0.0,
+                    "fee": 0.0,
+                    "time": int(now),
+                    "magic": int(magic or self.magic),
+                    "comment": str(comment or "")[:31],
+                    "reason": "LEGACY_IMPORT",
+                }
+            )
+            self._revalue_positions_locked(sym)
+            return ticket
 
     def resolve_symbol_spec(self, symbol: str) -> Optional[SymbolSpec]:
         sym = str(symbol or "").strip()
@@ -400,6 +542,7 @@ class PaperSimulatedBrokerAdapter(BrokerExecutionAdapter):
                 now_epoch=self.clock(),
             )
 
+    @_persisted
     def update_quote(
         self,
         symbol: str,
@@ -465,6 +608,7 @@ class PaperSimulatedBrokerAdapter(BrokerExecutionAdapter):
                 return self._evaluate_triggers_locked(sym, bid_r, ask_r, now)
             return []
 
+    @_persisted
     def process_bar(self, symbol: str, bar: Dict[str, Any]) -> List[Dict[str, Any]]:
         """Step through an OHLC bar (open -> extremum -> extremum -> close) for realistic fills."""
         sym = str(symbol).strip()
@@ -812,6 +956,7 @@ class PaperSimulatedBrokerAdapter(BrokerExecutionAdapter):
             ]
             return {"ok": True, "deals": rows, "error": None}
 
+    @_persisted
     def submit_market_order(
         self,
         *,
@@ -934,6 +1079,7 @@ class PaperSimulatedBrokerAdapter(BrokerExecutionAdapter):
             }
             return self._maybe_timeout_after_accept(bool(self.simulate_timeout_after_accept), res)
 
+    @_persisted
     def submit_pending_order(
         self,
         *,
@@ -1012,6 +1158,7 @@ class PaperSimulatedBrokerAdapter(BrokerExecutionAdapter):
             }
             return self._maybe_timeout_after_accept(bool(self.simulate_timeout_after_accept), res)
 
+    @_persisted
     def modify_sl_tp(
         self,
         *,
@@ -1066,6 +1213,7 @@ class PaperSimulatedBrokerAdapter(BrokerExecutionAdapter):
             }
             return self._maybe_timeout_after_accept(bool(self.simulate_timeout_after_accept), res)
 
+    @_persisted
     def partial_close_position(
         self,
         *,
@@ -1112,6 +1260,7 @@ class PaperSimulatedBrokerAdapter(BrokerExecutionAdapter):
             res["source_mode"] = self.source_mode
             return self._maybe_timeout_after_accept(bool(self.simulate_timeout_after_accept), res)
 
+    @_persisted
     def close_position(
         self,
         *,
@@ -1119,6 +1268,7 @@ class PaperSimulatedBrokerAdapter(BrokerExecutionAdapter):
         magic: int = DEFAULT_MAGIC,
         comment: str = "",
         deviation: int = 20,
+        reason: str = "AGENT_CLOSE",
     ) -> Dict[str, Any]:
         with self._lock:
             fault = self._check_fault_pre_accept_locked()
@@ -1139,13 +1289,14 @@ class PaperSimulatedBrokerAdapter(BrokerExecutionAdapter):
                 pos,
                 close_volume=_f(pos["volume"]),
                 exit_price=exit_px,
-                reason="AGENT_CLOSE",
+                reason=str(reason or "AGENT_CLOSE"),
                 now=self.clock(),
             )
             res["retcode"] = 10009
             res["source_mode"] = self.source_mode
             return self._maybe_timeout_after_accept(bool(self.simulate_timeout_after_accept), res)
 
+    @_persisted
     def cancel_pending_order(
         self,
         *,
@@ -1650,6 +1801,7 @@ class MT5ReadAndScopedAdapter(BrokerExecutionAdapter):
         magic: int = DEFAULT_MAGIC,
         comment: str = "",
         deviation: int = 20,
+        reason: str = "AGENT_CLOSE",
     ) -> Dict[str, Any]:
         self._verify_magic_arg(magic)
         if not self.live_trading_armed:
@@ -1814,6 +1966,126 @@ class ExecutionEngine:
             market_by_symbol=market_by_symbol,
         )
 
+    def _risk_context_locked(
+        self,
+        snap: Dict[str, Any],
+        snap_ok: bool,
+        sym: str,
+        market_by_symbol: Optional[Dict[str, Dict[str, Any]]],
+    ) -> Tuple[Dict[str, Dict[str, Any]], List[Dict[str, Any]], List[Dict[str, Any]]]:
+        """Broker quotes merged with explicit market snapshots + magic-scoped open positions / pending orders."""
+        quotes_map: Dict[str, Dict[str, Any]] = {}
+        if isinstance(snap.get("quotes"), dict):
+            quotes_map.update(copy.deepcopy(snap["quotes"]))
+        if isinstance(market_by_symbol, dict):
+            # Merge explicit market data snapshots (e.g. multi-symbol M5 bars)
+            for k, v in market_by_symbol.items():
+                if isinstance(v, dict):
+                    merged = dict(quotes_map.get(k) or {})
+                    merged.update(v)
+                    quotes_map[k] = merged
+        scoped_open = [
+            p for p in (snap.get("positions") or []) if isinstance(p, dict) and _i(p.get("magic")) == self.magic
+        ]
+        scoped_pending = [
+            o for o in (snap.get("orders") or []) if isinstance(o, dict) and _i(o.get("magic")) == self.magic
+        ]
+        # Also include any ledger-tracked active trades not yet echoed in mock snapshot
+        seen_open_tickets = {str(p.get("ticket")) for p in scoped_open if p.get("ticket") is not None}
+        for tr in self.ledger.open_positions(magic=self.magic):
+            if tr.broker_ticket is None or str(tr.broker_ticket) not in seen_open_tickets:
+                scoped_open.append(tr.to_dict())
+        seen_ord_tickets = {str(o.get("ticket")) for o in scoped_pending if o.get("ticket") is not None}
+        for tr in self.ledger.pending_orders(magic=self.magic):
+            if tr.broker_ticket is None or str(tr.broker_ticket) not in seen_ord_tickets:
+                scoped_pending.append(tr.to_dict())
+        return quotes_map, scoped_open, scoped_pending
+
+    @staticmethod
+    def _resolve_bar_ts_locked(
+        quotes_map: Dict[str, Dict[str, Any]], sym: str, bar_timestamp: Optional[int]
+    ) -> Tuple[Optional[int], bool]:
+        explicit_bar_ts = bar_timestamp is not None
+        resolved_bar_ts = bar_timestamp
+        sym_md = quotes_map.get(sym)
+        if resolved_bar_ts is None and isinstance(sym_md, dict):
+            bars = sym_md.get("bars")
+            if isinstance(bars, list) and len(bars) >= 2 and isinstance(bars[-1], dict):
+                resolved_bar_ts = _i(bars[-1].get("t"), 0) or None
+                explicit_bar_ts = True
+        return resolved_bar_ts, explicit_bar_ts
+
+    def preview_risk(
+        self,
+        *,
+        symbol: str,
+        side: str,
+        sl: float,
+        tp: float = 0.0,
+        volume: Optional[float] = None,
+        risk_pct: Optional[float] = None,
+        entry: float = 0.0,
+        expected_price: Optional[float] = None,
+        max_deviation_points: Optional[float] = None,
+        idempotency_key: str = "",
+        strategy_id: str = "default_strategy",
+        agent_id: str = "superchart_agi",
+        decision_id: Optional[str] = None,
+        timeframe: str = "M5",
+        bar_timestamp: Optional[int] = None,
+        market_by_symbol: Optional[Dict[str, Dict[str, Any]]] = None,
+    ) -> RiskEvaluationResult:
+        """Side-effect-free preview of the 11 gates on a candidate order (no ledger row is created).
+
+        Uses exactly the inputs ``_submit_order_common`` gives the policy, so a preview that
+        passes is what the engine will evaluate at submission time.
+        """
+        s = str(side or "").strip().upper()
+        if s not in ("BUY", "SELL"):
+            raise ValueError(f"preview_risk requires side in ('BUY', 'SELL'), got {side!r}")
+        order_type = "MARKET_BUY" if s == "BUY" else "MARKET_SELL"
+        with self._lock:
+            now = self.clock()
+            sym = str(symbol or "").strip()
+            idem = str(idempotency_key or f"preview_{uuid.uuid4().hex[:12]}").strip()
+            snap = self.adapter.snapshot(symbols=[sym] if sym else None, force=True)
+            snap_ok = bool(snap.get("ok")) and not bool(snap.get("disconnected"))
+            if not snap_ok:
+                self._enter_disconnected_safe_state_locked(str(snap.get("error") or "broker_snapshot_failed"))
+            quotes_map, scoped_open, scoped_pending = self._risk_context_locked(snap, snap_ok, sym, market_by_symbol)
+            resolved_bar_ts, _ = self._resolve_bar_ts_locked(quotes_map, sym, bar_timestamp)
+            risk_req = RiskOrderRequest(
+                symbol=sym,
+                order_type=order_type,
+                sl=_f(sl, 0.0),
+                tp=_f(tp, 0.0),
+                entry=_f(entry, 0.0),
+                volume=volume,
+                risk_pct=risk_pct,
+                expected_price=expected_price,
+                max_deviation_points=max_deviation_points,
+                idempotency_key=idem,
+                decision_id=decision_id,
+                strategy_id=strategy_id,
+                agent_id=agent_id,
+                bar_timestamp=resolved_bar_ts,
+                timeframe=timeframe,
+                source_mode=self.adapter.source_mode,
+                magic=self.magic,
+            )
+            return self.risk_policy.evaluate(
+                risk_req,
+                account=snap.get("account") if snap_ok else None,
+                open_positions=scoped_open,
+                pending_orders=scoped_pending,
+                market_by_symbol=quotes_map,
+                symbol_spec=self.adapter.resolve_symbol_spec(sym) if snap_ok else None,
+                ledger=self.ledger,
+                broker_connected=snap_ok and (self.connection_state == BROKER_STATE_CONNECTED),
+                broker_state=self.connection_state if snap_ok else BROKER_STATE_DISCONNECTED,
+                now_epoch=now,
+            )
+
     def _submit_order_common(
         self,
         *,
@@ -1875,25 +2147,8 @@ class ExecutionEngine:
                 self._enter_disconnected_safe_state_locked(str(snap.get("error") or "broker_snapshot_failed"))
 
             broker_connected = snap_ok and (self.connection_state == BROKER_STATE_CONNECTED)
-            quotes_map: Dict[str, Dict[str, Any]] = {}
-            if isinstance(snap.get("quotes"), dict):
-                quotes_map.update(copy.deepcopy(snap["quotes"]))
-            if isinstance(market_by_symbol, dict):
-                # Merge explicit market data snapshots (e.g. multi-symbol M5 bars)
-                for k, v in market_by_symbol.items():
-                    if isinstance(v, dict):
-                        merged = dict(quotes_map.get(k) or {})
-                        merged.update(v)
-                        quotes_map[k] = merged
-
-            explicit_bar_ts = bar_timestamp is not None
-            resolved_bar_ts = bar_timestamp
-            sym_md = quotes_map.get(sym)
-            if resolved_bar_ts is None and isinstance(sym_md, dict):
-                bars = sym_md.get("bars")
-                if isinstance(bars, list) and len(bars) >= 2 and isinstance(bars[-1], dict):
-                    resolved_bar_ts = _i(bars[-1].get("t"), 0) or None
-                    explicit_bar_ts = True
+            quotes_map, scoped_open, scoped_pending = self._risk_context_locked(snap, snap_ok, sym, market_by_symbol)
+            resolved_bar_ts, explicit_bar_ts = self._resolve_bar_ts_locked(quotes_map, sym, bar_timestamp)
 
             # 2) Create trade at SIGNAL_DETECTED -> SIGNAL_VALIDATED
             trade = self.ledger.create_trade(
@@ -1922,22 +2177,6 @@ class ExecutionEngine:
             )
 
             # 3) Independent 11-Gate Risk Policy evaluation (ignoring trade itself in ledger duplicate scan)
-            scoped_open = [
-                p for p in (snap.get("positions") or []) if isinstance(p, dict) and _i(p.get("magic")) == self.magic
-            ]
-            scoped_pending = [
-                o for o in (snap.get("orders") or []) if isinstance(o, dict) and _i(o.get("magic")) == self.magic
-            ]
-            # Also include any ledger-tracked active trades not yet echoed in mock snapshot
-            seen_open_tickets = {str(p.get("ticket")) for p in scoped_open if p.get("ticket") is not None}
-            for tr in self.ledger.open_positions(magic=self.magic):
-                if tr.broker_ticket is None or str(tr.broker_ticket) not in seen_open_tickets:
-                    scoped_open.append(tr.to_dict())
-            seen_ord_tickets = {str(o.get("ticket")) for o in scoped_pending if o.get("ticket") is not None}
-            for tr in self.ledger.pending_orders(magic=self.magic):
-                if tr.broker_ticket is None or str(tr.broker_ticket) not in seen_ord_tickets:
-                    scoped_pending.append(tr.to_dict())
-
             spec = self.adapter.resolve_symbol_spec(sym) if snap_ok else None
             risk_req = RiskOrderRequest(
                 symbol=sym,
@@ -2417,6 +2656,7 @@ class ExecutionEngine:
                 ticket=trade.broker_ticket,
                 magic=self.magic,
                 comment=make_agi_comment(order_id),
+                reason=reason,
             )
             now_after = self.clock()
             if not isinstance(res, dict) or res.get("timed_out") or res.get("disconnected"):

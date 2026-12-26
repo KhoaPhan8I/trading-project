@@ -28,6 +28,7 @@ from trading_web.onchart_bridge import council  # noqa: E402
 from trading_web.onchart_bridge.fcc_client import FCCClient  # noqa: E402
 from trading_web.onchart_bridge.memory import MemoryStore  # noqa: E402
 from trading_web.tests.test_phase4 import LiveAutoBase, MAGIC  # noqa: E402
+from trading_web.trade_ledger import TradeLedger  # noqa: E402
 
 PROD_PNLS = [0.1005, 0.1001, -0.0021, 0.5856, 0.4286, -0.2485,
              -0.0489, 0.4379, 0.2076, 0.1190, -0.4963]
@@ -500,11 +501,10 @@ class PaperCurrencyTests(LiveAutoBase):
         self.assertEqual(st["account"]["balance"], bal0)
         self.assertEqual(st["account"]["floating_pnl"], fl0)
         self.assertEqual(st["paper_stats"], before["paper_stats"])
-        with open(os.path.join(self.tmp, "paper.json"), "r", encoding="utf-8") as fh:
-            saved = json.load(fh)
-        self.assertAlmostEqual(saved["balance"], bal0, places=4)
-        self.assertEqual(len(saved["positions"]), 1)
-        self.assertAlmostEqual(saved["positions"][0]["lot"], 0.01, places=4)
+        # stored numeric values (now kept by the ledger on disk) are still in account units
+        stored = TradeLedger(os.path.join(self.tmp, "trade_ledger.jsonl"))
+        self.assertAlmostEqual(stored.realized_balance(), bal0, places=4)
+        self.assertAlmostEqual(stored.open_positions()[0].volume, 0.01, places=4)
 
     def test_paper_currency_fallback_config_and_cent_equivalent(self):
         cfg = copy.deepcopy(self.cfg)

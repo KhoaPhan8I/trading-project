@@ -206,9 +206,10 @@ class AutoLoopTests(Phase2Base):
         pos = st["positions"][0]
         self.assertEqual(pos["source"], "AUTO")
         self.assertEqual(pos["decision_id"], v["id"])
-        self.assertAlmostEqual(pos["entry"], v["entry"])
-        self.assertAlmostEqual(pos["sl"], v["sl"])
-        self.assertAlmostEqual(pos["tp"], v["tp"])
+        # the broker confirms prices at the symbol's precision (XAUUSDc: 3 digits), not the raw verdict mid
+        self.assertAlmostEqual(pos["entry"], v["entry"], places=3)
+        self.assertAlmostEqual(pos["sl"], v["sl"], places=3)
+        self.assertAlmostEqual(pos["tp"], v["tp"], places=3)
         self.assertAlmostEqual(pos["lot"], v["lot"])
         self.assertEqual(st["orders"][0]["mode"], "PAPER")
         # state exposes auto status + countdown + history with execution detail

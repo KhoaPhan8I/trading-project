@@ -626,22 +626,6 @@ class TradingWebApp:
             if decision_id:
                 self._position_features[f"dec:{decision_id}"] = dict(clean)
         self._save_position_features()
-        # Also attach the feature block directly onto the open PAPER position so
-        # it travels with the position in paper.json (paper module untouched).
-        if position_id:
-            try:
-                paper = getattr(self, "paper", None)
-                lock = getattr(paper, "_lock", None)
-                if paper is not None and lock is not None:
-                    with lock:
-                        for p in paper.state.get("positions", []):
-                            if p.get("id") == position_id:
-                                p["features"] = dict(clean)
-                                if hasattr(paper, "_save"):
-                                    paper._save()
-                                break
-            except Exception:  # noqa: BLE001
-                pass
 
     def _get_position_features(self, trade: Dict[str, Any]) -> Dict[str, Any]:
         if not isinstance(trade, dict):
@@ -701,6 +685,30 @@ class TradingWebApp:
         self._log("outcome", f"PAPER {trade.get('symbol')} {trade.get('side')} {trade.get('outcome')} "
                              f"pnl={trade.get('pnl')} R={trade.get('pnl_r')} reason={trade.get('exit_reason')}")
 
+    def _deliver_paper_closes(self, trades: List[Dict[str, Any]], timeframe: Optional[str] = None,
+                              origin: str = "broker") -> List[Dict[str, Any]]:
+        """Hand each broker-confirmed close to memory, the journal and the chart; the ledger delivers it once."""
+        for t in trades or []:
+            self._record_paper_trade(t)
+            if origin == "broker":
+                text = (f"PAPER tự động đóng {t['symbol']} {t['exit_reason']}: {t['outcome']} "
+                        f"{t['pnl']:+.2f} ({t['pnl_r']:+.2f}R)")
+                level = "outcome"
+            elif origin == "council":
+                text = (f"Hội đồng → đóng PAPER {t['symbol']} {t['outcome']} {t['pnl']:+.2f} "
+                        f"({t['exit_reason']})")
+                level = "outcome"
+            else:
+                text = (f"PAPER đóng {t['symbol']} {t['side']} {t['lot']} @ {t['exit']} → {t['outcome']} "
+                        f"{t['pnl']:+.2f} ({t['exit_reason']})")
+                level = "info"
+            self.memory.record_event(level, text, t["symbol"])
+            self.chart_controller.notify_position_closed(
+                float(t.get("exit") or 0.0), side=str(t.get("side") or ""), pnl=t.get("pnl"),
+                reason=str(t.get("exit_reason") or ""), symbol=t.get("symbol"), timeframe=timeframe,
+                decision_id=t.get("decision_id"), t=float(t.get("closed_ts") or 0) or None)
+        return list(trades or [])
+
     # --------------------------------------------------------------- health
     def health(self) -> Dict[str, Any]:
         fcc = self._refresh_fcc_health(force=False)
@@ -752,7 +760,7 @@ class TradingWebApp:
             return 500, {"ok": False, "error": f"{type(exc).__name__}: {exc}"[:200]}
         quotes = self._paper_quotes()
         quotes.setdefault(symbol, md)
-        self.paper.mark(quotes)
+        self._deliver_paper_closes(self.paper.mark(quotes), timeframe)
         pv = self.paper.view(quotes)
         latest = self._latest.get(self._key(symbol, timeframe))
         levels, markers = self._levels_and_markers(symbol, timeframe, md, pv, latest)
@@ -2467,30 +2475,34 @@ class TradingWebApp:
         md = self.market.get_market(symbol, self.watched["timeframe"], 120, source="auto")
         quotes = self._paper_quotes(md)
         quotes.setdefault(symbol, md)
-        # Manual PAPER orders must still respect the deterministic hard risk cap when SL is given.
-        if decision is None and float(data.get("sl") or 0.0) > 0:
-            side_u = str(data.get("side") or "").strip().upper()
-            sl = float(data.get("sl") or 0.0)
-            lot = float(data.get("lot") or 0.0)
-            entry_px = float(data.get("entry") or 0.0) or float(md.get("ask") if side_u == "BUY" else md.get("bid") or 0.0)
-            rcfg = self.risk_limits(symbol)
-            scfg = self.symbols[symbol]
-            vpp = (float(scfg.get("tick_value") or 0.0) / float(scfg.get("tick_size") or 1.0)) if float(scfg.get("tick_size") or 0) > 0 else float(scfg.get("contract_size") or 1.0)
-            pv = self.paper.view(quotes)
-            risk_amt = abs(entry_px - sl) * lot * vpp
-            if pv["equity"] > 0 and risk_amt / pv["equity"] * 100.0 > float(rcfg.get("hard_max_risk_pct", 1.0)) + 1e-9:
-                return 400, {"ok": False, "error": f"risk_above_hard_cap: rủi ro {risk_amt / pv['equity'] * 100:.2f}% > {rcfg.get('hard_max_risk_pct')}%"}
-        res, perr = self.paper.open_position(data, quotes, decision=decision)
-        if perr:
-            return 400, {"ok": False, "error": perr}
-        o = res["order"]
-        pos_obj = res.get("position") or {}
+        # The engine's independent risk policy (11 gates) is the only authority on this order.
         feats = self._decision_features(decision) if decision else {}
-        if decision is None and isinstance(data.get("features"), dict):
+        if not feats and isinstance(data.get("features"), dict):
             feats = dict(data.get("features"))
         if feats:
+            data["features"] = feats
+        res, perr = self.paper.open_position(data, quotes, decision=decision)
+        tf_now = self.watched["timeframe"]
+        outcome = getattr(self.paper, "last_outcome", None)
+        if perr:
+            if outcome is not None:
+                self.chart_controller.notify_order_rejected(
+                    str(data.get("side") or ""), float(data.get("entry") or 0.0), float(data.get("lot") or 0.0),
+                    status=str(outcome.status), block_reasons=list(outcome.block_reasons or []),
+                    symbol=symbol, timeframe=tf_now, decision_id=data.get("decision_id"), t=self.clock())
+            return 400, {"ok": False, "error": perr,
+                         "block_reasons": list(getattr(outcome, "block_reasons", None) or [])}
+        o = res["order"]
+        pos_obj = res.get("position") or {}
+        if feats:
             self._remember_position_features(pos_obj.get("id"), data.get("decision_id"), feats)
+        if res.get("idempotent_replay"):
+            return 200, {"ok": True, **res}
         self.memory.record_event("info", f"PAPER mở lệnh {o['side']} {o['lot']} {o['symbol']} @ {o['entry']} (SL {o['sl']}, TP {o['tp']})", o["symbol"])
+        self.chart_controller.notify_order_filled(
+            o["side"], float(o["entry"]), float(o["lot"]), symbol=o["symbol"], timeframe=tf_now,
+            sl=o.get("sl"), tp=o.get("tp"), ticket=pos_obj.get("ticket"), decision_id=data.get("decision_id"),
+            t=self.clock())
         return 200, {"ok": True, **res}
 
     def close_paper_position(self, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
@@ -2502,8 +2514,7 @@ class TradingWebApp:
         if perr:
             code = 404 if "not found" in perr else 400
             return code, {"ok": False, "error": perr}
-        self._record_paper_trade(trade)
-        self.memory.record_event("info", f"PAPER đóng {trade['symbol']} {trade['side']} {trade['lot']} @ {trade['exit']} → {trade['outcome']} {trade['pnl']:+.2f} ({trade['exit_reason']})", trade["symbol"])
+        self._deliver_paper_closes([trade], self.watched["timeframe"], origin="manual")
         return 200, {"ok": True, "trade": trade}
 
     def reset_paper(self, payload: Dict[str, Any]) -> Tuple[int, Dict[str, Any]]:
@@ -2641,13 +2652,9 @@ class TradingWebApp:
             md = self.market.get_market(symbol, tf, 300, source="auto")
         except Exception as exc:  # noqa: BLE001
             errors.append(f"market: {type(exc).__name__}: {exc}"[:200])
-        quotes = self._paper_quotes(md)
-        auto_closed: List[Dict[str, Any]] = []
+        quotes = self._paper_quotes()
         if quotes:
-            auto_closed = self.paper.mark(quotes)
-            for t in auto_closed:
-                self._record_paper_trade(t)
-                self.memory.record_event("outcome", f"PAPER tự động đóng {t['symbol']} {t['exit_reason']}: {t['outcome']} {t['pnl']:+.2f} ({t['pnl_r']:+.2f}R)", t["symbol"])
+            self._deliver_paper_closes(self.paper.mark(quotes), tf)
         pv = self.paper.view(quotes)
         try:
             existing = self.existing.collect()

@@ -265,9 +265,9 @@ class CouncilMockTests(AppTestCase):
         self.assertIn("PAPER", outcomes[0]["note"])
 
     def test_paper_tp_and_sl_auto_close(self):
-        # Manual PAPER long; simulate TP hit and SL hit via quote moves
+        # Manual PAPER long (RR 1.58 >= min_rr 1.5); simulate TP hit and SL hit via quote moves
         quotes = {"XAUUSDc": {"symbol": "XAUUSDc", "bid": 3600.0, "ask": 3600.2, "digits": 3, "point": 0.001}}
-        res, err = self.app.paper.open_position({"symbol": "XAUUSDc", "side": "BUY", "lot": 0.01, "sl": 3590.0, "tp": 3610.0}, quotes)
+        res, err = self.app.paper.open_position({"symbol": "XAUUSDc", "side": "BUY", "lot": 0.01, "sl": 3594.0, "tp": 3610.0}, quotes)
         self.assertIsNone(err, err)
         pid = res["position"]["id"]
         self.assertEqual(res["order"]["mode"], "PAPER")
@@ -278,7 +278,7 @@ class CouncilMockTests(AppTestCase):
         self.assertEqual(closed[0]["outcome"], "WIN")
         self.assertGreater(closed[0]["pnl"], 0)
         # SL hit
-        res2, err2 = self.app.paper.open_position({"symbol": "XAUUSDc", "side": "BUY", "lot": 0.01, "sl": 3590.0, "tp": 3610.0}, quotes)
+        res2, err2 = self.app.paper.open_position({"symbol": "XAUUSDc", "side": "BUY", "lot": 0.01, "sl": 3594.0, "tp": 3610.0}, quotes)
         self.assertIsNone(err2)
         closed2 = self.app.paper.mark({"XAUUSDc": {"bid": 3589.0, "ask": 3589.2}})
         self.assertEqual(len(closed2), 1)
@@ -292,9 +292,11 @@ class CouncilMockTests(AppTestCase):
         self.assertEqual(code, 200, res)
         pid = res["position"]["id"]
         code2, res2 = self.app.open_paper_order({"symbol": "XAUUSDc", "side": "SELL", "lot": 0.01, "sl": 99999.0})
-        # risk_above_hard_cap or valid? with sl far away risk > 1% -> rejected
+        # sl far away + no tp -> the independent risk policy rejects (risk_per_trade gate)
         self.assertEqual(code2, 400)
-        self.assertIn("risk_above_hard_cap", res2["error"])
+        self.assertIn("risk_per_trade", res2["error"])
+        self.assertIn("risk_per_trade", res2["block_reasons"])
+        self.assertEqual(len(self.app.paper.state["positions"]), 1)
         code3, err3 = self.app.open_paper_order({"symbol": "XAUUSDc", "side": "BUY", "lot": 0.01, "sl": 99999.0})
         self.assertEqual(code3, 400)
 

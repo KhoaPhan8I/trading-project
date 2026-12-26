@@ -36,6 +36,8 @@ ACTIVITY_TYPES: Tuple[str, ...] = (
     "MARKING_ORDER_BLOCK",
     "CALCULATING_ENTRY",
     "SUBMITTING_ORDER",
+    "ORDER_FILLED",
+    "ORDER_REJECTED",
     "MODIFYING_SL_TP",
     "CLOSING_POSITION",
     "BIAS_CHANGED",
@@ -932,18 +934,80 @@ class AgentChartController:
     def notify_position_closed(self, price: float, *, side: str = "", pnl: Optional[float] = None,
                                reason: str = "", symbol: Optional[str] = None,
                                timeframe: Optional[str] = None, object_id: Optional[str] = None,
+                               decision_id: Optional[str] = None,
                                t: Optional[float] = None) -> Dict[str, Any]:
         sym, tf = self._resolve_sym_tf(symbol, timeframe)
         pnl_txt = f" ({pnl:+.2f})" if pnl is not None else ""
         lbl = f"Closed {side or sym} @ {float(price):g}{pnl_txt}" + (f" · {reason}" if reason else "")
         with self._lock:
+            close_meta = {"closed_price": float(price), "pnl": pnl, "exit_reason": reason}
             if object_id and self.registry.get(object_id) is not None:
-                self.registry.update(object_id, state="consumed", meta={"closed_price": float(price), "pnl": pnl, "exit_reason": reason})
+                self.registry.update(object_id, state="consumed", meta=close_meta)
+            for obj in self._decision_objects(sym, tf, decision_id, state=None):
+                if obj["meta"].get("filled"):
+                    self.registry.update(obj["id"], meta=close_meta)
             self.viewport.update(cursor_t=t if t is not None else ..., cursor_price=float(price),
                                  cursor_action="CLOSING_POSITION", cursor_label=lbl)
             return self.activity.emit("CLOSING_POSITION", sym, tf, lbl,
                                       price=float(price), t=t, object_id=object_id,
-                                      meta={"side": side, "pnl": pnl, "reason": reason})
+                                      meta={"side": side, "pnl": pnl, "reason": reason,
+                                            "decision_id": decision_id})
+
+    def _decision_objects(self, sym: str, tf: str, decision_id: Optional[str],
+                          state: Optional[str] = "active") -> List[Dict[str, Any]]:
+        if not decision_id:
+            return []
+        return [o for o in self.registry.list_objects(symbol=sym, timeframe=tf, state=state)
+                if o["kind"] in ("signal_marker", "entry_plan")
+                and (o.get("source") or {}).get("decision_id") == decision_id]
+
+    def notify_order_filled(self, side: str, price: float, position_size: float, *,
+                            symbol: Optional[str] = None, timeframe: Optional[str] = None,
+                            sl: Optional[float] = None, tp: Optional[float] = None,
+                            ticket: Any = None, decision_id: Optional[str] = None,
+                            t: Optional[float] = None) -> Dict[str, Any]:
+        """Broker confirmed the fill: only from here on does the chart show the decision as a trade.
+
+        The plan is consumed (it is no longer an actionable plan) and keeps ``meta.filled`` plus the
+        broker ticket, so the renderer can draw the executed trade behind the broker's confirmation.
+        """
+        sym, tf = self._resolve_sym_tf(symbol, timeframe)
+        side_u = str(side or "").strip().upper()
+        bias = "BULLISH" if side_u == "BUY" else ("BEARISH" if side_u == "SELL" else "NEUTRAL")
+        lbl = f"Filled {side_u} {float(position_size):g} lot @ {float(price):g}"
+        with self._lock:
+            for obj in self._decision_objects(sym, tf, decision_id):
+                self.registry.update(obj["id"], state="consumed",
+                                     meta={"filled": True, "ticket": ticket, "fill_price": float(price),
+                                           "filled_at_t": t, "consumed_reason": "order_filled"})
+            self.viewport.update(cursor_t=t if t is not None else ..., cursor_price=float(price),
+                                 cursor_action="ORDER_FILLED", cursor_label=lbl)
+            return self.activity.emit("ORDER_FILLED", sym, tf, lbl, price=float(price), t=t, bias=bias,
+                                      meta={"side": side_u, "position_size": float(position_size),
+                                            "sl": sl, "tp": tp, "ticket": ticket, "decision_id": decision_id})
+
+    def notify_order_rejected(self, side: str, price: float, position_size: float, *, status: str,
+                              block_reasons: Any = (), symbol: Optional[str] = None,
+                              timeframe: Optional[str] = None, decision_id: Optional[str] = None,
+                              t: Optional[float] = None, meta: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """A rejected order never becomes a trade on the chart: its signal and plan are cancelled."""
+        sym, tf = self._resolve_sym_tf(symbol, timeframe)
+        side_u = str(side or "").strip().upper()
+        bias = "BULLISH" if side_u == "BUY" else ("BEARISH" if side_u == "SELL" else "NEUTRAL")
+        codes = [str(c) for c in (block_reasons or ())]
+        lbl = f"{status} {side_u} {sym}" + (f": {', '.join(codes)}" if codes else "")
+        with self._lock:
+            for obj in self._decision_objects(sym, tf, decision_id):
+                self.registry.cancel(obj["id"], reason=str(status).lower())
+            self.viewport.update(cursor_t=t if t is not None else ..., cursor_price=float(price),
+                                 cursor_action="ORDER_REJECTED", cursor_label=lbl)
+            ev_meta: Dict[str, Any] = {"side": side_u, "position_size": float(position_size),
+                                       "status": str(status), "block_reasons": codes,
+                                       "decision_id": decision_id}
+            if isinstance(meta, dict):
+                ev_meta.update(meta)
+            return self.activity.emit("ORDER_REJECTED", sym, tf, lbl, price=float(price), t=t, bias=bias,
+                                      meta=ev_meta)
 
     # ------------------------------------------- autonomous market analysis sync
     def sync_market_analysis(self, symbol: str, timeframe: str, bars: Any,

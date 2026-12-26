@@ -1097,8 +1097,15 @@ class TradeLedger:
         is_pending_order: bool = False,
         order_type: Optional[str] = None,
         ts_epoch: Optional[float] = None,
+        decision_id: Optional[str] = None,
+        features: Optional[Dict[str, Any]] = None,
+        initial_risk_amount: float = 0.0,
     ) -> TradeRecord:
-        """Adopt an unknown ``magic == 20261224`` broker position or pending order during reconciliation."""
+        """Adopt an unknown ``magic == 20261224`` broker position or pending order during reconciliation.
+
+        ``decision_id`` / ``features`` / ``initial_risk_amount`` are only filled by the legacy paper
+        importer, which knows them; a plain reconciliation adopt leaves them empty.
+        """
         if broker_ticket is None or str(broker_ticket).strip() == "":
             raise BrokerConfirmationRequiredError("adopt_broker_position requires a valid broker_ticket")
         norm_mode = self._validate_source_mode(source_mode, broker_venue=broker_venue)
@@ -1136,7 +1143,7 @@ class TradeLedger:
                 broker_ticket=broker_ticket,
                 strategy_id=strategy_id,
                 agent_id=agent_id,
-                decision_id=None,
+                decision_id=(str(decision_id).strip() or None) if decision_id is not None else None,
                 symbol=str(symbol).strip(),
                 timestamps={adopted_state: now_iso},
                 execution_status=adopted_state,
@@ -1158,8 +1165,12 @@ class TradeLedger:
                 open_volume=0.0 if is_pending_order else vol,
                 unrealized_pnl=0.0 if is_pending_order else round(_f(unrealized_pnl), 4),
                 mark_price=None if is_pending_order else px,
+                initial_risk_amount=round(_f(initial_risk_amount), 4),
                 adopted_from_broker=True,
-                features={"broker_comment": str(comment or "")[:64]},
+                features={
+                    **(copy.deepcopy(features) if isinstance(features, dict) else {}),
+                    "broker_comment": str(comment or "")[:64],
+                },
                 transition_log=[
                     {
                         "from_state": None,

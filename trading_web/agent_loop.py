@@ -43,7 +43,6 @@ class AgentLoop:
         self._cycle_lock = threading.Lock()
         self._path = os.path.join(app.state_dir, "loop_state.json")
         self._state: Dict[str, Any] = {"state": "RUNNING", "reason": None, "updated_at": None}
-        self._recorded: set = set()
         self.cycles_completed = 0
         try:
             with open(self._path, "r", encoding="utf-8") as fh:
@@ -128,9 +127,14 @@ class AgentLoop:
         ctx["quotes"] = quotes
         # Broker-side SL/TP first, so the snapshot and every later stage see true positions.
         closed = app.paper.mark(quotes)
+        app._deliver_paper_closes(closed, tf)
         self._collect(ctx, closed, "broker")
-        if self.state()["state"] == "SAFE_LOCK":
-            self.set_state("RUNNING", "recovered: broker maintenance ok")
+        engine, loop_state = app.paper.engine, self.state()["state"]
+        if engine.is_safe_locked:
+            if loop_state == "RUNNING":
+                self.set_state("SAFE_LOCK", f"broker_disconnected: {engine.last_error}")
+        elif loop_state == "SAFE_LOCK":
+            self.set_state("RUNNING", "recovered: broker reconciliation ok")
         ctx["snap"] = app.build_council_snapshot(symbol, tf, md)
         stale = app._market_stale_info(md=md, symbol=symbol, tf=tf, now=app.clock())
         ctx["stale_info"] = stale
@@ -138,7 +142,12 @@ class AgentLoop:
             "market_source": md.get("source"), "last_bar_time": stale.get("last_bar_time"),
             "stale_sec": stale.get("stale_sec"), "stale_limit_sec": stale.get("stale_limit_sec"),
             "broker_closed": [t.get("id") for t in closed],
+            "engine_connected": not engine.is_safe_locked,
         }
+        if engine.is_safe_locked:
+            meta["broker_error"] = engine.last_error
+            ctx["pause"] = "broker_disconnected"
+            return "broker_disconnected", meta
         if stale.get("market_stale"):
             meta["stale_symbol"] = symbol
             if ctx["auto_run"]:
@@ -260,6 +269,12 @@ class AgentLoop:
         symbol = str(verdict.get("symbol") or "")
         risk = verdict.get("risk") or {}
         plan = {k: float(verdict.get(k) or 0.0) for k in ("lot", "entry", "sl", "tp")}
+        ctx["order_payload"] = {
+            "symbol": symbol, "side": action, "lot": plan["lot"], "entry": plan["entry"],
+            "sl": plan["sl"], "tp": plan["tp"], "source": "AUTO", "timeframe": ctx["tf"],
+            "decision_id": verdict.get("id"), "note": f"AUTO {verdict.get('id')}",
+            "features": app._decision_features(verdict),
+        }
         limits = app.risk_limits(symbol)
         n_open = len(app.paper.view(ctx["quotes"])["positions"])
         max_pos = int(limits.get("max_positions", 2))
@@ -276,13 +291,30 @@ class AgentLoop:
         if loop_state != "RUNNING":
             blockers.append((f"loop_state:{loop_state}", f"loop {loop_state} — không vào lệnh mới",
                              f"loop_state:{loop_state}"))
-        ctx["block_reasons"] = [b[2] for b in blockers]
+        # The independent policy previews its 11 gates on the traded symbol before any order exists.
+        pre = app.paper.precheck(ctx["order_payload"], ctx["quotes"], decision=verdict)
+        ctx["risk_preview"] = pre
+        if not pre["approved"]:
+            blockers.append(("risk_policy", f"RISK REJECTED — {', '.join(pre['block_reasons'])}", ""))
+        ctx["block_reasons"] = [b[2] for b in blockers if b[2]] + (
+            [str(c) for c in pre["block_reasons"]] if not pre["approved"] else [])
         if blockers:
             ex["note"] = blockers[0][1]
-            return "blocked", {"block_reasons": ctx["block_reasons"]}
+            blocked: Dict[str, Any] = {"block_reasons": ctx["block_reasons"]}
+            if not pre["approved"]:
+                # Rejected before any order exists: RISK_REJECTED with its block_reasons on the chart, never a trade.
+                failed = [g for g in pre["gates"] if not g["passed"]]
+                blocked.update(status="RISK_REJECTED", risk_gates=failed)
+                app.chart_controller.notify_order_rejected(
+                    action, plan["entry"], plan["lot"], status="RISK_REJECTED",
+                    block_reasons=list(pre["block_reasons"]), symbol=symbol, timeframe=ctx["tf"],
+                    decision_id=verdict.get("id"),
+                    t=float(ctx["snap"].get("bar_time") or 0.0) or None, meta={"risk_gates": failed})
+            return "blocked", blocked
         ctx["risk_ok"] = True
-        return "ok", {"approved": True, "risk_pct": verdict.get("risk_pct"), "rr": risk.get("rr"),
-                      "open_positions": n_open, "max_positions": max_pos}
+        return "ok", {"approved": True, "risk_pct": pre["risk_pct"], "rr": pre["rr"],
+                      "risk_amount": pre["risk_amount"], "open_positions": n_open, "max_positions": max_pos,
+                      "gates": {g["name"]: g["passed"] for g in pre["gates"]}}
 
     def _stage_execute(self, ctx: Dict[str, Any]) -> _STAGE:
         app, ex, verdict = self.app, ctx["execution"], ctx["verdict"]
@@ -298,15 +330,21 @@ class AgentLoop:
         if not ctx.get("risk_ok"):
             return "blocked", {"block_reasons": ctx.get("block_reasons") or []}
         symbol = str(verdict.get("symbol") or "")
-        lot, entry = float(verdict.get("lot") or 0.0), float(verdict.get("entry") or 0.0)
-        sl, tp = float(verdict.get("sl") or 0.0), float(verdict.get("tp") or 0.0)
-        res, perr = app.paper.open_position({
-            "symbol": symbol, "side": action, "lot": lot, "entry": entry, "sl": sl, "tp": tp,
-            "source": "AUTO", "decision_id": verdict.get("id"), "note": f"AUTO {verdict.get('id')}",
-        }, ctx["quotes"], decision=verdict)
+        payload = ctx["order_payload"]
+        entry, lot = payload["entry"], payload["lot"]
+        res, perr = app.paper.open_position(payload, ctx["quotes"], decision=verdict)
+        chart_t = float(ctx["snap"].get("bar_time") or 0.0) or None
         if perr:
+            # The engine rejected it: RISK_REJECTED with its block_reasons on the chart, never a trade.
+            outcome = app.paper.last_outcome
+            status = str(getattr(outcome, "status", None) or "REJECTED")
+            codes = [str(c) for c in (getattr(outcome, "block_reasons", None) or [])] or [str(perr)]
             ex["note"] = f"không mở được lệnh PAPER: {perr}"
-            return "blocked", {"block_reasons": [str(perr)]}
+            app.chart_controller.notify_order_rejected(
+                action, entry, lot, status=status, block_reasons=codes, symbol=symbol,
+                timeframe=ctx["tf"], decision_id=verdict.get("id"), t=chart_t,
+                meta={"error": perr})
+            return "blocked", {"status": status, "block_reasons": codes}
         pos = res["position"]
         app._remember_position_features(pos.get("id"), verdict.get("id"), app._decision_features(verdict))
         ex.update({"opened": True, "position_id": pos.get("id"), "order_id": res["order"].get("id"),
@@ -317,10 +355,10 @@ class AgentLoop:
                                          f"(SL {pos['sl']}, TP {pos['tp']})", symbol)
         app._log("trade", f"AUTO OPEN {symbol} {action} lot={pos['lot']} entry={pos['entry']} "
                           f"sl={pos['sl']} tp={pos['tp']} decision={verdict.get('id')}")
-        app.chart_controller.notify_order_submitted(
+        app.chart_controller.notify_order_filled(
             action, float(pos.get("entry") or entry), float(pos.get("lot") or lot),
             symbol=symbol, timeframe=ctx["tf"], sl=pos.get("sl"), tp=pos.get("tp"),
-            ticket=pos.get("id"), t=float(ctx["snap"].get("bar_time") or 0.0) or None)
+            ticket=pos.get("ticket"), decision_id=verdict.get("id"), t=chart_t)
         return "filled", {"position_id": pos.get("id"), "order_id": ex["order_id"], "side": action,
                           "lot": pos.get("lot"), "entry": pos.get("entry"), "sl": pos.get("sl"),
                           "tp": pos.get("tp")}
@@ -343,6 +381,7 @@ class AgentLoop:
         symbol = str(verdict.get("symbol") or "")
         reason = "COUNCIL_CLOSE" if action == "CLOSE" else "COUNCIL_HOLD"
         trades = app.paper.close_symbol(symbol, ctx["quotes"], reason=reason)
+        app._deliver_paper_closes(trades, ctx["tf"], origin="council")
         self._collect(ctx, trades, "council", action=action)
         ex["closed"] = [t.get("id") for t in trades]
         if trades:
@@ -354,32 +393,13 @@ class AgentLoop:
 
     def _collect(self, ctx: Dict[str, Any], trades: List[Dict[str, Any]], origin: str,
                  action: str = "") -> None:
-        """Stash confirmed closes and mirror each one to the chart as soon as the broker reports it."""
+        """Stash the closes the broker already confirmed; ``app._deliver_paper_closes`` reported them."""
         for t in trades or []:
             ctx["closed"].append((t, origin, action))
-            self.app.chart_controller.notify_position_closed(
-                float(t.get("exit") or 0.0), side=str(t.get("side") or ""), pnl=t.get("pnl"),
-                reason=str(t.get("exit_reason") or ""), symbol=t.get("symbol") or ctx["symbol"],
-                timeframe=ctx["tf"], t=float(t.get("closed_ts") or 0) or None)
 
     def _stage_evaluate(self, ctx: Dict[str, Any]) -> _STAGE:
-        app, recorded = self.app, 0
-        for t, origin, action in ctx["closed"]:
-            if t.get("id") in self._recorded:
-                continue
-            self._recorded.add(t.get("id"))
-            app._record_paper_trade(t)
-            if origin == "broker":
-                app.memory.record_event(
-                    "outcome", f"PAPER tự động đóng {t['symbol']} {t['exit_reason']}: {t['outcome']} "
-                               f"{t['pnl']:+.2f} ({t['pnl_r']:+.2f}R)", t["symbol"])
-            else:
-                app.memory.record_event(
-                    "outcome", f"Hội đồng {action} → đóng PAPER {t['symbol']} {t['outcome']} "
-                               f"{t['pnl']:+.2f} ({t['pnl_r']:+.2f}R)", t["symbol"])
-            recorded += 1
         ids = [t.get("id") for t, _, _ in ctx["closed"]]
-        return ("ok" if ids else "no_action"), {"closed": ids, "recorded": recorded}
+        return ("ok" if ids else "no_action"), {"closed": ids, "recorded": len(ids)}
 
     def _stage_learn(self, ctx: Dict[str, Any]) -> _STAGE:
         mem = self.app.memory

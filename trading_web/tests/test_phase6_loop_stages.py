@@ -124,15 +124,19 @@ class LoopStageTests(LoopStageBase):
         self.assertEqual(ws["viewport"]["symbol"], "XAUUSDc")
         self.assertEqual(ws["viewport"]["timeframe"], "M5")
         self.assertIsNotNone(ws["ai_cursor"]["price"])
-        self.assertIn(ws["ai_cursor"]["action"], ("SUBMITTING_ORDER", "OBSERVING_ZONE", "CLOSING_POSITION"))
+        self.assertIn(ws["ai_cursor"]["action"], ("ORDER_FILLED", "OBSERVING_ZONE", "CLOSING_POSITION"))
         self.assertTrue(ws["ai_cursor"]["label"])
-        # the fill is mirrored to the chart inside EXECUTE: after RISK_CHECK, before the EXECUTE stage event
-        subs = [e for e in cycle_events if e["type"] == "SUBMITTING_ORDER"]
-        self.assertEqual(len(subs), 1)
-        self.assertEqual(subs[0]["meta"].get("ticket"), res["execution"]["position_id"])
+        # the broker-confirmed fill is mirrored to the chart inside EXECUTE: after RISK_CHECK, before the EXECUTE stage event
+        fills = [e for e in cycle_events if e["type"] == "ORDER_FILLED"]
+        self.assertEqual(len(fills), 1)
+        self.assertEqual(fills[0]["meta"].get("decision_id"), res["verdict"]["id"])
+        self.assertEqual(fills[0]["meta"].get("side"), "BUY")
+        self.assertTrue(fills[0]["meta"].get("ticket"))
         stage_seqs = [e["seq"] for e in self._stage_events(res["cycle_id"])]
-        self.assertGreater(subs[0]["seq"], stage_seqs[LOOP_STAGES.index("RISK_CHECK")])
-        self.assertLessEqual(subs[0]["seq"], stage_seqs[LOOP_STAGES.index("EXECUTE")])
+        self.assertGreater(fills[0]["seq"], stage_seqs[LOOP_STAGES.index("RISK_CHECK")])
+        self.assertLessEqual(fills[0]["seq"], stage_seqs[LOOP_STAGES.index("EXECUTE")])
+        # no chart event claims a submission that the engine did not confirm as filled
+        self.assertEqual([e for e in cycle_events if e["type"] in ("SUBMITTING_ORDER", "ORDER_REJECTED")], [])
 
     def test_stale_auto_cycle_pauses_after_observe_and_skips_the_rest(self):
         self._make_market_stale(self.app)
