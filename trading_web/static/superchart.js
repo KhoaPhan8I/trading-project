@@ -1,0 +1,175 @@
+/* Superchart: the whole app on one TradingView-style chart (Lightweight Charts v5).
+   Read-only: nothing here creates, edits or deletes an order, a position or an AGI object. */
+(function () {
+  "use strict";
+  const M = window.ChartModel, LWC = window.LightweightCharts;
+  const $ = (id) => document.getElementById(id);
+  const VIEW_BARS = 120, RIGHT_OFFSET = 6;
+  const UP = "#16c784", DOWN = "#f43f5e", MUTED = "#8b9bb4", LINE = "rgba(148,163,184,0.14)";
+  const EYE = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/></svg>';
+  const EYE_OFF = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><path d="M4 4l16 16"/></svg>';
+  const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
+
+  let chart, SERIES, fmt = {}, ctx = { c: null, state: null, layers: {} }, hover = null, cur = null, keepRange = null, pending = false;
+
+  function init(f) {
+    fmt = f;
+    chart = LWC.createChart($("sc-chart"), {
+      layout: { background: { type: "solid", color: "#070b14" }, textColor: MUTED, fontSize: 11,
+        fontFamily: "Inter, 'Segoe UI', system-ui, sans-serif",
+        panes: { separatorColor: "rgba(148,163,184,0.18)", separatorHoverColor: "rgba(148,163,184,0.10)" } },
+      grid: { vertLines: { color: "rgba(148,163,184,0.06)" }, horzLines: { color: "rgba(148,163,184,0.06)" } },
+      rightPriceScale: { borderColor: LINE, scaleMargins: { top: 0.1, bottom: 0.2 } },
+      timeScale: { borderColor: LINE, timeVisible: true, secondsVisible: false, rightOffset: RIGHT_OFFSET, barSpacing: 10, minBarSpacing: 1.5 },
+      crosshair: { mode: LWC.CrosshairMode.Normal,
+        vertLine: { color: "#475569", style: LWC.LineStyle.Dashed, labelBackgroundColor: "#1e293b" },
+        horzLine: { color: "#475569", style: LWC.LineStyle.Dashed, labelBackgroundColor: "#1e293b" } },
+    });
+    const line = (color) => ({ color, lineWidth: 2, priceLineVisible: false, lastValueVisible: true, crosshairMarkerVisible: false });
+    SERIES = {
+      candles: chart.addSeries(LWC.CandlestickSeries, { upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN,
+        priceLineColor: MUTED, priceLineStyle: LWC.LineStyle.Dotted }),
+      ema20: chart.addSeries(LWC.LineSeries, line(M.C.ema20)),
+      ema50: chart.addSeries(LWC.LineSeries, line(M.C.ema50)),
+    };
+    SERIES.vol = chart.addSeries(LWC.HistogramSeries, { priceFormat: { type: "volume" }, priceScaleId: "" }, 1);
+    SERIES.vol.priceScale().applyOptions({ scaleMargins: { top: 0.15, bottom: 0 } });
+    SERIES.rsi = chart.addSeries(LWC.LineSeries, line(M.C.rsi), 2);
+    SERIES.rsi.priceScale().applyOptions({ scaleMargins: { top: 0.15, bottom: 0.1 } });
+    [70, 30].forEach((p) => SERIES.rsi.createPriceLine({ price: p, color: "rgba(251,113,133,0.55)", lineStyle: LWC.LineStyle.Dashed, title: "" }));
+    SERIES.rsi.createPriceLine({ price: 50, color: "rgba(148,163,184,0.4)", lineStyle: LWC.LineStyle.Dotted, axisLabelVisible: false, title: "" });
+    chart.panes()[1].setStretchFactor(0.16);
+    chart.panes()[2].setStretchFactor(0.2);
+    chart.subscribeCrosshairMove((p) => {
+      const d = p.seriesData.get(SERIES.candles), v = p.seriesData.get(SERIES.vol);
+      hover = d ? { time: d.time, o: d.open, h: d.high, l: d.low, c: d.close, v: v ? v.value : null } : null;
+      renderOhlc();
+    });
+    new ResizeObserver(() => requestAnimationFrame(place)).observe($("sc-chart"));
+  }
+
+  // Re-applies the range after the frame in which Lightweight Charts consumed the new data.
+  function verifyRange() {
+    pending = false;
+    const now = keepRange && chart.timeScale().getVisibleLogicalRange();
+    if (now && (Math.abs(now.from - keepRange.from) > 0.05 || Math.abs(now.to - keepRange.to) > 0.05)) chart.timeScale().setVisibleLogicalRange(keepRange);
+    keepRange = null;
+  }
+
+  function render(next) {
+    ctx = Object.assign(ctx, next);
+    const c = ctx.c;
+    if (!c || !c.bars || !c.bars.length) { $("chart-fallback").classList.remove("hidden"); return; }
+    $("chart-fallback").classList.add("hidden");
+    const ind = c.indicators || {}, key = c.symbol + "|" + c.timeframe, ts = chart.timeScale();
+    const old = cur && cur.key === key ? cur : null;
+    const before = old ? ts.getVisibleLogicalRange() : null;
+    const sets = {
+      candles: M.candles(c), ema20: M.line(c, ind.ema20), ema50: M.line(c, ind.ema50),
+      vol: M.volume(c), rsi: M.line(c, ind.rsi14_series),
+    };
+    const n = sets.candles.length, first = sets.candles[0].time;
+    // slide = index of the previously first bar in the new data: 0 = same window, > 0 = the window moved, -1 = other symbol/timeframe
+    const slide = old ? sets.candles.findIndex((b) => b.time === old.first) : -1;
+    if (old && slide === 0) {
+      // Same window: only the tail can have changed; update in place so the chart is never rebuilt.
+      Object.keys(SERIES).forEach((k) => sets[k].filter((p) => p.time >= old.last).forEach((p) => SERIES[k].update(p)));
+    } else {
+      Object.keys(SERIES).forEach((k) => SERIES[k].setData(sets[k]));
+    }
+    cur = { key, first, n, last: sets.candles[n - 1].time };
+    if (!before) {
+      keepRange = { from: n - VIEW_BARS, to: n - 1 + RIGHT_OFFSET };
+    } else {
+      // Follow the latest bar only when the viewer was at the right edge; otherwise keep the same bars in view.
+      const wasRight = before.to >= old.n - 1 + RIGHT_OFFSET - 2;
+      const shift = wasRight ? n - old.n : slide > 0 ? slide : 0;
+      keepRange = shift ? { from: before.from + shift, to: before.to + shift } : null;
+    }
+    if (keepRange) ts.setVisibleLogicalRange(keepRange);
+    if (!pending) { pending = true; requestAnimationFrame(verifyRange); }
+
+    SERIES.ema20.applyOptions({ visible: on("ema20") });
+    SERIES.ema50.applyOptions({ visible: on("ema50") });
+    SERIES.vol.applyOptions({ visible: on("volume") });
+    SERIES.rsi.applyOptions({ visible: on("rsi") });
+    renderLegend();
+    renderMeta();
+    place();
+  }
+
+  function error(msg) {
+    const fb = $("chart-fallback");
+    fb.textContent = msg;
+    fb.classList.remove("hidden");
+  }
+
+  // ------------------------------------------------------------------ legend
+  const row = (key, swatch, name, value) => {
+    const off = ctx.layers[key] === false;
+    return `<div class="sc-row${off ? " off" : ""}"><button class="sc-eye" data-action="toggle-layer" data-layer="${key}" title="${off ? "Hiện" : "Ẩn"} ${name}" aria-label="${off ? "Hiện" : "Ẩn"} ${name}" aria-pressed="${!off}">${off ? EYE_OFF : EYE}</button>` +
+      (swatch ? `<i class="sc-sw" style="background:${swatch}"></i>` : "") + `<span class="sc-name">${name}</span><span class="sc-val">${value}</span></div>`;
+  };
+  const p = (v) => fmt.price(v, ctx.c.digits);
+  const n2 = (v) => v === null || v === undefined ? "—" : Number(v).toFixed(2);
+  const lastBar = () => { const b = ctx.c.bars; return b[b.length - 1]; };
+  const on = (k) => ctx.layers[k] !== false;
+
+  function ohlcHtml() {
+    const b = hover || lastBar(), cls = b.c >= b.o ? "up" : "down", prev = ctx.c.bars[ctx.c.bars.length - 2];
+    const chg = prev && prev.c ? 100 * (b.c / prev.c - 1) : null;
+    return `<i>O</i>${p(b.o)} <i>H</i>${p(b.h)} <i>L</i>${p(b.l)} <i>C</i>${p(b.c)} <em>${chg === null ? "" : (chg >= 0 ? "+" : "") + chg.toFixed(2) + "%"}</em>` +
+      (b.v !== undefined && b.v !== null ? ` <i>KL</i>${fmtVol(b.v)}` : "");
+  }
+  function renderOhlc() { const el = $("sc-ohlc"); if (el) { el.innerHTML = ohlcHtml(); el.className = "sc-ohlc " + ((hover || lastBar()).c >= (hover || lastBar()).o ? "up" : "down"); } }
+
+  function renderLegend() {
+    const c = ctx.c, ind = c.indicators || {}, st = c.structure || {};
+    const ev = st.last_event || {};
+    const structure = [st.trend, ev.kind ? ev.kind + " " + (ev.dir || "") : (st.bos && st.bos !== "NONE" ? "BOS " + st.bos : ""), (st.zones || []).length ? (st.zones || []).length + " zone" : ""].filter(Boolean).join(" · ") || "—";
+    const vol = st.volatility || "—", atrp = st.atr_pct === null || st.atr_pct === undefined ? "—" : Number(st.atr_pct).toFixed(3) + "%";
+    $("sc-legend-0").innerHTML =
+      `<div class="sc-title"><b>${esc(c.symbol)}</b><span class="sc-tf">${esc(c.timeframe)}</span><span id="sc-ohlc" class="sc-ohlc">${ohlcHtml()}</span></div>` +
+      `<div class="sc-rows">${row("ema20", M.C.ema20, "EMA20", p(ind.ema20_last))}${row("ema50", M.C.ema50, "EMA50", p(ind.ema50_last))}` +
+      `${row("atrb", M.C.band, "ATR14", p(ind.atr14))}${row("adx", null, "ADX14", n2(ind.adx14))}</div>` +
+      `<div class="sc-regime"><span class="sc-badge" style="color:${ind.trend === "TREND_UP" ? "#34d399" : ind.trend === "TREND_DOWN" ? "#fb7185" : "#cbd5e1"}">${esc(ind.trend || "—")}</span>` +
+      `<span class="sc-badge">${esc(structure)}</span><span class="sc-badge" style="color:${vol === "HIGH" ? "#fbbf24" : vol === "LOW" ? "#94a3b8" : "#cbd5e1"}">VOL ${esc(vol)} · ATR ${esc(atrp)}</span></div>`;
+    const bars = c.bars, last = bars[bars.length - 1];
+    $("sc-legend-1").innerHTML = `<div class="sc-rows">${row("volume", null, "Volume", last ? fmtVol(last.v) : "—")}</div>`;
+    $("sc-legend-2").innerHTML = `<div class="sc-rows">${row("rsi", M.C.rsi, "RSI14", n2(ind.rsi14))}</div>`;
+    const demo = $("sc-demo"); demo.classList.toggle("hidden", !(c.is_demo || (ctx.state && ctx.state.market && ctx.state.market.is_demo)));
+    const note = (c.note || (ctx.state && ctx.state.market && ctx.state.market.note) || "").trim();
+    const noteEl = $("sc-note"); noteEl.textContent = note; noteEl.classList.toggle("hidden", !note);
+  }
+
+  function renderMeta() {
+    const c = ctx.c, m = (ctx.state || {}).market || {};
+    const src = $("chart-source-chip");
+    src.textContent = c.source_label || m.source_label || "—";
+    src.className = "chip " + (m.is_live && !m.stale ? "chip-live" : m.stale ? "chip-warn" : "chip-demo");
+    $("chart-live-dot").className = "live-dot " + (m.is_live && !m.stale ? "on" : "");
+    $("chart-updated").textContent = m.as_of ? `as_of ${fmt.fmtTime(m.as_of)} · trễ ${fmt.ageStr(m.age_sec)} · ${m.source || ""}` : "";
+  }
+
+  const fmtVol = (v) => { const x = fmt.num(v); return x === null ? "—" : x >= 1e6 ? (x / 1e6).toFixed(2) + "M" : x >= 1e3 ? (x / 1e3).toFixed(2) + "K" : String(Math.round(x)); };
+
+  // Legends and boxes are positioned from the measured pane rectangles (pane elements cannot anchor children).
+  function place() {
+    if (!chart) return;
+    const base = $("sc-ui").getBoundingClientRect(), panes = chart.panes();
+    panes.forEach((pn, i) => {
+      const el = pn.getHTMLElement(), box = $("sc-legend-" + i);
+      if (!el || !box) return;
+      const r = el.getBoundingClientRect();
+      box.style.top = Math.round(r.top - base.top + 6) + "px";
+      box.style.left = Math.round(r.left - base.left + 8) + "px";
+    });
+    const p0 = panes[0] && panes[0].getHTMLElement();
+    if (!p0) return;
+    const r = p0.getBoundingClientRect(), status = $("sc-status"), demo = $("sc-demo");
+    status.style.top = Math.round(r.bottom - base.top - status.offsetHeight - 10) + "px";
+    demo.style.top = Math.round(r.top - base.top + (r.height - demo.offsetHeight) / 2) + "px";
+  }
+
+  window.SuperChart = { init, render, error, chart: () => chart };
+})();

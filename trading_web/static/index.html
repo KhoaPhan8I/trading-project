@@ -9,6 +9,41 @@
   <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
 </head>
 <body>
+  <div id="superchart" class="superchart">
+    <div id="sc-chart" aria-label="Biểu đồ nến"></div>
+    <div id="sc-ui" class="sc-ui">
+      <div class="sc-toolbar">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><rect x="2" y="2" width="28" height="28" rx="8" fill="url(#bg)" opacity=".18"/><path d="M8 22 L13 15 L17 18 L24 9" fill="none" stroke="url(#bg)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="9" r="2.3" fill="#22d3ee"/></svg>
+        </div>
+        <div class="sc-controls">
+          <label class="select-wrap" title="Chọn symbol">
+            <span class="sr-only">Symbol</span>
+            <select id="symbol-select" aria-label="Symbol"></select>
+          </label>
+          <div id="tf-pills" class="tf-pills" role="group" aria-label="Timeframe"></div>
+        </div>
+        <span id="chart-source-chip" class="chip chip-demo">—</span>
+        <span id="chart-live-dot" class="live-dot"></span>
+        <span id="chart-updated" class="muted small"></span>
+        <button class="sc-tool-btn" id="btn-drawer" data-action="open-drawer" title="Bảng chi tiết: AGI chat, hệ thống, nhật ký, tiến hóa, log">☰ Chi tiết</button>
+      </div>
+      <div class="sc-legend" id="sc-legend-0"></div>
+      <div class="sc-legend" id="sc-legend-1"></div>
+      <div class="sc-legend" id="sc-legend-2"></div>
+      <div class="sc-demo hidden" id="sc-demo"><b>DEMO</b><span>DỮ LIỆU MÔ PHỎNG — KHÔNG PHẢI GIÁ THẬT</span></div>
+      <div class="sc-note hidden" id="sc-note"></div>
+      <div class="sc-status" id="sc-status"></div>
+      <div class="sc-fallback hidden" id="chart-fallback">Chưa có dữ liệu nến.</div>
+    </div>
+  </div>
+
+  <div id="drawer-scrim" class="drawer-scrim hidden" data-action="close-drawer"></div>
+  <aside id="drawer" class="drawer" aria-label="Bảng chi tiết" aria-hidden="true">
+    <div class="drawer-head">
+      <span class="drawer-title">Chi tiết</span>
+      <button class="icon-btn" data-action="close-drawer" title="Đóng (Esc)">✕</button>
+    </div>
   <div id="app" class="app-shell">
     <header class="topbar">
       <div class="brand">
@@ -19,14 +54,6 @@
           <div class="brand-name">AGI <span>TRADING TERMINAL</span></div>
           <div class="brand-sub">Web app giao dịch tự động · FCC Council · PAPER mặc định</div>
         </div>
-      </div>
-
-      <div class="topbar-controls">
-        <label class="select-wrap" title="Chọn symbol">
-          <span class="sr-only">Symbol</span>
-          <select id="symbol-select" aria-label="Symbol"></select>
-        </label>
-        <div id="tf-pills" class="tf-pills" role="group" aria-label="Timeframe"></div>
       </div>
 
       <div class="ticker" id="ticker">
@@ -72,59 +99,6 @@
         </div>
         <div class="watchlist-foot muted small" id="watchlist-time"></div>
       </aside>
-
-      <section class="panel chart-panel">
-        <div class="panel-head chart-head">
-          <div class="chart-title">
-            <span id="chart-symbol" class="chart-symbol">XAUUSDc</span>
-            <span id="chart-tf" class="chip">M5</span>
-            <span id="chart-source-chip" class="chip chip-demo">DEMO</span>
-            <span id="chart-live-dot" class="live-dot"></span>
-            <span id="chart-updated" class="muted small"></span>
-          </div>
-          <div class="chart-tools">
-            <button class="layer-btn" data-action="toggle-layer" data-layer="swings" title="Bật/tắt nhãn Swing HH/HL/LH/LL">SWING</button>
-            <button class="layer-btn" data-action="toggle-layer" data-layer="events" title="Bật/tắt BOS / CHoCH">BOS/CHoCH</button>
-            <button class="layer-btn" data-action="toggle-layer" data-layer="zones" title="Bật/tắt vùng Supply/Demand">ZONE</button>
-            <button class="layer-btn" data-action="toggle-layer" data-layer="levels" title="Bật/tắt Entry/SL/TP + risk box">RISK</button>
-            <button class="layer-btn" data-action="toggle-layer" data-layer="markers" title="Bật/tắt marker lệnh PAPER/tín hiệu">SIGNAL</button>
-            <button class="layer-btn" data-action="toggle-layer" data-layer="live" title="Bật/tắt marker vị thế MT5 (read-only)">MT5</button>
-            <button class="icon-btn" data-action="chart-zoom-in" title="Zoom in (+)">＋</button>
-            <button class="icon-btn" data-action="chart-zoom-out" title="Zoom out (−)">−</button>
-            <button class="icon-btn" data-action="chart-reset" title="Về mặc định">⟲</button>
-          </div>
-        </div>
-        <div class="indicator-strip" id="indicator-strip">
-          <div class="ind-item"><span class="ind-k ema20">EMA20</span><span class="ind-v" id="ind-ema20">—</span></div>
-          <div class="ind-item"><span class="ind-k ema50">EMA50</span><span class="ind-v" id="ind-ema50">—</span></div>
-          <div class="ind-item"><span class="ind-k">RSI14</span><span class="ind-v" id="ind-rsi">—</span></div>
-          <div class="ind-item"><span class="ind-k">ATR14</span><span class="ind-v" id="ind-atr">—</span></div>
-          <div class="ind-item"><span class="ind-k">ADX14</span><span class="ind-v" id="ind-adx">—</span></div>
-          <div class="ind-item"><span class="ind-k">XU HƯỚNG</span><span class="ind-v" id="ind-trend">—</span></div>
-          <div class="ind-item"><span class="ind-k">CẤU TRÚC</span><span class="ind-v" id="ind-structure">—</span></div>
-          <div class="ind-item"><span class="ind-k">BIẾN ĐỘNG</span><span class="ind-v" id="ind-vol">—</span></div>
-        </div>
-        <div class="chart-wrap" id="chart-wrap">
-          <canvas id="chart-canvas" aria-label="Biểu đồ nến"></canvas>
-          <div id="chart-fallback" class="chart-fallback hidden">Chưa có dữ liệu nến.</div>
-        </div>
-        <div class="chart-foot">
-          <div class="legend" id="chart-legend">
-            <span><i class="lg lg-bull"></i>Tăng</span>
-            <span><i class="lg lg-bear"></i>Giảm</span>
-            <span><i class="lg lg-ema20"></i>EMA20</span>
-            <span><i class="lg lg-ema50"></i>EMA50</span>
-            <span><i class="lg lg-entry"></i>Entry</span>
-            <span><i class="lg lg-sl"></i>SL</span>
-            <span><i class="lg lg-tp"></i>TP</span>
-            <span><i class="lg lg-zone-demand"></i>Demand</span>
-            <span><i class="lg lg-zone-supply"></i>Supply</span>
-            <span><i class="lg lg-bos"></i>BOS/CHoCH</span>
-            <span><i class="lg lg-live"></i>MT5 live</span>
-          </div>
-          <div class="chart-note" id="chart-note"></div>
-        </div>
-      </section>
 
       <aside class="panel brain-panel">
         <div class="panel-head">
@@ -393,7 +367,8 @@
       <span>AGI Trading Terminal v2.1.0 · cục bộ trên 127.0.0.1 · PAPER mặc định · <span id="footer-live-state">LIVE execution: —</span></span>
       <span id="footer-status">—</span>
     </footer>
-  </div>
+    </div>
+  </aside>
 
   <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
     <div class="modal-backdrop" data-action="close-modal"></div>
@@ -402,6 +377,9 @@
 
   <div id="toast-root" class="toast-root" aria-live="assertive"></div>
 
+  <script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js" defer></script>
+  <script src="/static/chart_model.js" defer></script>
+  <script src="/static/superchart.js" defer></script>
   <script src="/static/app.js" defer></script>
 </body>
 </html>

@@ -7,7 +7,7 @@
   const SANS = "'Inter','Segoe UI',system-ui,sans-serif";
 
   const LAYER_KEY = "agi_tw_chart_layers_v1";
-  const LAYER_DEFAULTS = { swings: true, events: true, zones: true, levels: true, markers: true, live: true };
+  const LAYER_DEFAULTS = { ema20: true, ema50: true, swings: true, events: true, zones: true, atrb: true, adx: true, levels: true, live: true, markers: true, volume: true, rsi: true };
   function loadLayers() {
     try {
       const raw = window.localStorage ? window.localStorage.getItem(LAYER_KEY) : null;
@@ -33,11 +33,6 @@
     watchlist: null,
     runningJob: null,
     jobSeen: null,
-    viewCount: 90,
-    rightOffset: 0,
-    drag: null,
-    crosshair: null,
-    hover: null,
     serverOffset: 0,
     fetchError: null,
     fetchingState: false,
@@ -52,7 +47,6 @@
     liveModalStep: 1,
     lastRenderJson: {},
     optionsPopulated: false,
-    rafPending: false,
     // phase 3
     askHistory: [],
     askLoading: false,
@@ -297,17 +291,10 @@
     S.fetchingCandles = true;
     try {
       const c = await api(`/api/candles?symbol=${encodeURIComponent(S.symbol)}&timeframe=${encodeURIComponent(S.timeframe)}&limit=300&source=auto`);
-      const changed = !S.candles || S.candles.symbol !== c.symbol || S.candles.timeframe !== c.timeframe;
       S.candles = c;
-      if (changed) {
-        S.rightOffset = 0;
-        S.viewCount = Math.min(90, Math.max(20, (c.bars || []).length));
-      }
-      renderChartMeta();
-      drawChart();
+      renderSuper();
     } catch (err) {
-      const fb = $("chart-fallback");
-      if (fb) { fb.textContent = "Không tải được dữ liệu nến: " + (err.message || "lỗi"); fb.classList.remove("hidden"); }
+      SuperChart.error("Không tải được dữ liệu nến: " + (err.message || "lỗi"));
     } finally {
       S.fetchingCandles = false;
     }
@@ -561,631 +548,10 @@
     if (stack.dataset.html !== html) { stack.innerHTML = html; stack.dataset.html = html; }
   }
 
-  // ------------------------------------------------------------- chart
-  function renderChartMeta() {
-    const st = S.state;
-    const c = S.candles;
-    if (!st) return;
-    const m = st.market || {};
-    $("chart-symbol").textContent = S.symbol || m.symbol || "—";
-    $("chart-tf").textContent = S.timeframe || m.timeframe || "—";
-    const srcChip = $("chart-source-chip");
-    const sourceLabel = (c && c.source_label) || m.source_label || "—";
-    srcChip.textContent = sourceLabel;
-    srcChip.className = "chip " + (m.is_live && !m.stale ? "chip-live" : (m.stale ? "chip-warn" : "chip-demo"));
-    const dot = $("chart-live-dot");
-    dot.className = "live-dot " + (m.is_live && !m.stale ? "on" : "");
-    $("chart-updated").textContent = `as_of ${fmtTime(m.as_of)} · trễ ${ageStr(m.age_sec)} · ${m.source || ""}`;
-    const ind = (c && c.indicators) || st.indicators || {};
-    const digits = (c && c.digits) || m.digits || 2;
-    $("ind-ema20").textContent = price(ind.ema20_last, digits);
-    $("ind-ema50").textContent = price(ind.ema50_last, digits);
-    $("ind-rsi").textContent = ind.rsi14 !== null && ind.rsi14 !== undefined ? Number(ind.rsi14).toFixed(2) : "—";
-    $("ind-atr").textContent = ind.atr14 !== null && ind.atr14 !== undefined ? Number(ind.atr14).toFixed(digits) : "—";
-    $("ind-adx").textContent = ind.adx14 !== null && ind.adx14 !== undefined ? Number(ind.adx14).toFixed(2) : "—";
-    const trendEl = $("ind-trend");
-    trendEl.textContent = ind.trend || "—";
-    trendEl.style.color = ind.trend === "TREND_UP" ? "#34d399" : ind.trend === "TREND_DOWN" ? "#fb7185" : "#cbd5e1";
-    const stObj = (c && c.structure) || st.structure || {};
-    const stEl = $("ind-structure");
-    if (stEl) {
-      const ev = stObj.last_event || {};
-      const bits = [];
-      if (stObj.trend) bits.push(stObj.trend);
-      if (ev.kind) bits.push(`${ev.kind} ${ev.dir || ""}`.trim());
-      else if (stObj.bos && stObj.bos !== "NONE") bits.push("BOS " + stObj.bos);
-      if ((stObj.zones || []).length) bits.push((stObj.zones || []).length + " zone");
-      stEl.textContent = bits.length ? bits.join(" · ") : "—";
-      stEl.title = stObj.closed_bars ? `${stObj.closed_bars} nến đóng · không lookahead` : "";
-    }
-    const volEl = $("ind-vol");
-    if (volEl) {
-      const vol = stObj.volatility || "—";
-      const ap = stObj.atr_pct !== null && stObj.atr_pct !== undefined ? Number(stObj.atr_pct).toFixed(3) + "%" : "—";
-      volEl.textContent = `${vol} · ATR ${ap}`;
-      volEl.style.color = vol === "HIGH" ? "#fbbf24" : vol === "LOW" ? "#94a3b8" : "#cbd5e1";
-    }
-    document.querySelectorAll('[data-action="toggle-layer"]').forEach((b) => {
-      const layer = b.getAttribute("data-layer");
-      b.classList.toggle("on", S.layers[layer] !== false);
-    });
-    const noteEl = $("chart-note");
-    noteEl.textContent = (c && c.note) || m.note || "";
-    noteEl.className = "chart-note" + (m.is_demo ? " demo" : "");
-  }
-
-  function nearestBarIndex(bars, t) {
-    let best = -1, bestD = Infinity;
-    for (let i = 0; i < bars.length; i++) {
-      const d = Math.abs(bars[i].t - t);
-      if (d < bestD) { bestD = d; best = i; }
-      if (bars[i].t > t && d > bestD) break;
-    }
-    return best;
-  }
-  function fmtBarTime(epoch, tf) {
-    const d = new Date(epoch * 1000);
-    const dd = String(d.getDate()).padStart(2, "0");
-    const mo = String(d.getMonth() + 1).padStart(2, "0");
-    const hh = String(d.getHours()).padStart(2, "0");
-    const mm = String(d.getMinutes()).padStart(2, "0");
-    if (tf === "H4" || tf === "H1" || tf === "D1") return `${dd}/${mo} ${hh}:${mm}`;
-    return `${hh}:${mm}`;
-  }
-
-  function drawChart() {
-    const canvas = $("chart-canvas");
-    const wrap = $("chart-wrap");
-    const fb = $("chart-fallback");
-    if (!canvas || !wrap) return;
-    const rect = wrap.getBoundingClientRect();
-    const W = Math.max(200, rect.width), H = Math.max(160, rect.height);
-    const dpr = window.devicePixelRatio || 1;
-    if (canvas.width !== Math.round(W * dpr) || canvas.height !== Math.round(H * dpr)) {
-      canvas.width = Math.round(W * dpr);
-      canvas.height = Math.round(H * dpr);
-    }
-    const ctx = canvas.getContext("2d");
-    if (!ctx) return;
-    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    const c = S.candles;
-    if (!c || !Array.isArray(c.bars) || c.bars.length < 2) {
-      if (fb) { fb.textContent = "Chưa có dữ liệu nến (đang tải hoặc nguồn lỗi)."; fb.classList.remove("hidden"); }
-      return;
-    }
-    if (fb) fb.classList.add("hidden");
-    const bars = c.bars;
-    const n = bars.length;
-    const digits = c.digits !== undefined && c.digits !== null ? c.digits : 2;
-    const ind = c.indicators || {};
-    const ema20 = ind.ema20 || [];
-    const ema50 = ind.ema50 || [];
-
-    S.viewCount = clamp(Math.round(S.viewCount), 15, n);
-    S.rightOffset = clamp(Math.round(S.rightOffset), 0, Math.max(0, n - S.viewCount));
-    const endIdx = n - S.rightOffset;
-    const startIdx = Math.max(0, endIdx - S.viewCount);
-    const count = endIdx - startIdx;
-    if (count < 2) return;
-
-    const padL = 8, padR = 70, padT = 10, padB = 22;
-    const plotW = W - padL - padR, plotH = H - padT - padB;
-    const volH = Math.max(30, plotH * 0.16);
-    const priceH = plotH - volH - 10;
-    const priceTop = padT, priceBottom = padT + priceH;
-    const volBottom = padT + plotH, volTop = priceBottom + 10;
-    const step = plotW / count;
-    const xOf = (i) => padL + (i - startIdx + 0.5) * step;
-
-    let hi = -Infinity, lo = Infinity;
-    for (let i = startIdx; i < endIdx; i++) {
-      const b = bars[i];
-      if (b.h > hi) hi = b.h;
-      if (b.l < lo) lo = b.l;
-      if (ema20[i] !== undefined && ema20[i] !== null) { if (ema20[i] > hi) hi = ema20[i]; if (ema20[i] < lo) lo = ema20[i]; }
-      if (ema50[i] !== undefined && ema50[i] !== null) { if (ema50[i] > hi) hi = ema50[i]; if (ema50[i] < lo) lo = ema50[i]; }
-    }
-    let levelLines = Array.isArray(c.level_lines) ? c.level_lines.slice() : (Array.isArray(c.levels) ? c.levels.slice() : []);
-    if (!levelLines.length && c.levels && typeof c.levels === "object" && !Array.isArray(c.levels)) {
-      const lv = c.levels;
-      [["ENTRY", lv.entry], ["SL", lv.sl], ["TP", lv.tp]].forEach(([kind, p]) => {
-        if (num(p) !== null && Number(p) > 0) levelLines.push({ kind, price: p, action: lv.action, from: lv.from, veto: lv.veto });
-      });
-    }
-    levelLines = levelLines.filter((lv) => num(lv.price) !== null && num(lv.price) > 0);
-    let baseRange = hi - lo;
-    if (baseRange <= 0) baseRange = Math.abs(hi) * 0.001 || 1;
-    for (const lv of levelLines) {
-      const p = Number(lv.price);
-      if (p >= lo - baseRange * 0.6 && p <= hi + baseRange * 0.6) { hi = Math.max(hi, p); lo = Math.min(lo, p); }
-    }
-    const struct = c.structure || {};
-    if (S.layers.zones !== false) {
-      for (const z of (struct.zones || []).slice(0, 6)) {
-        const zt = num(z.top), zb = num(z.bottom);
-        if (zt === null || zb === null) continue;
-        if (zt >= lo - baseRange * 0.5 && zb <= hi + baseRange * 0.5) {
-          hi = Math.max(hi, Math.min(zt, hi + baseRange * 0.25));
-          lo = Math.min(lo, Math.max(zb, lo - baseRange * 0.25));
-        }
-      }
-    }
-    if (!isFinite(hi) || !isFinite(lo)) return;
-    const padRange = (hi - lo) * 0.08 || 0.5;
-    hi += padRange;
-    lo -= padRange;
-    const yOf = (p) => priceTop + ((hi - p) / (hi - lo)) * priceH;
-
-    // background grid
-    ctx.font = `10px ${MONO}`;
-    ctx.textBaseline = "middle";
-    for (let g = 0; g <= 4; g++) {
-      const p = lo + (hi - lo) * (g / 4);
-      const y = Math.round(yOf(p)) + 0.5;
-      ctx.strokeStyle = "rgba(148,163,184,0.10)";
-      ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
-      ctx.fillStyle = "#7f90a8";
-      ctx.textAlign = "left";
-      ctx.fillText(p.toFixed(digits), W - padR + 6, y);
-    }
-    const labelN = clamp(Math.floor(plotW / 120), 2, 6);
-    for (let g = 0; g <= labelN; g++) {
-      const idx = Math.round(startIdx + (count - 1) * (g / labelN));
-      if (idx < 0 || idx >= n) continue;
-      const x = Math.round(xOf(idx)) + 0.5;
-      ctx.strokeStyle = "rgba(148,163,184,0.06)";
-      ctx.beginPath(); ctx.moveTo(x, priceTop); ctx.lineTo(x, volBottom); ctx.stroke();
-      ctx.fillStyle = "#65758d";
-      ctx.textAlign = g === 0 ? "left" : (g === labelN ? "right" : "center");
-      ctx.fillText(fmtBarTime(bars[idx].t, c.timeframe), g === 0 ? x - 2 : (g === labelN ? x + 2 : x), H - 10);
-    }
-
-    // volume
-    let vmax = 0;
-    for (let i = startIdx; i < endIdx; i++) if ((bars[i].v || 0) > vmax) vmax = bars[i].v;
-    if (vmax <= 0) vmax = 1;
-    const bodyW = Math.max(1, Math.min(15, step * 0.66));
-    for (let i = startIdx; i < endIdx; i++) {
-      const b = bars[i];
-      const x = xOf(i);
-      const h = Math.max(1, ((b.v || 0) / vmax) * (volBottom - volTop));
-      const up = b.c >= b.o;
-      ctx.fillStyle = up ? "rgba(16,185,129,0.30)" : "rgba(244,63,94,0.30)";
-      ctx.fillRect(x - bodyW / 2, volBottom - h, bodyW, h);
-    }
-
-    // supply / demand zones (derived from closed candles)
-    if (S.layers.zones !== false) {
-      for (const z of (struct.zones || [])) {
-        const zt = num(z.top), zb = num(z.bottom);
-        if (zt === null || zb === null || zt <= zb) continue;
-        const yT = yOf(zt), yB = yOf(zb);
-        if (yB < priceTop || yT > priceBottom) continue;
-        const sIdx = clamp(Math.round(num(z.start_idx, startIdx)), startIdx, endIdx - 1);
-        const x0 = xOf(sIdx) - step / 2;
-        const x1 = xOf(endIdx - 1) + step / 2;
-        const top = clamp(Math.min(yT, yB), priceTop, priceBottom);
-        const bot = clamp(Math.max(yT, yB), priceTop, priceBottom);
-        if (bot - top < 1) continue;
-        const isSupply = z.kind === "SUPPLY";
-        ctx.save();
-        ctx.fillStyle = isSupply ? "rgba(244,63,94,0.085)" : "rgba(16,185,129,0.085)";
-        ctx.strokeStyle = isSupply ? "rgba(251,113,133,0.35)" : "rgba(52,211,153,0.35)";
-        ctx.lineWidth = 1;
-        ctx.setLineDash(isSupply ? [4, 3] : []);
-        ctx.fillRect(x0, top, Math.max(2, x1 - x0), bot - top);
-        ctx.strokeRect(x0 + 0.5, top + 0.5, Math.max(2, x1 - x0) - 1, bot - top - 1);
-        ctx.setLineDash([]);
-        ctx.font = `700 9px ${MONO}`;
-        ctx.textAlign = "left";
-        ctx.fillStyle = isSupply ? "rgba(253,164,175,0.85)" : "rgba(110,231,183,0.85)";
-        const lbl = `${isSupply ? "SUPPLY" : "DEMAND"} ${zt.toFixed(digits)}–${zb.toFixed(digits)}${z.touches > 1 ? " ×" + z.touches : ""}`;
-        const ly = isSupply ? top + 9 : bot - 9;
-        if (ly > priceTop + 8 && ly < priceBottom - 2) ctx.fillText(lbl, Math.max(padL + 4, x0 + 4), ly);
-        ctx.restore();
-      }
-    }
-
-    // candles
-    for (let i = startIdx; i < endIdx; i++) {
-      const b = bars[i];
-      const x = Math.round(xOf(i)) + 0.5;
-      const up = b.c >= b.o;
-      const col = up ? "#16c784" : "#f43f5e";
-      ctx.strokeStyle = col;
-      ctx.fillStyle = col;
-      ctx.lineWidth = 1;
-      ctx.beginPath(); ctx.moveTo(x, yOf(b.h)); ctx.lineTo(x, yOf(b.l)); ctx.stroke();
-      const yO = yOf(b.o), yC = yOf(b.c);
-      const top = Math.min(yO, yC), bh = Math.max(1, Math.abs(yC - yO));
-      ctx.fillRect(x - bodyW / 2, top, bodyW, bh);
-    }
-
-    // EMAs
-    function line(arr, color, width) {
-      ctx.strokeStyle = color;
-      ctx.lineWidth = width;
-      ctx.beginPath();
-      let started = false;
-      for (let i = startIdx; i < endIdx; i++) {
-        const v = arr[i];
-        if (v === undefined || v === null || !isFinite(v)) continue;
-        const x = xOf(i), y = yOf(v);
-        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
-      }
-      ctx.stroke();
-    }
-    line(ema20, "#22d3ee", 1.5);
-    line(ema50, "#f59e0b", 1.5);
-
-    // structure: swing labels (HH/LH/HL/LL)
-    if (S.layers.swings !== false) {
-      for (const sw of (struct.swings || [])) {
-        const idx = num(sw.idx);
-        if (idx === null || idx < startIdx || idx >= endIdx) continue;
-        const p = num(sw.price);
-        if (p === null) continue;
-        const x = xOf(idx);
-        const y = yOf(p);
-        if (y < priceTop + 4 || y > priceBottom - 4) continue;
-        const isHigh = sw.kind === "HIGH";
-        const col = isHigh ? "#fca5a5" : "#86efac";
-        ctx.save();
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        if (isHigh) { ctx.moveTo(x, y - 4); ctx.lineTo(x - 4, y - 11); ctx.lineTo(x + 4, y - 11); }
-        else { ctx.moveTo(x, y + 4); ctx.lineTo(x - 4, y + 11); ctx.lineTo(x + 4, y + 11); }
-        ctx.closePath(); ctx.fill();
-        ctx.font = `700 8.5px ${MONO}`;
-        ctx.textAlign = "center";
-        ctx.fillStyle = isHigh ? "rgba(252,165,165,0.9)" : "rgba(134,239,172,0.9)";
-        ctx.fillText(sw.label || "", x, isHigh ? y - 16 : y + 21);
-        ctx.restore();
-      }
-    }
-
-    // structure: BOS / CHoCH lines + labels
-    if (S.layers.events !== false) {
-      for (const ev of (struct.events || [])) {
-        const idx = num(ev.idx);
-        if (idx === null || idx < startIdx || idx >= endIdx) continue;
-        const p = num(ev.price);
-        if (p === null) continue;
-        const y = yOf(p);
-        if (y < priceTop - 4 || y > priceBottom + 4) continue;
-        const sIdx = clamp(Math.round(num(ev.swing_idx, Math.max(startIdx, idx - 12))), startIdx, idx);
-        const x0 = xOf(sIdx);
-        const x1 = xOf(idx);
-        const col = ev.dir === "BULL" ? (ev.kind === "CHoCH" ? "#c4b5fd" : "#34d399") : (ev.kind === "CHoCH" ? "#f0abfc" : "#fb7185");
-        ctx.save();
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 1.3;
-        ctx.setLineDash([3, 3]);
-        ctx.beginPath(); ctx.moveTo(Math.min(x0, x1), Math.round(y) + 0.5); ctx.lineTo(Math.max(x0, x1), Math.round(y) + 0.5); ctx.stroke();
-        ctx.setLineDash([]);
-        const txt = `${ev.kind} ${ev.dir === "BULL" ? "↑" : "↓"}`;
-        ctx.font = `800 9px ${MONO}`;
-        ctx.textAlign = "left";
-        const tw = ctx.measureText(txt).width + 8;
-        const tx = clamp(x1 + 3, padL, W - padR - tw);
-        const ty = clamp(y - 16, priceTop + 1, priceBottom - 14);
-        ctx.fillStyle = "rgba(8,13,22,0.88)";
-        ctx.fillRect(tx, ty, tw, 13);
-        ctx.strokeStyle = col; ctx.lineWidth = 1;
-        ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, 12);
-        ctx.fillStyle = col;
-        ctx.fillText(txt, tx + 4, ty + 7);
-        ctx.restore();
-      }
-    }
-
-    // levels + risk box (entry -> SL red, entry -> TP green) + signal arrow
-    const levelColors = { ENTRY: "#60a5fa", SL: "#fb7185", TP: "#34d399" };
-    if (S.layers.levels !== false) {
-      const lvlByKind = {};
-      for (const lv of levelLines) { if (!lvlByKind[lv.kind]) lvlByKind[lv.kind] = lv; }
-      const lvEntry = lvlByKind.ENTRY, lvSl = lvlByKind.SL, lvTp = lvlByKind.TP;
-      const pEntry = lvEntry ? num(lvEntry.price) : null;
-      const pSl = lvSl ? num(lvSl.price) : null;
-      const pTp = lvTp ? num(lvTp.price) : null;
-      const action = (lvEntry && lvEntry.action) || (lvEntry && lvEntry.from) || "";
-      const boxX0 = xOf(clamp(endIdx - Math.min(count, 34), startIdx, endIdx - 1));
-      const boxX1 = W - padR - 2;
-      if (pEntry !== null) {
-        const yE = yOf(pEntry);
-        if (pSl !== null) {
-          const yS = yOf(pSl);
-          const top = clamp(Math.min(yE, yS), priceTop, priceBottom), bot = clamp(Math.max(yE, yS), priceTop, priceBottom);
-          if (bot - top > 0.5) {
-            ctx.save();
-            ctx.fillStyle = "rgba(244,63,94,0.13)";
-            ctx.strokeStyle = "rgba(251,113,133,0.45)";
-            ctx.fillRect(boxX0, top, Math.max(2, boxX1 - boxX0), bot - top);
-            ctx.strokeRect(boxX0 + 0.5, top + 0.5, Math.max(2, boxX1 - boxX0) - 1, bot - top - 1);
-            ctx.restore();
-          }
-        }
-        if (pTp !== null) {
-          const yT = yOf(pTp);
-          const top = clamp(Math.min(yE, yT), priceTop, priceBottom), bot = clamp(Math.max(yE, yT), priceTop, priceBottom);
-          if (bot - top > 0.5) {
-            ctx.save();
-            ctx.fillStyle = "rgba(16,185,129,0.13)";
-            ctx.strokeStyle = "rgba(52,211,153,0.45)";
-            ctx.fillRect(boxX0, top, Math.max(2, boxX1 - boxX0), bot - top);
-            ctx.strokeRect(boxX0 + 0.5, top + 0.5, Math.max(2, boxX1 - boxX0) - 1, bot - top - 1);
-            ctx.restore();
-          }
-        }
-        // signal arrow at the right edge near entry
-        const isBuy = /BUY/i.test(String(action));
-        const isSell = /SELL/i.test(String(action));
-        if ((isBuy || isSell) && yE >= priceTop && yE <= priceBottom) {
-          const ax = clamp(boxX1 - 10, padL + 10, W - padR - 10);
-          const col = isBuy ? "#34d399" : "#fb7185";
-          ctx.save();
-          ctx.fillStyle = col;
-          ctx.beginPath();
-          if (isBuy) { ctx.moveTo(ax, yE - 9); ctx.lineTo(ax - 7, yE + 3); ctx.lineTo(ax + 7, yE + 3); }
-          else { ctx.moveTo(ax, yE + 9); ctx.lineTo(ax - 7, yE - 3); ctx.lineTo(ax + 7, yE - 3); }
-          ctx.closePath(); ctx.fill();
-          ctx.font = `800 9px ${MONO}`;
-          ctx.textAlign = "center";
-          ctx.fillText(isBuy ? "BUY" : "SELL", ax, isBuy ? yE - 14 : yE + 19);
-          ctx.restore();
-        }
-      }
-      for (const lv of levelLines) {
-        const p = num(lv.price);
-        if (p === null || p <= 0) continue;
-        const y = yOf(p);
-        if (y < priceTop - 2 || y > priceBottom + 2) continue;
-        const col = levelColors[lv.kind] || "#94a3b8";
-        ctx.save();
-        ctx.strokeStyle = col;
-        ctx.globalAlpha = 0.9;
-        ctx.lineWidth = 1.2;
-        ctx.setLineDash([5, 4]);
-        ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(W - padR, y); ctx.stroke();
-        ctx.restore();
-        const txt = lv.kind === "ENTRY" ? `${action || "ENTRY"} ${p.toFixed(digits)}` : `${lv.kind} ${p.toFixed(digits)}`;
-        ctx.font = `700 10px ${MONO}`;
-        const tw = ctx.measureText(txt).width + 10;
-        const tx = padL + 4;
-        const ty = clamp(y - 9, priceTop + 2, priceBottom - 18);
-        ctx.fillStyle = "rgba(8,13,22,0.85)";
-        ctx.fillRect(tx, ty, tw, 16);
-        ctx.strokeStyle = col;
-        ctx.lineWidth = 1;
-        ctx.strokeRect(tx + 0.5, ty + 0.5, tw - 1, 15);
-        ctx.fillStyle = col;
-        ctx.textAlign = "left";
-        ctx.fillText(txt, tx + 5, ty + 8);
-      }
-    }
-
-    // last price line/tag
-    const lastB = bars[n - 1];
-    const lastP = num(c.mid, lastB.c);
-    if (lastP !== null) {
-      const ly = yOf(lastP);
-      if (ly >= priceTop && ly <= priceBottom) {
-        const col = lastB.c >= lastB.o ? "#16c784" : "#f43f5e";
-        ctx.save();
-        ctx.strokeStyle = col;
-        ctx.globalAlpha = 0.65;
-        ctx.setLineDash([2, 3]);
-        ctx.beginPath(); ctx.moveTo(padL, ly); ctx.lineTo(W - padR, ly); ctx.stroke();
-        ctx.restore();
-        ctx.fillStyle = col;
-        ctx.fillRect(W - padR + 2, ly - 8, 64, 16);
-        ctx.fillStyle = "#06121f";
-        ctx.font = `700 10px ${MONO}`;
-        ctx.textAlign = "left";
-        ctx.fillText(lastP.toFixed(digits), W - padR + 6, ly);
-      }
-    }
-
-    // markers (paper trades: entry/exit markers + win/loss)
-    if (S.layers.markers !== false) {
-      for (const m of (c.markers || [])) {
-        const idx = nearestBarIndex(bars, num(m.t, 0));
-        if (idx < startIdx || idx >= endIdx) continue;
-        const x = xOf(idx);
-        const p = num(m.price);
-        const y = p !== null && p > 0 ? clamp(yOf(p), priceTop + 18, priceBottom - 18) : (m.kind === "BUY" ? priceBottom - 18 : priceTop + 18);
-        ctx.font = `700 9.5px ${MONO}`;
-        ctx.textAlign = "center";
-        if (m.kind === "BUY") {
-          ctx.fillStyle = "#34d399";
-          ctx.beginPath(); ctx.moveTo(x, y + 10); ctx.lineTo(x - 5, y + 19); ctx.lineTo(x + 5, y + 19); ctx.closePath(); ctx.fill();
-          ctx.fillText(m.label || "BUY", x, Math.min(priceBottom + 8, y + 29));
-        } else if (m.kind === "SELL") {
-          ctx.fillStyle = "#fb7185";
-          ctx.beginPath(); ctx.moveTo(x, y - 10); ctx.lineTo(x - 5, y - 19); ctx.lineTo(x + 5, y - 19); ctx.closePath(); ctx.fill();
-          ctx.fillText(m.label || "SELL", x, Math.max(priceTop + 8, y - 24));
-        } else {
-          ctx.fillStyle = m.outcome === "WIN" ? "#34d399" : (m.outcome === "LOSS" ? "#fb7185" : "#94a3b8");
-          ctx.beginPath(); ctx.arc(x, y, 4.5, 0, Math.PI * 2); ctx.fill();
-          ctx.fillText(m.label ? `${m.outcome || "EXIT"} ${m.label}` : String(m.outcome || "EXIT"), x, Math.max(priceTop + 8, y - 10));
-        }
-      }
-    }
-
-    // real MT5 open-position markers (read-only)
-    if (S.layers.live !== false) {
-      const livePos = ((S.state && S.state.account && S.state.account.live_positions) || []).filter((p) => p && p.symbol === c.symbol);
-      let li = 0;
-      for (const p of livePos) {
-        const pPrice = num(p.entry !== undefined ? p.entry : p.price_open);
-        if (pPrice === null) { li++; continue; }
-        const y = yOf(pPrice);
-        if (y < priceTop || y > priceBottom) { li++; continue; }
-        const side = String(p.side || p.type || "").toUpperCase();
-        const isBuy = /BUY/.test(side);
-        const x = clamp(W - padR - 26 - (li % 5) * 16, padL + 12, W - padR - 12);
-        const col = "#f472b6";
-        ctx.save();
-        ctx.strokeStyle = col; ctx.lineWidth = 1; ctx.setLineDash([2, 3]); ctx.globalAlpha = 0.65;
-        ctx.beginPath(); ctx.moveTo(padL, Math.round(y) + 0.5); ctx.lineTo(W - padR, Math.round(y) + 0.5); ctx.stroke();
-        ctx.setLineDash([]); ctx.globalAlpha = 1;
-        ctx.fillStyle = col;
-        ctx.beginPath();
-        if (isBuy) { ctx.moveTo(x, y + 8); ctx.lineTo(x - 5, y + 17); ctx.lineTo(x + 5, y + 17); }
-        else { ctx.moveTo(x, y - 8); ctx.lineTo(x - 5, y - 17); ctx.lineTo(x + 5, y - 17); }
-        ctx.closePath(); ctx.fill();
-        const lbl = `MT5 ${isBuy ? "BUY" : "SELL"} ${p.lot !== undefined ? Number(p.lot).toFixed(2) : ""}${p.ticket ? " #" + p.ticket : ""} · ${money(p.profit, "")}`.trim();
-        ctx.font = `700 8.5px ${MONO}`;
-        ctx.textAlign = "right";
-        const tw = ctx.measureText(lbl).width + 8;
-        const ty = clamp(isBuy ? y + 19 : y - 30, priceTop + 2, priceBottom - 14);
-        ctx.fillStyle = "rgba(8,13,22,0.9)";
-        ctx.fillRect(x - tw, ty, tw, 13);
-        ctx.strokeStyle = col; ctx.strokeRect(x - tw + 0.5, ty + 0.5, tw - 1, 12);
-        ctx.fillStyle = "#fbcfe8";
-        ctx.fillText(lbl, x - 4, ty + 7);
-        ctx.restore();
-        li++;
-      }
-    }
-
-    // DEMO watermark — never let demo candles look live
-    if (c.is_demo) {
-      ctx.save();
-      ctx.translate(W / 2, priceTop + priceH * 0.45);
-      ctx.rotate(-0.16);
-      ctx.textAlign = "center";
-      ctx.font = `800 44px ${SANS}`;
-      ctx.fillStyle = "rgba(245,158,11,0.075)";
-      ctx.fillText(c.source === "DEMO" ? "DEMO" : "DEMO BARS", 0, 0);
-      ctx.font = `700 12px ${SANS}`;
-      ctx.fillStyle = "rgba(245,158,11,0.32)";
-      ctx.fillText("DỮ LIỆU MÔ PHỎNG — KHÔNG PHẢI GIÁ THẬT", 0, 24);
-      ctx.restore();
-    }
-
-    // crosshair + tooltip
-    if (S.crosshair) {
-      const { x, y } = S.crosshair;
-      if (x >= padL && x <= W - padR && y >= priceTop && y <= volBottom) {
-        ctx.save();
-        ctx.strokeStyle = "rgba(148,163,184,0.38)";
-        ctx.setLineDash([3, 3]);
-        ctx.lineWidth = 1;
-        ctx.beginPath(); ctx.moveTo(Math.round(x) + 0.5, priceTop); ctx.lineTo(Math.round(x) + 0.5, volBottom); ctx.stroke();
-        ctx.beginPath(); ctx.moveTo(padL, Math.round(y) + 0.5); ctx.lineTo(W - padR, Math.round(y) + 0.5); ctx.stroke();
-        ctx.restore();
-        const hp = hi - ((y - priceTop) / priceH) * (hi - lo);
-        ctx.fillStyle = "#1e293b";
-        ctx.fillRect(W - padR + 2, y - 8, 64, 16);
-        ctx.fillStyle = "#cbd5e1";
-        ctx.font = `700 10px ${MONO}`;
-        ctx.textAlign = "left";
-        ctx.fillText(hp.toFixed(digits), W - padR + 6, y);
-      }
-    }
-    if (S.hover && S.crosshair) {
-      const b = S.hover;
-      const lines = [
-        fmtBarTime(b.t, c.timeframe) + " · " + (b.c >= b.o ? "TĂNG" : "GIẢM"),
-        `O ${b.o.toFixed(digits)}  H ${b.h.toFixed(digits)}`,
-        `L ${b.l.toFixed(digits)}  C ${b.c.toFixed(digits)}`,
-        `V ${Math.round(b.v || 0).toLocaleString("en-US")}`,
-      ];
-      ctx.font = `10px ${MONO}`;
-      const tw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 16;
-      const th = lines.length * 14 + 8;
-      const bx = padL + 8, by = priceTop + 6;
-      ctx.fillStyle = "rgba(6,10,19,0.92)";
-      ctx.strokeStyle = "rgba(148,163,184,0.28)";
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect ? ctx.roundRect(bx, by, tw, th, 6) : ctx.rect(bx, by, tw, th);
-      ctx.fill(); ctx.stroke();
-      ctx.fillStyle = "#dbe6f6";
-      ctx.textAlign = "left";
-      lines.forEach((ln, i) => ctx.fillText(ln, bx + 8, by + 13 + i * 14));
-    }
-  }
-
-  function scheduleChartDraw() {
-    if (S.rafPending) return;
-    S.rafPending = true;
-    requestAnimationFrame(() => { S.rafPending = false; drawChart(); });
-  }
-
-  function chartGeometry() {
-    const canvas = $("chart-canvas");
-    if (!canvas) return null;
-    const rect = canvas.getBoundingClientRect();
-    const c = S.candles;
-    if (!c || !c.bars || c.bars.length < 2) return null;
-    const n = c.bars.length;
-    const count = clamp(Math.round(S.viewCount), 15, n);
-    const endIdx = n - clamp(Math.round(S.rightOffset), 0, Math.max(0, n - count));
-    const startIdx = Math.max(0, endIdx - count);
-    return { rect, padL: 8, padR: 70, startIdx, endIdx, count, plotW: rect.width - 8 - 70 };
-  }
-
-  function onChartMove(ev) {
-    const g = chartGeometry();
-    if (!g) return;
-    const x = ev.clientX - g.rect.left;
-    const y = ev.clientY - g.rect.top;
-    if (S.drag) {
-      const step = g.plotW / g.count;
-      const deltaBars = Math.round((ev.clientX - S.drag.x) / Math.max(3, step));
-      const n = S.candles.bars.length;
-      S.rightOffset = clamp(S.drag.startOffset + deltaBars, 0, Math.max(0, n - g.count));
-      scheduleChartDraw();
-      return;
-    }
-    S.crosshair = { x, y };
-    if (x >= g.padL && x <= g.rect.width - g.padR) {
-      const idx = clamp(g.startIdx + Math.floor((x - g.padL) / (g.plotW / g.count)), g.startIdx, g.endIdx - 1);
-      S.hover = S.candles.bars[idx] || null;
-    } else {
-      S.hover = null;
-    }
-    scheduleChartDraw();
-  }
-  function onChartLeave() {
-    S.crosshair = null;
-    S.hover = null;
-    if (!S.drag) scheduleChartDraw();
-  }
-  function onChartDown(ev) {
-    const g = chartGeometry();
-    if (!g) return;
-    S.drag = { x: ev.clientX, startOffset: S.rightOffset };
-    const cv = $("chart-canvas");
-    if (cv) cv.style.cursor = "grabbing";
-    ev.preventDefault();
-  }
-  function onChartUp() {
-    if (S.drag) {
-      S.drag = null;
-      const cv = $("chart-canvas");
-      if (cv) cv.style.cursor = "crosshair";
-    }
-  }
-  function onChartWheel(ev) {
-    if (!S.candles || !S.candles.bars) return;
-    ev.preventDefault();
-    const n = S.candles.bars.length;
-    const delta = ev.deltaY > 0 ? 8 : -8;
-    S.viewCount = clamp(S.viewCount + delta, 15, n);
-    S.rightOffset = clamp(S.rightOffset, 0, Math.max(0, n - S.viewCount));
-    scheduleChartDraw();
-  }
-  function zoomChart(delta) {
-    if (!S.candles || !S.candles.bars) return;
-    const n = S.candles.bars.length;
-    S.viewCount = clamp(S.viewCount + delta, 15, n);
-    S.rightOffset = clamp(S.rightOffset, 0, Math.max(0, n - S.viewCount));
-    scheduleChartDraw();
+  // ------------------------------------------------------------- superchart
+  function renderSuper() {
+    if (!S.candles) return;
+    SuperChart.render({ c: S.candles, state: S.state, layers: S.layers });
   }
 
   // ------------------------------------------------------------- brain
@@ -2458,7 +1824,17 @@
     if (view === "systems") { renderSystemsView(); fetchSystems(); }
     if (view === "journal") { renderJournalView(); fetchJournal(); }
     if (view === "evolution") { renderEvolutionView(); fetchEvolution(); fetchLiveAuto(); }
-    if (view === "dashboard") { scheduleChartDraw(); }
+  }
+
+  function openDrawer() {
+    $("drawer").classList.add("open");
+    $("drawer").setAttribute("aria-hidden", "false");
+    $("drawer-scrim").classList.remove("hidden");
+  }
+  function closeDrawer() {
+    $("drawer").classList.remove("open");
+    $("drawer").setAttribute("aria-hidden", "true");
+    $("drawer-scrim").classList.add("hidden");
   }
 
   // ------------------------------------------------- phase 4: evolution + live auto
@@ -2799,9 +2175,8 @@
     if (!S.state) return;
     renderHeader();
     renderBanners();
-    renderChartMeta();
+    renderSuper();
     renderWatchlist();
-    drawChart();
     renderBrain();
     renderPositions();
     renderRisk();
@@ -2830,12 +2205,8 @@
       const res = await api("/api/config", { method: "POST", body: { symbol: sym, timeframe: tf } });
       S.symbol = res.symbol;
       S.timeframe = res.timeframe;
-      S.rightOffset = 0;
-      S.viewCount = 90;
       S.candles = null;
       populateControls();
-      $("chart-symbol").textContent = S.symbol;
-      $("chart-tf").textContent = S.timeframe;
       await Promise.all([fetchCandles(), fetchState()]);
     } catch (err) {
       toast("Không đổi được cặp/khung: " + err.message, "err");
@@ -3311,12 +2682,6 @@
         return;
       }
       if (action === "pos-tab") { S.posTab = el.getAttribute("data-tab") || "positions"; updatePosTabHighlight(); renderPositions(); return; }
-      if (action === "chart-zoom-in") { zoomChart(-12); return; }
-      if (action === "chart-zoom-out") { zoomChart(12); return; }
-      if (action === "chart-reset") {
-        if (S.candles && S.candles.bars) { S.viewCount = Math.min(90, S.candles.bars.length); S.rightOffset = 0; }
-        scheduleChartDraw(); return;
-      }
       if (action === "set-view") { setView(el.getAttribute("data-view") || "dashboard"); return; }
       if (action === "watch-symbol") {
         const sym = el.getAttribute("data-symbol") || "";
@@ -3325,9 +2690,11 @@
       }
       if (action === "toggle-layer") {
         const layer = el.getAttribute("data-layer") || "";
-        if (layer) { S.layers[layer] = S.layers[layer] === false; saveLayers(); renderChartMeta(); scheduleChartDraw(); }
+        if (layer) { S.layers[layer] = S.layers[layer] === false; saveLayers(); renderSuper(); }
         return;
       }
+      if (action === "open-drawer") { openDrawer(); return; }
+      if (action === "close-drawer") { closeDrawer(); return; }
       if (action === "ask-suggest") {
         const q = el.getAttribute("data-q") || "";
         const inp = $("ask-input");
@@ -3428,28 +2795,16 @@
       if (ev.key === "Escape") {
         const root = $("modal-root");
         if (root && !root.classList.contains("hidden")) closeModal();
+        else if ($("drawer").classList.contains("open")) closeDrawer();
       } else if (ev.key === "/" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
         const tag = (ev.target && ev.target.tagName) || "";
         if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable)) return;
         const inp = $("ask-input");
-        if (inp) { ev.preventDefault(); if (S.view !== "dashboard") setView("dashboard"); inp.focus(); inp.select && inp.select(); }
+        if (inp) { ev.preventDefault(); openDrawer(); if (S.view !== "dashboard") setView("dashboard"); inp.focus(); inp.select && inp.select(); }
       }
     });
 
-    const canvas = $("chart-canvas");
-    if (canvas) {
-      canvas.addEventListener("mousemove", onChartMove);
-      canvas.addEventListener("mouseleave", onChartLeave);
-      canvas.addEventListener("mousedown", onChartDown);
-      window.addEventListener("mouseup", onChartUp);
-      canvas.addEventListener("wheel", onChartWheel, { passive: false });
-      canvas.addEventListener("dblclick", () => {
-        if (S.candles && S.candles.bars) { S.viewCount = Math.min(90, S.candles.bars.length); S.rightOffset = 0; }
-        scheduleChartDraw();
-      });
-    }
     window.addEventListener("resize", () => {
-      scheduleChartDraw();
       drawEquity((S.state && S.state.equity_curve) || [], (S.state && S.state.account && S.state.account.initial_balance) || 0, (S.state && S.state.account && S.state.account.currency) || "USD");
       if (S.view === "journal") drawJournalEquity((S.state && S.state.equity_curve) || [], (S.state && S.state.account && S.state.account.initial_balance) || 0, (S.state && S.state.account && S.state.account.currency) || "USD");
     });
@@ -3458,8 +2813,9 @@
   // ------------------------------------------------------------- boot
   async function boot() {
     bindEvents();
+    SuperChart.init({ price, num, fmtTime, ageStr });
     let hashView = (window.location.hash || "").replace(/^#\/?/, "");
-    if (hashView === "systems" || hashView === "journal" || hashView === "dashboard" || hashView === "evolution") setView(hashView);
+    if (hashView === "systems" || hashView === "journal" || hashView === "evolution") { openDrawer(); setView(hashView); }
     await fetchState();
     if (S.symbol) await fetchCandles();
     fetchAskHistory();

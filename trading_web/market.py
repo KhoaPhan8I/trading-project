@@ -367,6 +367,8 @@ class MarketService:
             "rsi14": round(features["rsi14"], 2) if features.get("rsi14") is not None else None,
             "atr14": round(features["atr14"], digits + 2) if features.get("atr14") is not None else None,
             "adx14": round(features["adx14"], 2) if features.get("adx14") is not None else None,
+            "rsi14_series": [None if x is None else round(x, 2) for x in indicators.rsi_series(closes, 14)],
+            "atr14_series": [None if x is None else round(x, digits + 2) for x in indicators.atr_series(bars, 14)],
             "trend": features.get("trend"),
             "ready": bool(features.get("ready")),
             "features": features,

@@ -84,6 +84,44 @@ def atr(bars: List[Dict[str, float]], period: int = 14) -> Optional[float]:
     return a
 
 
+def rsi_series(closes: List[float], period: int = 14) -> List[Optional[float]]:
+    """Wilder RSI for every bar (last value equals rsi()); None until bar ``period``."""
+    out: List[Optional[float]] = [None] * min(len(closes), period)
+    if len(closes) < period + 1:
+        return out
+    gains = 0.0
+    losses = 0.0
+    for i in range(1, period + 1):
+        d = closes[i] - closes[i - 1]
+        gains += max(d, 0.0)
+        losses += max(-d, 0.0)
+    avg_g, avg_l = gains / period, losses / period
+    for i in range(period, len(closes)):
+        if i > period:
+            d = closes[i] - closes[i - 1]
+            avg_g = (avg_g * (period - 1) + max(d, 0.0)) / period
+            avg_l = (avg_l * (period - 1) + max(-d, 0.0)) / period
+        if avg_l == 0:
+            out.append(100.0 if avg_g > 0 else 50.0)
+        else:
+            out.append(100.0 - 100.0 / (1.0 + avg_g / avg_l))
+    return out
+
+
+def atr_series(bars: List[Dict[str, float]], period: int = 14) -> List[Optional[float]]:
+    """Wilder ATR for every bar (last value equals atr()); None until bar ``period``."""
+    out: List[Optional[float]] = [None] * min(len(bars), period)
+    if len(bars) < period + 1:
+        return out
+    trs = [max(b["h"] - b["l"], abs(b["h"] - p["c"]), abs(b["l"] - p["c"])) for p, b in zip(bars, bars[1:])]
+    a = sum(trs[:period]) / period
+    out.append(a)
+    for tr in trs[period:]:
+        a = (a * (period - 1) + tr) / period
+        out.append(a)
+    return out
+
+
 def adx(bars: List[Dict[str, float]], period: int = 14) -> Optional[float]:
     if len(bars) < period * 2 + 1:
         return None
