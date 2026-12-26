@@ -15,7 +15,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Callable, Dict, List, Optional, Tuple
+from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import structure
 
@@ -32,6 +32,7 @@ VALID_KINDS: Tuple[str, ...] = (
     "entry_plan",
     "signal_marker",
     "focus_region",
+    "bias_marker",
 )
 
 ZONE_KINDS: Tuple[str, ...] = (
@@ -520,6 +521,30 @@ class ChartObjectRegistry:
                     continue
                 n += 1
             return n
+
+    def expire_unreferenced(self, symbol: str, timeframe: str, kinds: Sequence[str],
+                            keep_keys: Iterable[str], reason: str) -> List[Dict[str, Any]]:
+        """Expire active objects of ``kinds`` whose dedup_key is not in ``keep_keys`` (one save)."""
+        sym = str(symbol).strip()
+        tf = str(timeframe).strip().upper()
+        wanted = {str(k).strip().lower() for k in kinds}
+        keep = {str(k) for k in keep_keys}
+        now_iso = _iso(float(self.clock()))
+        moved: List[Dict[str, Any]] = []
+        with self._lock:
+            for oid in list(self._order):
+                obj = self._objects.get(oid)
+                if (obj is None or obj["state"] != "active" or obj["symbol"] != sym
+                        or obj["timeframe"] != tf or obj["kind"] not in wanted
+                        or obj["dedup_key"] in keep):
+                    continue
+                obj["state"] = "expired"
+                obj.setdefault("meta", {})["transition_reason"] = reason
+                obj["updated_at"] = now_iso
+                moved.append(copy.deepcopy(obj))
+            if moved:
+                self._save_locked()
+        return moved
 
     # --------------------------------------------------------- reconciliation
     @staticmethod

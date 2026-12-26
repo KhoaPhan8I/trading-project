@@ -122,6 +122,7 @@ class AgentLoop:
         md = app.market.get_market(symbol, tf, 300, source=ctx["source"], force=True)
         ctx["md"] = md
         ctx["h1"] = self._view(ctx, md)
+        ctx["mtf_bars"] = {CONFLUENCE_TF: (ctx["h1"] or {}).get("bars") or []} if ctx["h1"] else None
         quotes = app._paper_quotes(md)
         quotes.setdefault(symbol, md)
         ctx["quotes"] = quotes
@@ -174,14 +175,17 @@ class AgentLoop:
 
     def _stage_analyze(self, ctx: Dict[str, Any]) -> _STAGE:
         app, snap = self.app, ctx["snap"]
-        h1 = ctx.get("h1")
-        hb = (h1 or {}).get("bars") or []
         res = app.chart_controller.sync_market_analysis(
-            ctx["symbol"], ctx["tf"], snap["bars"], mtf_bars={CONFLUENCE_TF: hb} if h1 else None,
+            ctx["symbol"], ctx["tf"], snap["bars"], mtf_bars=ctx.get("mtf_bars"),
             point=float(snap["point"]), digits=int(snap["digits"]))
         ctx["analysis"] = res
-        return "ok", {k: res.get(k) for k in ("bias", "alignment", "confluence_score", "confluent_matches",
-                                               "created_count", "updated_count", "active_object_count")}
+        meta: Dict[str, Any] = {k: res.get(k) for k in ("bias", "alignment", "confluence_score",
+                                                        "created_count", "updated_count", "active_object_count")}
+        meta.update(confluent_match_count=len(res.get("confluent_matches") or []),
+                    confluent_matches=(res.get("confluent_matches") or [])[:5],
+                    active_by_kind=res.get("active_by_kind"), htf_timeframes=sorted((ctx.get("mtf_bars") or {}).keys()),
+                    watched_zone_count=len(res.get("watched_ids") or []), expired_count=len(res.get("expired_ids") or []))
+        return "ok", meta
 
     def _stage_form_hypothesis(self, ctx: Dict[str, Any]) -> _STAGE:
         a = ctx.get("analysis") or {}
@@ -216,8 +220,8 @@ class AgentLoop:
         except Exception:  # noqa: BLE001
             pass
         ctx["verdict"] = verdict
-        app.chart_controller.sync_market_analysis(symbol, tf, snap["bars"], verdict=verdict,
-                                                  point=float(snap["point"]), digits=int(snap["digits"]))
+        app.chart_controller.sync_market_analysis(symbol, tf, snap["bars"], mtf_bars=ctx.get("mtf_bars"),
+                                                  verdict=verdict, point=float(snap["point"]), digits=int(snap["digits"]))
         risk = verdict.get("risk") or {}
         return "ok", {"decision_id": verdict.get("id"), "action": verdict.get("action"),
                       "confidence": verdict.get("confidence"), "uncertainty": verdict.get("uncertainty"),

@@ -18,6 +18,7 @@ from typing import Any, Callable, Dict, List, Optional, Sequence, Tuple
 
 from . import smc_detectors, structure
 from .chart_registry import (
+    TERMINAL_STATES,
     ChartObjectRegistry,
     _atomic_write_json,
     _iso,
@@ -40,6 +41,17 @@ ACTIVITY_TYPES: Tuple[str, ...] = (
     "BIAS_CHANGED",
     "LOOP_STAGE",
 )
+
+# Object kinds the SMC/MTF detectors re-derive on every analysis pass; anything active of these
+# kinds that the latest pass no longer shows is expired by the registry.
+ANALYSIS_KINDS: Tuple[str, ...] = (
+    "bos_choch", "fvg", "order_block", "liquidity_zone", "liquidity_sweep", "support_resistance",
+)
+WATCHED_KINDS: Tuple[str, ...] = ("order_block", "fvg", "support_resistance", "liquidity_zone")
+WATCHED_ZONE_LIMIT = 3
+WATCH_KEY_PREFIX = "watch:"
+BIAS_KEY = "bias:current"
+_AGENT_SOURCE = {"agent_id": "agi_core", "strategy_id": "smc_mtf", "origin": "agent_controller"}
 
 
 def _compact_label(text: str, max_len: int = 110) -> str:
@@ -983,11 +995,23 @@ class AgentChartController:
                           "confluence_score": analysis["confluence_score"]},
                 )
 
-            # 4. Upsert detected SMC & MTF objects (deduplicated across ticks)
+            # 4. Upsert detected SMC & MTF objects (deduplicated across ticks, stable identities)
+            last_bar_t = float(closed_bars[-1]["t"]) if closed_bars else None
+            last_close = float(closed_bars[-1]["c"]) if closed_bars else None
+            last_t_by_tf: Dict[str, Optional[float]] = {tf: last_bar_t}
+            if isinstance(mtf_bars, dict):
+                for htf_name, htf_raw in mtf_bars.items():
+                    hb = structure._norm_bars(htf_raw) if htf_raw else []
+                    if hb:
+                        last_t_by_tf[str(htf_name).strip().upper()] = float(hb[-1]["t"])
+
             created_ids: List[str] = []
             updated_ids: List[str] = []
+            referenced: Dict[str, set] = {}
             new_active_by_kind: Dict[str, Dict[str, Any]] = {}
             for spec in analysis["registry_objects"]:
+                if not self._stabilize_analysis_spec(spec, last_t_by_tf, referenced):
+                    continue
                 obj, is_new = self.registry.upsert_with_status(spec)
                 if is_new:
                     created_ids.append(obj["id"])
@@ -995,6 +1019,11 @@ class AgentChartController:
                         new_active_by_kind[obj["kind"]] = obj
                 else:
                     updated_ids.append(obj["id"])
+            # The latest analysis is the whole truth: detector objects it no longer shows expire.
+            expired_ids: List[str] = []
+            for synced_tf, keys in referenced.items():
+                dead = self.registry.expire_unreferenced(sym, synced_tf, ANALYSIS_KINDS, keys, "not_in_latest_analysis")
+                expired_ids.extend(o["id"] for o in dead)
 
             # Emit concise activity badges for the latest newly discovered active patterns
             if "liquidity_sweep" in new_active_by_kind:
@@ -1018,6 +1047,72 @@ class AgentChartController:
                     price=fvg_obj["coords"].get("price"), t=fvg_obj["coords"].get("t1"),
                     object_id=fvg_obj["id"], bias=fvg_obj["bias"],
                 )
+
+            # 4b. Current bias: one object per symbol/timeframe, updated in place every pass
+            active_by_kind = self.active_by_kind(sym)
+            bias_obj = None
+            if last_bar_t is not None:
+                source = dict(_AGENT_SOURCE, decision_id=decision_id)
+                bias_obj = self.registry.upsert({
+                    "kind": "bias_marker",
+                    "symbol": sym,
+                    "timeframe": tf,
+                    "dedup_key": BIAS_KEY,
+                    "coords": {"t0": float(closed_bars[-min(len(closed_bars), 80)]["t"]), "t1": last_bar_t,
+                               "p0": last_close, "p1": last_close, "price": last_close},
+                    "label": f"Bias {new_bias} · {analysis['alignment']} · confl {analysis['confluence_score']:.2f}",
+                    "bias": new_bias,
+                    "probability": float(analysis["confluence_score"]),
+                    "state": "active",
+                    "source": source,
+                    "meta": {
+                        "ltf_bias": analysis["ltf_bias"],
+                        "htf_bias": analysis["htf_bias"],
+                        "htf_biases": dict(analysis["htf_biases"]),
+                        "alignment": analysis["alignment"],
+                        "confluence_score": analysis["confluence_score"],
+                        "confluent_matches": len(analysis["confluent_matches"]),
+                        "active_by_kind": dict(active_by_kind),
+                        "formed_at_t": last_bar_t,
+                    },
+                })
+
+            # 4c. Watched zones: the nearest active points of interest, re-ranked every pass
+            watched = self._rank_pois(sym, last_close, WATCHED_KINDS)[:WATCHED_ZONE_LIMIT]
+            keep_watch: set = set()
+            watched_ids: List[str] = []
+            for rank, (poi, score) in enumerate(watched, 1):
+                c = poi["coords"]
+                low, high = sorted(float(c[k]) for k in ("p0", "p1"))
+                key = f"{WATCH_KEY_PREFIX}{poi['timeframe']}:{poi['kind']}:{poi['dedup_key']}"
+                keep_watch.add(key)
+                tf_tag = "" if poi["label"].startswith(f"[{poi['timeframe']}]") else (
+                    f" [{poi['timeframe']}]" if poi["timeframe"] != tf else "")
+                wz = self.registry.upsert({
+                    "kind": "focus_region",
+                    "symbol": sym,
+                    "timeframe": tf,
+                    "dedup_key": key,
+                    "coords": {"t0": c.get("t0"), "t1": c.get("t1"), "p0": low, "p1": high, "price": c.get("price")},
+                    "label": f"Watching {poi['label']}{tf_tag}",
+                    "bias": poi["bias"],
+                    "probability": poi["probability"],
+                    "state": "active",
+                    "source": dict(_AGENT_SOURCE, decision_id=decision_id),
+                    "meta": {
+                        "watch_rank": rank,
+                        "distance_score": round(score, 4),
+                        "source_object_id": poi["id"],
+                        "source_kind": poi["kind"],
+                        "source_dedup_key": poi["dedup_key"],
+                        "source_timeframe": poi["timeframe"],
+                        "watched_at_t": last_bar_t,
+                    },
+                })
+                watched_ids.append(wz["id"])
+            for stale_wz in self.registry.list_objects(symbol=sym, timeframe=tf, kind="focus_region", state="active"):
+                if stale_wz["dedup_key"].startswith(WATCH_KEY_PREFIX) and stale_wz["dedup_key"] not in keep_watch:
+                    self.registry.delete(stale_wz["id"])
 
             # 5. Update visible range & focus AI cursor on nearest active POI
             focus_obj = self._pick_focus_poi(sym, closed_bars[-1]["c"] if closed_bars else None)
@@ -1062,9 +1157,18 @@ class AgentChartController:
                 if v_action in ("BUY", "SELL") and not v_veto and v_entry > 0 and v_sl > 0 and v_tp > 0 and v_lot > 0:
                     valid_dir = (v_sl < v_entry < v_tp) if v_action == "BUY" else (v_tp < v_entry < v_sl)
                     if valid_dir:
-                        bar_t = closed_bars[-1]["t"] if closed_bars else None
+                        bar_t = last_bar_t
                         step = TF_SECONDS.get(tf, 300)
                         proj_t1 = (bar_t + 16 * step) if bar_t is not None else None
+                        # The latest decision supersedes earlier unfilled signals/plans on this chart.
+                        for old in self.registry.list_objects(symbol=sym, timeframe=tf, state="active"):
+                            if (old["kind"] in ("signal_marker", "entry_plan")
+                                    and old["source"].get("decision_id") != decision_id
+                                    and not old["meta"].get("filled")):
+                                self.registry.update(old["id"], state="cancelled", meta={
+                                    "transition_reason": "superseded_by_newer_decision",
+                                    "superseded_by": decision_id,
+                                })
                         sig_key = f"signal:{decision_id or (int(bar_t) if bar_t else v_action)}"
                         self.registry.upsert({
                             "kind": "signal_marker",
@@ -1078,7 +1182,10 @@ class AgentChartController:
                             "state": "active",
                             "source": {"agent_id": "agi_council", "strategy_id": "council_smc",
                                        "decision_id": decision_id, "origin": "council_verdict"},
-                            "meta": {"action": v_action, "formed_at_t": bar_t},
+                            "meta": {"action": v_action, "formed_at_t": bar_t,
+                                     "confidence": verdict.get("confidence"),
+                                     "uncertainty": verdict.get("uncertainty"),
+                                     "rr": v_risk.get("rr")},
                         })
                         projected_plan = self.mark_entry_sl_tp(
                             side=v_action,
@@ -1095,10 +1202,14 @@ class AgentChartController:
                             dedup_key=f"entry_plan:{decision_id or 'latest'}",
                             source={"agent_id": "agi_council", "strategy_id": "council_smc",
                                     "decision_id": decision_id, "origin": "council_verdict"},
-                            meta={"risk_pct": verdict.get("risk_pct"), "regime": verdict.get("regime")},
+                            meta={"risk_pct": verdict.get("risk_pct"), "regime": verdict.get("regime"),
+                                  "confidence": verdict.get("confidence"),
+                                  "uncertainty": verdict.get("uncertainty")},
                         )
 
             vp_dict = self.viewport.to_dict()
+            # Counted after every upsert of this pass, so the view matches the registry.
+            active_by_kind = self.active_by_kind(sym)
             return {
                 "symbol": sym,
                 "timeframe": tf,
@@ -1109,6 +1220,11 @@ class AgentChartController:
                 "created_count": len(created_ids),
                 "updated_count": len(updated_ids),
                 "created_ids": created_ids,
+                "updated_ids": updated_ids,
+                "expired_ids": expired_ids,
+                "active_by_kind": dict(active_by_kind),
+                "bias_object_id": bias_obj["id"] if bias_obj else None,
+                "watched_ids": watched_ids,
                 "reconciled": reconciled_ltf,
                 "reconciled_htf": reconciled_htf,
                 "projected_plan": projected_plan,
@@ -1117,25 +1233,115 @@ class AgentChartController:
                 "ai_cursor": vp_dict["ai_cursor"],
             }
 
-    def _pick_focus_poi(self, symbol: str, last_close: Optional[float]) -> Optional[Dict[str, Any]]:
-        active = self.registry.list_objects(symbol=symbol, state="active")
-        pois = [o for o in active if o["kind"] in ("order_block", "fvg", "liquidity_zone", "liquidity_sweep", "entry_plan")]
-        if not pois:
-            return None
+    def _stabilize_analysis_spec(self, spec: Dict[str, Any], last_t_by_tf: Dict[str, Optional[float]],
+                                 referenced: Dict[str, set]) -> bool:
+        """Give detector output a stable identity; returns False when the object must stay untouched.
+
+        Support/resistance keys are ATR-bucketed and drift every bar, so a detected zone reuses the key
+        of the object whose price range it overlaps. A level that was broken or changed role restarts
+        its history at the current bar. Any other object the registry already closed is never revived.
+        """
+        kind, tf = spec["kind"], spec["timeframe"]
+        if kind not in ANALYSIS_KINDS:
+            return True
+        claimed = referenced.setdefault(tf, set())
+        if kind == "support_resistance":
+            low, high = sorted(float(spec["coords"][k]) for k in ("p0", "p1"))
+            match = None
+            for ex in self.registry.list_objects(symbol=spec["symbol"], timeframe=tf, kind=kind):
+                if ex["dedup_key"] in claimed:
+                    continue
+                ex_low, ex_high = sorted(float(ex["coords"].get(k) or 0.0) for k in ("p0", "p1"))
+                if ex_low <= high and ex_high >= low:
+                    match = ex
+            if match is not None:
+                spec["dedup_key"] = match["dedup_key"]
+                reset_t = (match.get("meta") or {}).get("role_reset_at_t")
+                if match["state"] != "active" or match["bias"] != spec["bias"]:
+                    reset_t = last_t_by_tf.get(tf)
+                    spec["meta"]["reactivated_at_t"] = reset_t
+                    spec["meta"]["transition_reason"] = "reactivated_by_analysis"
+                if reset_t is not None:
+                    spec["coords"]["t0"] = reset_t
+                    spec["meta"]["formed_at_t"] = reset_t
+                    spec["meta"]["role_reset_at_t"] = reset_t
+        claimed.add(spec["dedup_key"])
+        existing = self.registry.find_by_dedup(spec["symbol"], tf, kind, spec["dedup_key"])
+        if existing is not None and existing["state"] in TERMINAL_STATES and spec.get("state", "active") == "active":
+            return kind == "support_resistance"
+        return True
+
+    def active_by_kind(self, symbol: Optional[str] = None) -> Dict[str, int]:
+        """Active object count per kind for a symbol (all timeframes)."""
+        out: Dict[str, int] = {}
+        for o in self.registry.list_objects(symbol=symbol, state="active"):
+            out[o["kind"]] = out.get(o["kind"], 0) + 1
+        return out
+
+    def _rank_pois(self, symbol: str, last_close: Optional[float],
+                   kinds: Sequence[str]) -> List[Tuple[Dict[str, Any], float]]:
+        """Active points of interest of ``kinds`` sorted by price distance weighted by probability."""
+        pois = [o for o in self.registry.list_objects(symbol=symbol, state="active") if o["kind"] in kinds]
         if last_close is None:
-            return pois[-1]
-        return min(
-            pois,
-            key=lambda o: abs(float((o["coords"].get("price") if o["coords"].get("price") is not None else last_close)) - last_close)
-            / max(float(o.get("probability") or 0.5), 0.1),
-        )
+            return [(o, 0.0) for o in pois]
+        ranked: List[Tuple[Dict[str, Any], float]] = []
+        for o in pois:
+            px = o["coords"].get("price")
+            px = float(px) if px is not None else last_close
+            ranked.append((o, abs(px - last_close) / max(float(o.get("probability") or 0.5), 0.1)))
+        ranked.sort(key=lambda item: item[1])
+        return ranked
+
+    def _pick_focus_poi(self, symbol: str, last_close: Optional[float]) -> Optional[Dict[str, Any]]:
+        ranked = self._rank_pois(symbol, last_close, ("order_block", "fvg", "liquidity_zone", "liquidity_sweep", "entry_plan"))
+        if not ranked:
+            return None
+        return ranked[-1][0] if last_close is None else ranked[0][0]
 
     def workspace_summary(self) -> Dict[str, Any]:
         vp = self.viewport.to_dict()
+        sym = vp["symbol"]
+        bias_obj = self.registry.find_by_dedup(sym, vp["timeframe"], "bias_marker", BIAS_KEY)
+        bias: Optional[Dict[str, Any]] = None
+        if bias_obj is not None:
+            bm = bias_obj.get("meta") or {}
+            bias = {
+                "bias": bias_obj["bias"],
+                "alignment": bm.get("alignment"),
+                "confluence_score": bm.get("confluence_score"),
+                "ltf_bias": bm.get("ltf_bias"),
+                "htf_bias": bm.get("htf_bias"),
+                "htf_biases": dict(bm.get("htf_biases") or {}),
+                "bar_t": (bias_obj.get("coords") or {}).get("t1"),
+                "object_id": bias_obj["id"],
+                "updated_at": bias_obj.get("updated_at"),
+            }
+        watched: List[Dict[str, Any]] = []
+        active_by_kind: Dict[str, int] = {}
+        for o in self.registry.list_objects(symbol=sym, state="active"):
+            active_by_kind[o["kind"]] = active_by_kind.get(o["kind"], 0) + 1
+            if o["kind"] == "focus_region" and o["dedup_key"].startswith(WATCH_KEY_PREFIX):
+                c = o["coords"]
+                watched.append({
+                    "id": o["id"],
+                    "label": o["label"],
+                    "timeframe": o["meta"].get("source_timeframe"),
+                    "source_kind": o["meta"].get("source_kind"),
+                    "source_object_id": o["meta"].get("source_object_id"),
+                    "watch_rank": o["meta"].get("watch_rank"),
+                    "low": min(c.get("p0"), c.get("p1")),
+                    "high": max(c.get("p0"), c.get("p1")),
+                    "price": c.get("price"),
+                    "bias": o["bias"],
+                })
+        watched.sort(key=lambda z: z["watch_rank"] or 99)
         return {
             "only_view": True,
             "viewport": vp,
-            "active_object_count": self.registry.active_count(symbol=vp["symbol"]),
+            "active_object_count": self.registry.active_count(symbol=sym),
+            "active_by_kind": active_by_kind,
+            "bias": bias,
+            "watched_zones": watched,
             "latest_activity": self.activity.latest(),
             "ai_cursor": vp["ai_cursor"],
         }
