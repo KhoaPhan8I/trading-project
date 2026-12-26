@@ -68,7 +68,7 @@
         <span class="badge" id="badge-source"><span class="dot"></span><span class="b-text">NGUỒN …</span></span>
         <span class="badge" id="badge-mt5"><span class="dot"></span><span class="b-text">MT5 …</span></span>
         <span class="badge" id="badge-latency"><span class="dot"></span><span class="b-text">— ms</span></span>
-        <button class="mode-badge" id="mode-badge" data-action="open-mode-modal" title="Đổi chế độ PAPER / LIVE">PAPER</button>
+        <span class="mode-badge paper" id="mode-badge">PAPER</span>
       </div>
 
       <div class="account-strip" id="account-strip">
@@ -84,7 +84,7 @@
       <button class="view-tab" data-action="set-view" data-view="systems" role="tab">🖥 Hệ thống</button>
       <button class="view-tab" data-action="set-view" data-view="journal" role="tab">📈 Nhật ký &amp; Hiệu suất</button>
       <button class="view-tab" data-action="set-view" data-view="evolution" role="tab">🧬 Tiến hóa &amp; LIVE AUTO</button>
-      <span class="view-nav-hint muted small">Phím tắt: <b>/</b> hỏi AGI · <b>Esc</b> đóng modal</span>
+      <span class="view-nav-hint muted small">Phím tắt: <b>/</b> hỏi AGI · <b>Esc</b> đóng bảng chi tiết</span>
     </nav>
 
     <div id="banner-stack" class="banner-stack" aria-live="polite"></div>
@@ -106,28 +106,12 @@
             <span class="badge sm info" id="council-model-badge">—</span>
             <span class="badge sm" id="council-status-badge">IDLE</span>
           </div>
-          <div class="brain-actions">
-            <button class="btn btn-primary" id="btn-run-council" data-action="run-council">
-              <span class="btn-spinner hidden" id="run-spinner"></span><span id="run-label">CHẠY HỘI ĐỒNG NGAY</span>
-            </button>
-          </div>
         </div>
         <div id="brain-body" class="brain-body">
           <div class="empty-state">Đang tải trạng thái hội đồng…</div>
         </div>
         <div class="auto-cycle-row">
-          <label class="switch">
-            <input type="checkbox" id="auto-cycle-toggle" aria-label="Tự động chạy hội đồng">
-            <span class="slider"></span>
-          </label>
           <span class="small">Auto-cycle</span>
-          <select id="auto-interval" class="mini-select" aria-label="Chu kỳ auto (giây)">
-            <option value="30">30s</option>
-            <option value="60">60s</option>
-            <option value="120">120s</option>
-            <option value="300">300s</option>
-            <option value="600">600s</option>
-          </select>
           <span class="countdown" id="auto-countdown">—</span>
           <span class="auto-extra" id="auto-extra"></span>
         </div>
@@ -140,18 +124,7 @@
 
       <section class="panel positions-panel">
         <div class="panel-head">
-          <div class="panel-title">VỊ THẾ &amp; LỆNH <span class="muted small" id="pos-summary"></span>
-            <button class="btn btn-sm btn-ghost" data-action="reset-paper" title="Đặt lại tài khoản PAPER">Đặt lại PAPER</button>
-          </div>
-          <div class="paper-ticket" id="manual-ticket">
-            <span class="ticket-label">PAPER nhanh</span>
-            <input type="number" id="tk-lot" class="mini-input" value="0.01" step="0.01" min="0.01" title="Khối lượng (lot)" aria-label="Lot">
-            <input type="number" id="tk-sl" class="mini-input" placeholder="SL" step="0.001" title="Stop Loss (để trống nếu không đặt)" aria-label="SL">
-            <input type="number" id="tk-tp" class="mini-input" placeholder="TP" step="0.001" title="Take Profit (để trống nếu không đặt)" aria-label="TP">
-            <button class="btn btn-buy btn-sm" data-action="manual-order" data-side="BUY">MUA</button>
-            <button class="btn btn-sell btn-sm" data-action="manual-order" data-side="SELL">BÁN</button>
-            <button class="btn btn-ghost btn-sm" data-action="reset-paper" title="Đặt lại tài khoản PAPER">↺ Reset</button>
-          </div>
+          <div class="panel-title">VỊ THẾ &amp; LỆNH <span class="muted small" id="pos-summary"></span></div>
         </div>
         <div class="tabs">
           <button class="tab-btn active" data-action="pos-tab" data-tab="positions">Vị thế PAPER <span class="tab-count" id="cnt-positions">0</span></button>
@@ -209,11 +182,6 @@
             <span class="badge sm" id="live-exec-badge">…</span>
             <span class="muted small" id="live-exec-mode"></span>
           </div>
-          <div class="live-exec-actions">
-            <button class="btn btn-sm btn-danger" id="btn-live-exec-arm" data-action="open-live-exec-modal" title="Bật LIVE execution">BẬT LIVE EXECUTION</button>
-            <button class="btn btn-sm btn-ghost hidden" id="btn-live-exec-disarm" data-action="disarm-live-exec" title="Tắt phiên LIVE execution">DISARM</button>
-            <button class="btn btn-sm btn-danger hidden" id="btn-live-close-all" data-action="live-close-all" title="Đóng tất cả vị thế MT5 của app này">ĐÓNG TẤT CẢ</button>
-          </div>
         </div>
         <div id="live-exec-body" class="live-exec-body"></div>
       </section>
@@ -223,11 +191,6 @@
           <div class="panel-title">🔥 LIVE AUTO · TỰ ĐỘNG THẬT (VÒNG LẶP AUTO)
             <span class="badge sm" id="live-auto-badge">…</span>
             <span class="muted small" id="live-auto-headline"></span>
-          </div>
-          <div class="live-exec-actions">
-            <button class="btn btn-sm btn-danger" id="btn-live-auto-arm" data-action="open-live-auto-modal" title="Arm LIVE AUTO">ARM LIVE AUTO</button>
-            <button class="btn btn-sm btn-ghost" id="btn-live-auto-disarm" data-action="live-auto-disarm" title="Tắt LIVE AUTO (dừng tự động gửi lệnh thật)">DISARM</button>
-            <button class="btn btn-sm btn-ghost hidden" id="btn-live-auto-reset-circuit" data-action="live-auto-reset-circuit" title="Mở khoá circuit breaker LIVE AUTO">MỞ KHOÁ CIRCUIT</button>
           </div>
         </div>
         <div id="live-auto-body" class="live-exec-body"></div>
@@ -369,11 +332,6 @@
     </footer>
     </div>
   </aside>
-
-  <div id="modal-root" class="modal-root hidden" role="dialog" aria-modal="true" aria-labelledby="modal-title">
-    <div class="modal-backdrop" data-action="close-modal"></div>
-    <div class="modal-card" id="modal-card"></div>
-  </div>
 
   <div id="toast-root" class="toast-root" aria-live="assertive"></div>
 
