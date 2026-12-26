@@ -716,9 +716,17 @@ button { cursor: pointer; }
 .sc-v.down { color: var(--red); }
 
 .drawer-scrim { position: fixed; inset: 0; z-index: 55; background: rgba(0, 0, 0, 0.55); }
-.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(1240px, 96vw); z-index: 60; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); border-left: 1px solid var(--line-strong); box-shadow: -18px 0 40px rgba(0, 0, 0, 0.5); transform: translateX(103%); visibility: hidden; transition: transform 0.25s ease, visibility 0s linear 0.25s; }
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(1080px, 94vw); z-index: 60; display: flex; flex-direction: column; overflow: hidden; background: var(--bg); border-left: 1px solid var(--line-strong); box-shadow: -18px 0 40px rgba(0, 0, 0, 0.5); transform: translateX(103%); visibility: hidden; transition: transform 0.25s ease, visibility 0s linear 0.25s; }
 .drawer.open { transform: none; visibility: visible; transition: transform 0.25s ease; }
 .drawer-head { flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; padding: 8px 10px 8px 16px; border-bottom: 1px solid var(--line); background: #0a101d; }
 .drawer-title { font-size: 12px; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
-.drawer > .app-shell { flex: 1; min-height: 0; overflow-y: auto; max-width: none; }
+.drawer > .app-shell { flex: 1; min-height: 0; overflow-y: auto; max-width: none; margin: 0; }
+.drawer .view-page { min-width: 0; }
 .drawer .topbar { position: static; backdrop-filter: none; }
+/* The chart column no longer exists inside the drawer: left = watchlist, positions, systems; right = brain (its body scrolls), risk. */
+.drawer .layout { grid-template-columns: minmax(0, 1fr) 392px; }
+.drawer .watchlist-panel { grid-row: 1; position: static; max-height: none; }
+.drawer .brain-panel { grid-column: 2; grid-row: 1 / span 2; max-height: calc(100vh - 220px); }
+.drawer .positions-panel { grid-column: 1; grid-row: 2; }
+.drawer .systems-panel { grid-column: 1; grid-row: 3; }
+.drawer .risk-panel { grid-column: 2; grid-row: 3; }
