@@ -6,6 +6,7 @@ Run:
 from __future__ import annotations
 
 import copy
+import copy
 import json
 import os
 import shutil
@@ -241,61 +242,86 @@ class AutoLoopTests(Phase2Base):
         dids = [p["decision_id"] for p in st2["positions"]]
         self.assertEqual(len(dids), len(set(dids)))
 
-    def test_auto_hold_closes_positions_and_records_outcome(self):
-        # First open a position via a normal auto cycle (BUY approve).
+    def _wait_jobs(self, app):
+        """Wait until no council job of ``app`` is running; returns the last job."""
+        deadline = time.time() + 10
+        job = None
+        while time.time() < deadline:
+            with app._lock:
+                js = list(app._jobs.values())
+            running = [j for j in js if j.get("status") == "running"]
+            if js and not running:
+                return js[-1]
+            time.sleep(0.02)
+        return job
+
+    def _council_cycle_on_open_position(self, scenario):
+        """Open a position with a normal auto cycle, then run one auto cycle of ``scenario`` on it."""
         self.app.set_auto({"enabled": True, "interval_sec": 60})
         r = self.app._auto_tick(self.app.clock() + 61)
         self.assertTrue(r["ran"], r)
-        deadline = time.time() + 10
-        while time.time() < deadline:
-            with self.app._lock:
-                js = list(self.app._jobs.values())
-            if js and all(j.get("status") != "running" for j in js):
-                break
-            time.sleep(0.02)
-        with self.app._lock:
-            v1 = next(iter(self.app._latest.values()))
-        self.assertTrue(v1["execution"]["opened"])
+        job = self._wait_jobs(self.app)
+        self.assertIsNotNone(job)
+        self.assertEqual(job["status"], "done", job.get("error"))
+        v1 = job["result"]
+        self.assertTrue(v1["execution"]["opened"], v1["execution"])
         self.assertEqual(len(self.app.paper.state["positions"]), 1)
-        pos_id = self.app.paper.state["positions"][0]["id"]
-        # Next cycle: council says HOLD -> auto-close position with COUNCIL_HOLD.
-        hold_client = Phase2FCC(scenario="hold")
-        app2 = self.make_app(client=hold_client)
-        # (same state dir: app2 restores paper.json + auto config from disk)
+        # The demo series is reseeded every 5 minutes; the second cycle must see the bars the entry
+        # analysed, or a new break of structure could close the position as STRUCTURE_INVALIDATION.
+        seen = {tf: self.app.market.get_market("XAUUSDc", tf, n, source="auto", force=True)
+                for tf, n in (("M5", 300), ("H1", 200))}
+
+        def same_market(symbol="XAUUSDc", timeframe="M5", limit=300, source="auto", force=False):
+            out = copy.deepcopy(seen.get(timeframe) or seen["M5"])
+            out["symbol"], out["timeframe"] = symbol, timeframe
+            return out
+
+        app2 = self.make_app(client=Phase2FCC(scenario=scenario))
+        app2.market.get_market = same_market
+        # (same state dir: app2 restores the ledger + auto config from disk)
+        r2 = app2._auto_tick(app2.clock() + 61)
+        self.assertTrue(r2["ran"], r2)
+        job2 = self._wait_jobs(app2)
+        self.assertIsNotNone(job2)
+        self.assertEqual(job2["status"], "done", job2.get("error"))
+        return app2, v1, job2["result"]
+
+    def test_auto_hold_keeps_the_position(self):
+        # A council HOLD never closes: only the broker's SL/TP, a strategy rule or a risk gate does.
+        app2, v1, v2 = self._council_cycle_on_open_position("hold")
         try:
-            # make sure state written by app1 is visible: app1.paper saves on open; memory saves on record
-            r2 = app2._auto_tick(app2.clock() + 61)
-            self.assertTrue(r2["ran"], r2)
-            deadline = time.time() + 10
-            job = None
-            while time.time() < deadline:
-                with app2._lock:
-                    js = list(app2._jobs.values())
-                if js:
-                    job = js[-1]
-                    if job.get("status") != "running":
-                        break
-                time.sleep(0.02)
-            self.assertIsNotNone(job)
-            v2 = job["result"]
             self.assertEqual(v2["action"], "HOLD")
+            ex = v2["execution"]
+            self.assertEqual(ex["closed"], [], ex)
+            self.assertFalse(ex["opened"])
+            self.assertEqual(len(app2.paper.state["positions"]), 1)
+            self.assertEqual(app2.paper.state["closed"], [])
+            self.assertEqual(app2.memory.recent_outcomes(5), [])
+            self.assertIsNone(app2.memory.decision_by_id(v1["id"])["outcome"])
+        finally:
+            app2.shutdown()
+
+    def test_auto_close_closes_positions_and_records_outcome(self):
+        app2, v1, v2 = self._council_cycle_on_open_position("close")
+        try:
+            self.assertEqual(v2["action"], "CLOSE")
             self.assertEqual(len(v2["execution"]["closed"]), 1, v2["execution"])
             self.assertEqual(app2.paper.state["positions"], [])
             closed = app2.paper.state["closed"]
             self.assertEqual(len(closed), 1)
-            self.assertEqual(closed[0]["exit_reason"], "COUNCIL_HOLD")
+            self.assertEqual(closed[0]["exit_reason"], "COUNCIL_CLOSE")
             self.assertEqual(closed[0]["id"], v2["execution"]["closed"][0])
             # outcome recorded in memory + linked back to decision history + lesson derived
             outcomes = app2.memory.recent_outcomes(5)
             self.assertEqual(len(outcomes), 1)
             self.assertTrue(outcomes[0]["lesson"])
-            self.assertEqual(outcomes[0]["exit_reason"], "COUNCIL_HOLD")
+            self.assertEqual(outcomes[0]["exit_reason"], "COUNCIL_CLOSE")
             row2 = app2.memory.decision_by_id(v2["id"])
-            self.assertEqual(row2["action"], "HOLD")
+            self.assertEqual(row2["action"], "CLOSE")
             self.assertEqual(row2["execution"]["closed"], v2["execution"]["closed"])
             row1 = app2.memory.decision_by_id(v1["id"])
             self.assertIsNotNone(row1["outcome"])
-            self.assertEqual(row1["outcome"]["exit_reason"], "COUNCIL_HOLD")
+            self.assertEqual(row1["outcome"]["exit_reason"], "COUNCIL_CLOSE")
             self.assertEqual(row1["outcome"]["trade_id"], closed[0]["id"])
             stats = app2.paper.view({})["stats"]
             self.assertIn("total_pnl_r", stats)
@@ -310,7 +336,6 @@ class AutoLoopTests(Phase2Base):
             self.assertIn(lessons[0]["lesson"][:20], ctx)
         finally:
             app2.shutdown()
-        del pos_id
 
     def test_sl_tp_auto_close_links_decision_outcome(self):
         self.app.set_auto({"enabled": True, "interval_sec": 60})

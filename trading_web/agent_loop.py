@@ -16,6 +16,7 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
 from . import structure
+from .chart_registry import _parse_ts
 from .onchart_bridge import council, schema
 
 LOOP_STAGES = (
@@ -25,7 +26,20 @@ LOOP_STAGES = (
 # RUNNING acts freely; every other state blocks new orders and Agent-initiated closes.
 LOOP_STATES = ("RUNNING", "PAUSED", "EMERGENCY_STOP", "SAFE_LOCK")
 CONFLUENCE_TF = "H1"
+# Agent-side exits only: SL/TP are enforced by the broker, a council HOLD never closes a position.
+# CLOSE exits on a policy gate (these two account-level gates) or on the structure rule below.
+RISK_EXIT_REASONS = {"max_daily_loss": "RISK_DAILY_LOSS_STOP", "max_drawdown": "RISK_MAX_DRAWDOWN"}
+STRUCTURE_EXIT_REASON = "STRUCTURE_INVALIDATION"
 _STAGE = Tuple[str, Dict[str, Any]]
+
+
+def _plan_rr(action: str, entry: float, sl: float, tp: float) -> float:
+    """Reward:risk of the plan's own levels (0 when the geometry is invalid)."""
+    if entry <= 0 or sl <= 0 or tp <= 0 or abs(entry - sl) <= 0:
+        return 0.0
+    if (action == "BUY" and not (sl < entry < tp)) or (action == "SELL" and not (tp < entry < sl)):
+        return 0.0
+    return abs(tp - entry) / abs(entry - sl)
 
 
 def _err(exc: BaseException) -> str:
@@ -232,9 +246,21 @@ class AgentLoop:
         app.chart_controller.sync_market_analysis(symbol, tf, snap["bars"], mtf_bars=ctx.get("mtf_bars"),
                                                   verdict=verdict, point=float(snap["point"]), digits=int(snap["digits"]))
         risk = verdict.get("risk") or {}
-        return "ok", {"decision_id": verdict.get("id"), "action": verdict.get("action"),
-                      "confidence": verdict.get("confidence"), "uncertainty": verdict.get("uncertainty"),
-                      "rr": risk.get("rr"), "stale_data": verdict["stale_data"]}
+        meta: Dict[str, Any] = {"decision_id": verdict.get("id"), "action": verdict.get("action"),
+                                "confidence": verdict.get("confidence"), "uncertainty": verdict.get("uncertainty"),
+                                "rr": risk.get("rr"), "stale_data": verdict["stale_data"]}
+        action = str(verdict.get("action") or "").upper()
+        if action in ("BUY", "SELL"):
+            # min_rr on the plan's own levels, before any order exists.
+            ctx["plan_rr"] = rr = _plan_rr(action, float(verdict.get("entry") or 0.0),
+                                           float(verdict.get("sl") or 0.0), float(verdict.get("tp") or 0.0))
+            min_rr = float(app.risk_limits(symbol).get("min_rr") or 0.0)
+            meta.update(rr=rr, min_rr=min_rr)
+            if min_rr > 0 and rr < min_rr - max(1e-9, min_rr * 1e-3):
+                ctx["plan_reject"] = "min_rr"
+                meta["reason"] = "min_rr"
+                return "rejected", meta
+        return "ok", meta
 
     def _execution_gate(self, ctx: Dict[str, Any]) -> Optional[Tuple[str, str]]:
         """Why this cycle must not act on its own (None = may act); mirrors the legacy guards in order."""
@@ -269,17 +295,24 @@ class AgentLoop:
         symbol = str(verdict.get("symbol") or "")
         risk = verdict.get("risk") or {}
         plan = {k: float(verdict.get(k) or 0.0) for k in ("lot", "entry", "sl", "tp")}
+        features = app._decision_features(verdict)
+        if ctx.get("plan_rr", 0.0) > 0:
+            features["rr"] = ctx["plan_rr"]  # the ledger keeps the R:R of the order as placed
         ctx["order_payload"] = {
             "symbol": symbol, "side": action, "lot": plan["lot"], "entry": plan["entry"],
             "sl": plan["sl"], "tp": plan["tp"], "source": "AUTO", "timeframe": ctx["tf"],
             "decision_id": verdict.get("id"), "note": f"AUTO {verdict.get('id')}",
-            "features": app._decision_features(verdict),
+            "features": features,
         }
         limits = app.risk_limits(symbol)
         n_open = len(app.paper.view(ctx["quotes"])["positions"])
         max_pos = int(limits.get("max_positions", 2))
         loop_state = self.state()["state"]
         blockers: List[Tuple[str, str, str]] = []
+        if ctx.get("plan_reject"):
+            blockers.append((str(ctx["plan_reject"]),
+                             f"RR {ctx['plan_rr']:.2f} < min_rr {limits.get('min_rr')} — không vào lệnh",
+                             str(ctx["plan_reject"])))
         if risk.get("veto") or not risk.get("approved", False):
             blockers.append(("council_veto", "RISK VETO — không vào lệnh",
                              " ".join(str(r) for r in (risk.get("veto_reasons") or ["council_veto"]))))
@@ -307,7 +340,7 @@ class AgentLoop:
                 blocked.update(status="RISK_REJECTED", risk_gates=failed)
                 app.chart_controller.notify_order_rejected(
                     action, plan["entry"], plan["lot"], status="RISK_REJECTED",
-                    block_reasons=list(pre["block_reasons"]), symbol=symbol, timeframe=ctx["tf"],
+                    block_reasons=list(ctx["block_reasons"]), symbol=symbol, timeframe=ctx["tf"],
                     decision_id=verdict.get("id"),
                     t=float(ctx["snap"].get("bar_time") or 0.0) or None, meta={"risk_gates": failed})
             return "blocked", blocked
@@ -364,32 +397,95 @@ class AgentLoop:
                           "tp": pos.get("tp")}
 
     def _stage_monitor(self, ctx: Dict[str, Any]) -> _STAGE:
-        pv = self.app.paper.view(ctx.get("quotes") or {})
-        return "ok", {"open_positions": len(pv["positions"]), "floating_pnl": pv.get("floating_pnl"),
-                      "equity": pv.get("equity"), "broker_closed": [t.get("id") for t, o, _ in ctx["closed"] if o == "broker"]}
+        app = self.app
+        pv = app.paper.view(ctx.get("quotes") or {})
+        meta: Dict[str, Any] = {"open_positions": len(pv["positions"]), "floating_pnl": pv.get("floating_pnl"),
+                                "equity": pv.get("equity"),
+                                "broker_closed": [t.get("id") for t, o, _ in ctx["closed"] if o == "broker"]}
+        if ctx.get("gate") or not pv["positions"]:
+            return "ok", meta
+        # The policy's own account-level gates, read on a probe order (no ledger row, no broker write).
+        pre = app.paper.precheck({"symbol": ctx["symbol"], "side": "BUY", "timeframe": ctx["tf"]}, ctx["quotes"])
+        account_gates = {g["name"]: g["passed"] for g in pre["gates"] if g["name"] in RISK_EXIT_REASONS}
+        breaches = [{"gate": g["name"], "exit_reason": RISK_EXIT_REASONS[g["name"]], "detail": g["detail"]}
+                    for g in pre["gates"] if g["name"] in RISK_EXIT_REASONS and not g["passed"]]
+        ctx["risk_breaches"] = breaches
+        meta["risk_gates"] = account_gates
+        if breaches:
+            meta["risk_breaches"] = breaches
+            return "risk_breach", meta
+        return "ok", meta
 
     def _stage_adapt(self, ctx: Dict[str, Any]) -> _STAGE:
         return "no_action", {}
+
+    def _structure_invalidations(self, ctx: Dict[str, Any], positions: List[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Strategy rule: a break of structure against an open position's side that the analysis first
+        reported after the position opened invalidates the hypothesis it was entered on. A break the
+        entry cycle had already drawn was part of the entry decision and does not count."""
+        registry = self.app.chart_controller.registry
+        out: List[Dict[str, Any]] = []
+        for p in positions:
+            against = "BEARISH" if str(p.get("side") or "").upper() == "BUY" else "BULLISH"
+            for obj in registry.list_objects(symbol=p["symbol"], kind="bos_choch", state="active"):
+                first_seen = _parse_ts(obj.get("created_at"))
+                if (obj["timeframe"] not in (ctx["tf"], CONFLUENCE_TF) or obj.get("bias") != against
+                        or first_seen is None or first_seen <= float(p.get("opened_ts") or 0.0)):
+                    continue
+                out.append({"position_id": p["id"], "side": p.get("side"), "object_id": obj["id"],
+                            "break_timeframe": obj["timeframe"], "break_bias": against,
+                            "break_time": (obj.get("meta") or {}).get("formed_at_t"),
+                            "break_first_seen": obj["created_at"]})
+                break
+        return out
+
+    def _close(self, ctx: Dict[str, Any], trades: List[Dict[str, Any]], *, origin: str, reason: str,
+               meta: Optional[Dict[str, Any]], note: str) -> _STAGE:
+        app, ex = self.app, ctx["execution"]
+        app._deliver_paper_closes(trades, ctx["tf"], origin=origin, meta=meta)
+        self._collect(ctx, trades, origin)
+        ex["closed"] = [t.get("id") for t in trades]
+        if trades:
+            ex["note"] = note
+            app._log("trade", f"AUTO CLOSE reason={reason} origin={origin} trades={ex['closed']}")
+        return ("closed" if trades else "no_action"), {"reason": reason, "closed": ex["closed"], **(meta or {})}
 
     def _stage_close(self, ctx: Dict[str, Any]) -> _STAGE:
         app, ex, verdict = self.app, ctx["execution"], ctx["verdict"]
         if ctx.get("gate"):
             return "no_action", {"reason": ctx["gate"]}
         action = str(verdict.get("action") or "WAIT").upper()
-        if action not in ("CLOSE", "HOLD"):
-            return "no_action", {"action": action}
-        symbol = str(verdict.get("symbol") or "")
-        reason = "COUNCIL_CLOSE" if action == "CLOSE" else "COUNCIL_HOLD"
-        trades = app.paper.close_symbol(symbol, ctx["quotes"], reason=reason)
-        app._deliver_paper_closes(trades, ctx["tf"], origin="council")
-        self._collect(ctx, trades, "council", action=action)
-        ex["closed"] = [t.get("id") for t in trades]
-        if trades:
-            ex["note"] = f"hội đồng {action} — đã đóng {len(trades)} vị thế PAPER"
-            app._log("trade", f"AUTO CLOSE {symbol} reason={reason} trades={ex['closed']}")
-        else:
-            ex["note"] = f"hội đồng {action} — không có vị thế PAPER nào để đóng"
-        return ("closed" if trades else "no_action"), {"reason": reason, "closed": ex["closed"]}
+        positions = app.paper.view(ctx["quotes"])["positions"]
+        if not positions:
+            return "no_action", {"action": action, "open_positions": 0}
+        breaches = ctx.get("risk_breaches") or []
+        if breaches:
+            # (c) risk gate: decided by the policy's account-level gate; everything open goes.
+            first = breaches[0]
+            return self._close(ctx, app.paper.close_symbol(None, ctx["quotes"], reason=first["exit_reason"]),
+                               origin="risk", reason=first["exit_reason"], note=f"RISK {first['gate']} — đã đóng vị thế PAPER",
+                               meta={"rule": "risk_gate", "risk_gate": first["gate"], "risk_detail": first["detail"]})
+        if action == "CLOSE":
+            symbol = str(verdict.get("symbol") or "")
+            trades = app.paper.close_symbol(symbol, ctx["quotes"], reason="COUNCIL_CLOSE")
+            outcome = self._close(ctx, trades, origin="council", reason="COUNCIL_CLOSE", meta=None,
+                                  note=f"hội đồng CLOSE — đã đóng {len(trades)} vị thế PAPER")
+            if not trades:
+                ex["note"] = "hội đồng CLOSE — không có vị thế PAPER nào để đóng"
+            return outcome
+        invalid = self._structure_invalidations(ctx, positions)
+        if invalid:
+            # (b) explicit strategy rule: structure broke against the position after it opened.
+            trades = [app.paper.close_position(i["position_id"], ctx["quotes"], reason=STRUCTURE_EXIT_REASON)[0]
+                      for i in invalid]
+            return self._close(ctx, [t for t in trades if t], origin="strategy", reason=STRUCTURE_EXIT_REASON,
+                               note="cấu trúc đảo chiều — giả thuyết vô hiệu, đã đóng vị thế PAPER",
+                               meta={"rule": "structure_invalidation", "invalidated_by": invalid})
+        if action == "HOLD":
+            # A council HOLD keeps the position; only the broker's SL/TP or a rule above ends it.
+            ex["note"] = "hội đồng HOLD — giữ vị thế PAPER"
+            return "no_action", {"action": "HOLD", "open_positions": len(positions)}
+        return "no_action", {"action": action, "open_positions": len(positions)}
 
     def _collect(self, ctx: Dict[str, Any], trades: List[Dict[str, Any]], origin: str,
                  action: str = "") -> None:

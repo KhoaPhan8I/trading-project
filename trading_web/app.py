@@ -686,17 +686,23 @@ class TradingWebApp:
                              f"pnl={trade.get('pnl')} R={trade.get('pnl_r')} reason={trade.get('exit_reason')}")
 
     def _deliver_paper_closes(self, trades: List[Dict[str, Any]], timeframe: Optional[str] = None,
-                              origin: str = "broker") -> List[Dict[str, Any]]:
+                              origin: str = "broker", meta: Optional[Dict[str, Any]] = None) -> List[Dict[str, Any]]:
         """Hand each broker-confirmed close to memory, the journal and the chart; the ledger delivers it once."""
         for t in trades or []:
             self._record_paper_trade(t)
+            result = f"{t['symbol']} {t['outcome']} {t['pnl']:+.2f} ({t['exit_reason']})"
             if origin == "broker":
                 text = (f"PAPER tự động đóng {t['symbol']} {t['exit_reason']}: {t['outcome']} "
                         f"{t['pnl']:+.2f} ({t['pnl_r']:+.2f}R)")
                 level = "outcome"
             elif origin == "council":
-                text = (f"Hội đồng → đóng PAPER {t['symbol']} {t['outcome']} {t['pnl']:+.2f} "
-                        f"({t['exit_reason']})")
+                text = f"Hội đồng → đóng PAPER {result}"
+                level = "outcome"
+            elif origin == "risk":
+                text = f"RISK {(meta or {}).get('risk_gate')} → đóng PAPER {result}"
+                level = "outcome"
+            elif origin == "strategy":
+                text = f"Chiến lược ({(meta or {}).get('rule')}) → đóng PAPER {result}"
                 level = "outcome"
             else:
                 text = (f"PAPER đóng {t['symbol']} {t['side']} {t['lot']} @ {t['exit']} → {t['outcome']} "
@@ -706,7 +712,7 @@ class TradingWebApp:
             self.chart_controller.notify_position_closed(
                 float(t.get("exit") or 0.0), side=str(t.get("side") or ""), pnl=t.get("pnl"),
                 reason=str(t.get("exit_reason") or ""), symbol=t.get("symbol"), timeframe=timeframe,
-                decision_id=t.get("decision_id"), t=float(t.get("closed_ts") or 0) or None)
+                decision_id=t.get("decision_id"), t=float(t.get("closed_ts") or 0) or None, meta=meta)
         return list(trades or [])
 
     # --------------------------------------------------------------- health

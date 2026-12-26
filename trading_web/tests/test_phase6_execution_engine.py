@@ -153,7 +153,8 @@ class EngineTradeTests(EngineBase):
         self.addCleanup(setattr, loop_mod.council, "run_council", real_run)
 
         res = self._run()
-        self.assertEqual(res["stages"]["VALIDATE"], "ok")
+        self.assertEqual(res["stages"]["VALIDATE"], "rejected", "min_rr is enforced before the order exists")
+        self.assertEqual(res["stage_meta"]["VALIDATE"]["reason"], "min_rr")
         self.assertEqual(res["stages"]["RISK_CHECK"], "blocked")
         rm = res["stage_meta"]["RISK_CHECK"]
         self.assertEqual(rm["status"], "RISK_REJECTED")

@@ -935,7 +935,8 @@ class AgentChartController:
                                reason: str = "", symbol: Optional[str] = None,
                                timeframe: Optional[str] = None, object_id: Optional[str] = None,
                                decision_id: Optional[str] = None,
-                               t: Optional[float] = None) -> Dict[str, Any]:
+                               t: Optional[float] = None, meta: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """``reason`` is the machine-readable exit_reason; ``meta`` carries the rule that caused it."""
         sym, tf = self._resolve_sym_tf(symbol, timeframe)
         pnl_txt = f" ({pnl:+.2f})" if pnl is not None else ""
         lbl = f"Closed {side or sym} @ {float(price):g}{pnl_txt}" + (f" · {reason}" if reason else "")
@@ -951,7 +952,7 @@ class AgentChartController:
             return self.activity.emit("CLOSING_POSITION", sym, tf, lbl,
                                       price=float(price), t=t, object_id=object_id,
                                       meta={"side": side, "pnl": pnl, "reason": reason,
-                                            "decision_id": decision_id})
+                                            "decision_id": decision_id, **(meta or {})})
 
     def _decision_objects(self, sym: str, tf: str, decision_id: Optional[str],
                           state: Optional[str] = "active") -> List[Dict[str, Any]]:

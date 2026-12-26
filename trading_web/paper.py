@@ -64,6 +64,9 @@ FEATURE_KEYS = ("confidence", "uncertainty", "rr", "vote_alignment", "regime", "
 EXIT_REASON_VI = {
     "SL_HIT": "Chạm Stop Loss", "TP_HIT": "Chạm Take Profit", "MANUAL_CLOSE": "Đóng thủ công",
     "COUNCIL_CLOSE": "Hội đồng ra lệnh CLOSE", "COUNCIL_HOLD": "Hội đồng khuyến nghị HOLD — đóng an toàn",
+    "STRUCTURE_INVALIDATION": "Cấu trúc đảo chiều — giả thuyết vô hiệu",
+    "RISK_DAILY_LOSS_STOP": "Risk gate — chạm giới hạn lỗ trong ngày",
+    "RISK_MAX_DRAWDOWN": "Risk gate — chạm giới hạn drawdown",
     "AGENT_CLOSE": "Agent đóng lệnh", "RESET": "Đặt lại tài khoản", "BROKER_CLOSED": "Broker đóng lệnh",
     "BROKER_RECONCILED_CLOSE": "Broker xác nhận lệnh đã đóng (đối soát)",
     "BROKER_SL_TP_CLOSE": "Chạm Stop/Take Profit (đối soát)",
@@ -444,8 +447,9 @@ class PaperBroker:
             self._after_close_locked(quotes, rec.realized_pnl)
             return self._closed_view(rec), None
 
-    def close_symbol(self, symbol: str, quotes: Dict[str, Dict[str, Any]], reason: str = "COUNCIL_CLOSE") -> List[Dict[str, Any]]:
-        """Close every open PAPER position for ``symbol`` through the engine."""
+    def close_symbol(self, symbol: Optional[str], quotes: Dict[str, Dict[str, Any]],
+                     reason: str = "COUNCIL_CLOSE") -> List[Dict[str, Any]]:
+        """Close every open PAPER position for ``symbol`` (every symbol when None) through the engine."""
         with self._lock:
             self._push_quotes(quotes)
             trades: List[Dict[str, Any]] = []
