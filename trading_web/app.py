@@ -17,6 +17,8 @@ import io
 import math
 
 from . import advisor, evolution, live_auto, paper as paper_mod, performance, structure, systems_view
+from .agent_activity import AgentChartController
+from .chart_registry import VALID_KINDS as CHART_VALID_KINDS, VALID_STATES as CHART_VALID_STATES, ChartObjectRegistry
 from .existing_systems import ExistingSystems
 from .live_broker import LiveAuditLog, LiveBroker, evaluate_live_order
 from .market import MarketService, TF_SECONDS
@@ -210,6 +212,17 @@ class TradingWebApp:
         # Phase 4: self-evolution engine (bounded genome + evaluator + FCC reflection).
         self.evolution = evolution.EvolutionEngine(self.cfg, self.state_dir, memory=self.memory,
                                                    client=self.client, clock=self.clock)
+        # SuperChart Phase 4: ChartObjectRegistry + AgentChartController (Only View workspace).
+        self.chart_registry = ChartObjectRegistry(self.state_dir, clock=self.clock)
+        self.chart_controller = AgentChartController(
+            self.chart_registry,
+            self.state_dir,
+            default_symbol=self.watched["symbol"],
+            default_timeframe=self.watched["timeframe"],
+            valid_symbols=list(self.symbols.keys()),
+            valid_timeframes=list(self.timeframes),
+            clock=self.clock,
+        )
         self._scheduler: Optional[threading.Thread] = None
         if start_scheduler:
             self._scheduler = threading.Thread(target=self._scheduler_loop, name="tw-auto-cycle", daemon=True)
@@ -974,6 +987,28 @@ class TradingWebApp:
             # Phase 2: AUTO cycles execute the verdict on the PAPER broker.
             execution = self._process_verdict(verdict, auto_run=auto_run, md=md)
             verdict["execution"] = execution
+            try:
+                self.chart_controller.sync_market_analysis(
+                    symbol, tf, snap.get("bars") or [], verdict=verdict,
+                    point=float(snap.get("point") or 0.01), digits=int(snap.get("digits") or 2),
+                )
+                if execution.get("opened"):
+                    self.chart_controller.notify_order_submitted(
+                        side=str(execution.get("side") or verdict.get("action") or ""),
+                        price=float(execution.get("entry") or verdict.get("entry") or 0.0),
+                        position_size=float(execution.get("lot") or verdict.get("lot") or 0.01),
+                        symbol=symbol, timeframe=tf,
+                        sl=execution.get("sl"), tp=execution.get("tp"),
+                        ticket=execution.get("ticket") or execution.get("position_id"),
+                        t=float(snap.get("bar_time") or 0.0) or None,
+                    )
+                elif execution.get("closed"):
+                    self.chart_controller.notify_position_closed(
+                        price=float(md.get("mid") or md.get("bid") or 0.0),
+                        symbol=symbol, timeframe=tf, reason=str(verdict.get("action") or "CLOSE"),
+                    )
+            except Exception:  # noqa: BLE001
+                pass
             if hasattr(self.memory, "update_decision"):
                 self.memory.update_decision(str(verdict.get("id")), {
                     "execution": execution, "auto_cycle": bool(auto_run),
@@ -2818,6 +2853,7 @@ class TradingWebApp:
             "market": market_view,
             "indicators": indicators,
             "structure": structure_block,
+            "chart_workspace": self.chart_controller.workspace_summary(),
             "watchlist": watch,
             "account": {
                 "mode": self.mode, "currency": pv["currency"], "balance": pv["balance"], "equity": pv["equity"],
@@ -3295,6 +3331,50 @@ class TradingWebApp:
         with self._lock:
             rows = list(reversed(self._ask_history[-limit:]))
         return {"ok": True, "items": rows, "count": len(rows), "read_only": True}
+
+    # ---------------------------------------------- SuperChart read-only views
+    def get_chart_objects(self, symbol: Optional[str] = None, timeframe: Optional[str] = None,
+                          state: Optional[str] = None, kind: Optional[str] = None) -> Tuple[int, Dict[str, Any]]:
+        sym = str(symbol).strip() if symbol else None
+        tf = str(timeframe).strip().upper() if timeframe else None
+        st = str(state).strip().lower() if state else None
+        kd = str(kind).strip().lower() if kind else None
+        if st and st not in CHART_VALID_STATES:
+            return 400, {"ok": False, "error": f"invalid state: {st}"}
+        if kd and kd not in CHART_VALID_KINDS:
+            return 400, {"ok": False, "error": f"invalid kind: {kd}"}
+        objs = self.chart_registry.list_objects(symbol=sym, timeframe=tf, state=st, kind=kd)
+        return 200, {
+            "ok": True,
+            "only_view": True,
+            "objects": objs,
+            "count": len(objs),
+            "filters": {"symbol": sym, "timeframe": tf, "state": st, "kind": kd},
+        }
+
+    def get_chart_activity(self, limit: int = 50, since_seq: Optional[int] = None,
+                           symbol: Optional[str] = None) -> Tuple[int, Dict[str, Any]]:
+        events = self.chart_controller.activity.list_events(
+            limit=max(1, min(int(limit or 50), 200)),
+            since_seq=since_seq,
+            symbol=str(symbol).strip() if symbol else None,
+        )
+        return 200, {
+            "ok": True,
+            "only_view": True,
+            "events": events,
+            "count": len(events),
+            "latest_seq": self.chart_controller.activity.latest_seq(),
+        }
+
+    def get_chart_viewport(self) -> Tuple[int, Dict[str, Any]]:
+        vp = self.chart_controller.viewport.to_dict()
+        return 200, {
+            "ok": True,
+            "only_view": True,
+            "viewport": vp,
+            "ai_cursor": vp["ai_cursor"],
+        }
 
     # -------------------------------------------------------------- shutdown
     def shutdown(self) -> None:

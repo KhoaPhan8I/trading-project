@@ -84,6 +84,24 @@ class TradingWebHandler(BaseHTTPRequestHandler):
     def _error(self, status: int, message: str) -> None:
         self._json(status, {"ok": False, "error": message})
 
+    def _drain_body_safely(self) -> None:
+        try:
+            length = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            length = 0
+        if 0 < length <= _MAX_BODY:
+            try:
+                self.rfile.read(length)
+            except OSError:
+                pass
+
+    def _reject_chart_mutation(self) -> None:
+        self._json(403, {
+            "ok": False,
+            "error": "only_view_enforced",
+            "message": "SuperChart is strictly Only View for external HTTP clients; chart mutations are restricted to AgentChartController.",
+        })
+
     def _read_json(self) -> Optional[Dict[str, Any]]:
         try:
             length = int(self.headers.get("Content-Length") or 0)
@@ -263,6 +281,37 @@ class TradingWebHandler(BaseHTTPRequestHandler):
             if path in ("/api/live/auto", "/api/live/auto/status", "/api/live/auto-status"):
                 self._json(200, self.app.live_auto_status())
                 return
+            if path == "/api/chart/objects":
+                code, res = self.app.get_chart_objects(
+                    symbol=query.get("symbol") or None,
+                    timeframe=query.get("timeframe") or query.get("tf") or None,
+                    state=query.get("state") or None,
+                    kind=query.get("kind") or None,
+                )
+                self._json(code, res)
+                return
+            if path == "/api/chart/activity":
+                try:
+                    limit = int(query.get("limit") or 50)
+                except ValueError:
+                    self._error(400, "invalid limit")
+                    return
+                since_seq: Optional[int] = None
+                if "since_seq" in query and query["since_seq"] != "":
+                    try:
+                        since_seq = int(query["since_seq"])
+                    except ValueError:
+                        self._error(400, "invalid since_seq")
+                        return
+                code, res = self.app.get_chart_activity(
+                    limit=limit, since_seq=since_seq, symbol=query.get("symbol") or None,
+                )
+                self._json(code, res)
+                return
+            if path == "/api/chart/viewport":
+                code, res = self.app.get_chart_viewport()
+                self._json(code, res)
+                return
             if path.startswith("/api/"):
                 self._error(404, f"unknown endpoint: {path}")
                 return
@@ -275,6 +324,10 @@ class TradingWebHandler(BaseHTTPRequestHandler):
     def do_POST(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
         path = parsed.path
+        if path == "/api/chart" or path.startswith("/api/chart/"):
+            self._drain_body_safely()
+            self._reject_chart_mutation()
+            return
         try:
             body = self._read_json()
         except ValueError as exc:
@@ -417,6 +470,24 @@ class TradingWebHandler(BaseHTTPRequestHandler):
                     break
         except (BrokenPipeError, ConnectionAbortedError, ConnectionResetError, OSError):
             pass
+
+    def _handle_mutation_verb(self) -> None:
+        parsed = urlparse(self.path)
+        path = parsed.path
+        self._drain_body_safely()
+        if path == "/api/chart" or path.startswith("/api/chart/"):
+            self._reject_chart_mutation()
+            return
+        self._error(405, "method not allowed")
+
+    def do_PUT(self) -> None:  # noqa: N802
+        self._handle_mutation_verb()
+
+    def do_PATCH(self) -> None:  # noqa: N802
+        self._handle_mutation_verb()
+
+    def do_DELETE(self) -> None:  # noqa: N802
+        self._handle_mutation_verb()
 
     def do_HEAD(self) -> None:  # noqa: N802
         parsed = urlparse(self.path)
