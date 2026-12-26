@@ -2687,6 +2687,9 @@
         : `<div class="muted small">Chưa có bản ghi LIVE AUTO.</div>`;
       const staleEvoNotice = (la.stale_data || la.trade_block_reason === "stale_data")
         ? `<div class="live-notice warn">⏸ Dữ liệu đông cứng (<code>stale_data</code>) — LIVE AUTO không thể giao dịch; arm vẫn giữ.</div>` : "";
+      const laBlockReasons = Array.isArray(la.block_reasons) ? la.block_reasons : [];
+      const laBlockReasonsHtml = laBlockReasons.length
+        ? `<div class="live-notice warn"><b>LIVE AUTO đang bị chặn — tất cả lý do:</b> ${laBlockReasons.map((r) => `<code>${esc(String(r))}</code>`).join(" · ")}</div>` : "";
       const perfRows = [
         ["Trades LIVE", perf.trades !== undefined ? perf.trades : "—"],
         ["Winrate", perf.winrate !== undefined ? (Math.round(perf.winrate * 1000) / 10) + "%" : "—"],
@@ -2702,6 +2705,7 @@
         ${!en ? `<div class="live-notice ok">🛡 LIVE EXECUTION đang tắt để an toàn — không thể gửi lệnh thật. Bật trong <code>config.json</code> (<code>safety.live_execution_enabled</code>) nếu thực sự muốn giao dịch thật.</div>` : ""}
         ${la.arm_blocked_reason && en ? `<div class="live-notice warn">${esc(la.arm_blocked_reason)}</div>` : ""}
         ${staleEvoNotice}
+        ${laBlockReasonsHtml}
         ${armed && la.expires_at_iso ? `<div class="live-notice warn">🔥 <b>LIVE AUTO ĐANG ARM</b> tới ${esc(la.expires_at_iso)} (còn ${esc(ageStr(la.remaining_sec))}) · bởi ${esc(la.armed_by || "—")}. AUTO sẽ gửi lệnh THẬT khi mode LIVE + risk gate pass.</div>` : ""}
         ${cb.open ? `<div class="live-notice err">⛔ CIRCUIT BREAKER đang khóa (${esc(cb.reason || "—")}) cho ngày ${esc(cb.date || "—")}. Tự mở khoá vào ngày mai hoặc bấm “Mở khoá circuit”.</div>` : ""}
         <div class="live-gates">${gateRows}</div>

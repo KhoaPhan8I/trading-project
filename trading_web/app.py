@@ -1527,18 +1527,18 @@ class TradingWebApp:
             stale_info = {}
         stale_data = bool(stale_info.get("market_stale"))
         can_trade = bool(active and not circuit and not stale_data)
+        block_reasons = []
         if circuit:
-            block_reason = "circuit_breaker"
-        elif stale_data:
-            block_reason = "stale_data"
-        elif not enabled:
-            block_reason = "live_execution_disabled"
-        elif not mode_live:
-            block_reason = "mode_not_live"
-        elif not armed:
-            block_reason = "live_auto_not_armed"
-        else:
-            block_reason = None
+            block_reasons.append("circuit_breaker")
+        if stale_data:
+            block_reasons.append("stale_data")
+        if not enabled:
+            block_reasons.append("live_execution_disabled")
+        if not mode_live:
+            block_reasons.append("mode_not_live")
+        if not armed:
+            block_reasons.append("live_auto_not_armed")
+        block_reason = block_reasons[0] if block_reasons else None
         return {
             "ok": True,
             "enabled": enabled,
@@ -1549,6 +1549,7 @@ class TradingWebApp:
             "trade_block_reason": block_reason,
             "cannot_trade_reason": block_reason,
             "block_reason": block_reason,
+            "block_reasons": block_reasons,
             "stale_data": stale_data,
             "market_stale": stale_data,
             "stale_sec": stale_info.get("stale_sec"),

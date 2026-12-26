@@ -380,6 +380,31 @@ class StaleMarketFollowupTests(LiveAutoBase):
         finally:
             app.shutdown()
 
+    def test_live_auto_block_reasons_list_paper_disarmed_stale(self):
+        app = self.app
+        self._make_market_stale(app)
+        st = app.live_auto_status()
+        self.assertEqual(st["mode"], "PAPER")
+        self.assertFalse(st["armed"])
+        self.assertTrue(st["enabled"])
+        self.assertTrue(st["stale_data"])
+        # block_reason unchanged (first priority), block_reasons lists all applicable in order
+        self.assertEqual(st["block_reason"], "stale_data")
+        self.assertEqual(st["block_reasons"], ["stale_data", "mode_not_live", "live_auto_not_armed"])
+        self.assertFalse(st["can_trade"])
+        # disabled config adds live_execution_disabled in priority order too
+        cfg = copy.deepcopy(self.cfg)
+        cfg["safety"] = {**(cfg.get("safety") or {}), "live_execution_enabled": False}
+        app2 = self.make_app(cfg=cfg)
+        try:
+            self._make_market_stale(app2)
+            st2 = app2.live_auto_status()
+            self.assertEqual(st2["block_reason"], "stale_data")
+            self.assertEqual(st2["block_reasons"],
+                             ["stale_data", "live_execution_disabled", "mode_not_live", "live_auto_not_armed"])
+        finally:
+            app2.shutdown()
+
     def test_fresh_market_behaviour_unchanged(self):
         app = self.app
         ok = app.set_auto({"enabled": True, "interval_sec": 60, "symbols": ["XAUUSDc"]})
@@ -540,6 +565,12 @@ class LiveModalWordingTests(unittest.TestCase):
         # -999 / null score is mapped to "chưa chấm", never printed raw
         self.assertIn("n <= -900", js)
         self.assertNotIn('am.score !== undefined ? esc(String(am.score))', js)
+
+    def test_evolution_live_auto_panel_shows_all_block_reasons(self):
+        js = self.js
+        self.assertIn("la.block_reasons", js)
+        self.assertIn("LIVE AUTO đang bị chặn — tất cả lý do", js)
+        self.assertIn("laBlockReasons.map", js)
 
     def test_paper_currency_header_uses_account_currency_and_usd_equivalent(self):
         js = self.js
