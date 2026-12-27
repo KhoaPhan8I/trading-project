@@ -583,6 +583,22 @@ class LiveWordingAndViewOnlyTests(unittest.TestCase):
         self.assertNotIn("XMLHttpRequest", self.js)
         self.assertNotIn("sendBeacon", self.js)
 
+    def test_phase6b_activity_feed_and_ai_cursor_are_wired(self):
+        """D4/D5: the page polls activity/control read-only and draws the AI cursor itself (not only the API)."""
+        js, sc = self.js, self.sc
+        self.assertIn("/api/chart/activity?since_seq=", js)
+        self.assertIn("ChartModel.activityMerge(", js)
+        self.assertIn("LOOP_STAGE", js)
+        self.assertIn("setInterval(fetchActivity, 2000)", js)
+        self.assertIn("setInterval(fetchControl, 2000)", js)
+        self.assertIn('id="sc-activity-list"', self.html)
+        self.assertIn('id="sc-loop"', self.html)
+        # the cursor is drawn in the chart and toggleable, on the same viewport object the poll fills
+        self.assertIn("M.aiCursor(c, ctx.viewport", sc)
+        self.assertIn("aiCursorText(", sc)
+        self.assertIn('row("ai"', sc)
+        self.assertIn('if (d.ai && on("ai"))', sc)
+
     def test_evolution_polish_score_sentinel_and_processed_wording(self):
         js = self.js
         self.assertNotIn("xuất chi", js)

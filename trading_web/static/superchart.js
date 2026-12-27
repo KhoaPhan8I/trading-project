@@ -106,7 +106,8 @@
     const drawables = M.registryDrawables(c, reg.objects || []);
     const marks = M.registryMarkers(c, drawables);
     const drill = ctx.registryDrill || null;
-    ov.data = { band: on("atrb") ? M.atrBand(c, 2) : [], boxes: (drill ? [drill] : []).concat(M.registryBoxes(c, drawables, ctx.layers)), marks, drill };
+    const ai = on("ai") ? M.aiCursor(c, ctx.viewport || null) : null;
+    ov.data = { band: on("atrb") ? M.atrBand(c, 2) : [], boxes: (drill ? [drill] : []).concat(M.registryBoxes(c, drawables, ctx.layers)), marks, drill, ai };
     renderTrades(drawables, marks);
     if (ov.api) ov.api.requestUpdate();
     renderLegend();
@@ -131,7 +132,7 @@
   // risk/reward boxes under the candles, structure labels above them, and the tags on the price axis.
   // render() fills data; an eye toggle empties its layer.
   const ov = {
-    api: null, draws: 0, data: { band: [], boxes: [], marks: [], drill: null }, registry: [], boxes: [], tags: [],
+    api: null, draws: 0, data: { band: [], boxes: [], marks: [], drill: null, ai: null }, registry: [], boxes: [], tags: [],
     attached(param) { this.api = param; },
     detached() { this.api = null; },
     updateAllViews() {},
@@ -198,6 +199,29 @@
             });
           });
           return;
+        }
+        // Phase 6b D5: the AI cursor — where the Agent is looking right now (t + price from GET /api/chart/viewport).
+        // A dashed cross in the price pane with a dot at the bar/price and a tag sitting above it.
+        if (d.ai && on("ai")) {
+          g.font = "700 10px " + fmt.mono;
+          const ax = x(d.ai.i), ay = y(d.ai.price);
+          if (ax >= -8 && ax <= w + 8) {
+            g.save();
+            g.strokeStyle = "rgba(34,211,238,0.75)"; g.lineWidth = 1; g.setLineDash([4, 3]);
+            g.beginPath(); g.moveTo(ax, 0); g.lineTo(ax, h); g.stroke();
+            if (ay >= 0 && ay <= h) {
+              g.beginPath(); g.moveTo(0, ay); g.lineTo(w, ay); g.stroke();
+              g.setLineDash([]);
+              g.fillStyle = "#22d3ee"; g.beginPath(); g.arc(ax, ay, 3, 0, Math.PI * 2); g.fill();
+            }
+            g.setLineDash([]);
+            const lbl = M.aiCursorText(d.ai), tw = g.measureText(lbl).width + 10;
+            const tx = Math.max(4, Math.min(w - tw - 4, ax + 8)), ty = Math.max(4, Math.min(h - 20, ay - 26));
+            g.fillStyle = "rgba(8,13,22,0.92)"; g.fillRect(tx, ty, tw, 16);
+            g.strokeStyle = "rgba(34,211,238,0.85)"; g.lineWidth = 1; g.strokeRect(tx + 0.5, ty + 0.5, tw - 1, 15);
+            g.fillStyle = "#67e8f9"; g.fillText(lbl, tx + 5, ty + 8);
+            g.restore();
+          }
         }
         g.font = "700 10px " + fmt.mono;
         this.tags.forEach((t) => {
@@ -291,6 +315,7 @@
   function renderLegend() {
     const c = ctx.c, ind = c.indicators || {}, st = c.structure || {};
     const reg = ctx.registry || { objects: [] };
+    const aiCur = M.aiCursor(c, ctx.viewport || null);
     const draws = M.registryDrawables(c, reg.objects || []);
     const live = (layer) => draws.filter((d) => d.layer === layer && !d.terminal);
     const zoneN = live("zones").length, levelN = live("levels").length, signalN = live("signals").length;
@@ -306,7 +331,8 @@
       `${row("atrb", M.C.band, "ATR14", p(ind.atr14))}${row("adx", null, "ADX14", n2(ind.adx14))}` +
       `${row("zones", null, "VÙNG", zoneN)}${row("events", null, "CẤU TRÚC", live("events").length)}` +
       `${row("levels", M.C.entry, "KẾ HOẠCH", pl.entry > 0 ? `${sideVi(pl.side)} ${pl.lot || ""} · RR ${risk}` : levelN ? levelN + " kế hoạch" : "—")}` +
-      `${row("live", M.C.paper, "VỊ THẾ", trade.poss ? trade.poss.length + ((trade.orders || []).length ? " +" + trade.orders.length + " chờ" : "") : "—")}${row("markers", M.C.win, "GIAO DỊCH", trade.closed || 0)}</div>` +
+      `${row("live", M.C.paper, "VỊ THẾ", trade.poss ? trade.poss.length + ((trade.orders || []).length ? " +" + trade.orders.length + " chờ" : "") : "—")}${row("markers", M.C.win, "GIAO DỊCH", trade.closed || 0)}` +
+      `${row("ai", "#22d3ee", "AI", aiCur ? (String(aiCur.action || "OBSERVING_ZONE").replace(/_/g, " ")) : "—")}</div>` +
       `<div class="sc-regime"><span class="sc-badge" style="color:${ind.trend === "TREND_UP" ? "#34d399" : ind.trend === "TREND_DOWN" ? "#fb7185" : "#cbd5e1"}">${esc(ind.trend || "—")}</span>` +
       `<span class="sc-badge">${esc(structure)}</span><span class="sc-badge" style="color:${vol === "HIGH" ? "#fbbf24" : vol === "LOW" ? "#94a3b8" : "#cbd5e1"}">VOL ${esc(vol)} · ATR ${esc(atrp)}</span></div>`;
     const bars = c.bars, last = bars[bars.length - 1];
@@ -380,5 +406,6 @@
 
   window.SuperChart = { init, render, error, chart: () => chart,
     stats: () => ({ draws: ov.draws, band: ov.data.band.length, zones: ov.data.zones.length, swings: ov.data.swings.length, events: ov.data.events.length,
+      ai: ov.data.ai ? { i: ov.data.ai.i, price: ov.data.ai.price, action: ov.data.ai.action } : null,
       plan: trade.plan, positions: trade.poss, orders: trade.orders, closed: trade.closed, lines: lines.length, tags: ov.tags, boxes: ov.boxes }) };
 })();

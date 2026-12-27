@@ -145,6 +145,26 @@
     return out;
   }
 
+  // Phase 6b D5: the AI cursor from GET /api/chart/viewport
+  // ({ok, only_view, viewport: {symbol, timeframe, …, ai_cursor: {t, price, action, label, updated_at}}, ai_cursor}).
+  // ``payload`` is either that response or the inner viewport. Returns the bar index the Agent's current look
+  // refers to plus the cursor price, or null when the cursor has no price or no bar to sit on (no viewport yet,
+  // or t before the loaded window). A cursor with a price but no t sits on the last bar.
+  function aiCursor(c, payload) {
+    const outer = (payload && payload.viewport) || payload || {};
+    const cur = (payload && payload.ai_cursor) || outer.ai_cursor || null;
+    if (!cur || !c || !c.bars || !c.bars.length) return null;
+    const price = Number(cur.price);
+    if (cur.price === null || cur.price === undefined || !isFinite(price)) return null;
+    const t = cur.t === null || cur.t === undefined || !isFinite(Number(cur.t)) ? null : Number(cur.t);
+    const i = t === null ? c.bars.length - 1 : barIndexAt(c, t);
+    if (i === null) return null;
+    return { i, time: c.bars[i].t + shift(c), price: price, action: cur.action || "OBSERVING_ZONE", label: cur.label || "",
+      updated_at: cur.updated_at || null, symbol: outer.symbol || null, timeframe: outer.timeframe || null };
+  }
+  // Short tag printed on the chart at the cursor: "AI · <action> · <label>", trimmed to 48 characters.
+  const aiCursorText = (cur) => cur ? ("AI · " + String(cur.action || "OBSERVING_ZONE") + (cur.label ? " · " + cur.label : "")).slice(0, 48) : "";
+
   const findBar = (c, ts) => { const i = barIndexAt(c, ts); return i === null ? null : { i, t: c.bars[i].t + shift(c) }; };
 
   // Zone geometry in bar-index space, for the overlay primitive: {i0, i1, top, bottom}. ``i0`` is the first
@@ -229,5 +249,5 @@
   }
 
   return { C, shift, time, candles, volume, line, atrBand, barIndexAt, barTimeAt, positions, pendingOrders, plan, tradeMarkers, appMagic,
-    REGISTRY_LAYER, registryDrawables, registryMarkers, registryBoxes, registryTags, registryPlans, activityMerge };
+    REGISTRY_LAYER, registryDrawables, registryMarkers, registryBoxes, registryTags, registryPlans, activityMerge, aiCursor, aiCursorText };
 });

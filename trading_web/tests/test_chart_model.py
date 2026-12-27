@@ -47,6 +47,14 @@ console.log(JSON.stringify({
   planVeto: plan(Object.assign({}, levels, { id: "d8", veto: true })),
   planTraded: plan(Object.assign({}, levels, { id: "d1" })),
   marks: m.tradeMarkers(c, st).map((k) => (49 + (k.time - last) / 300) + " " + k.position + " " + k.shape + " " + k.text),
+  ai: [
+    m.aiCursor(c, { viewport: { symbol: "XAUUSDc", timeframe: "M5", ai_cursor: { t: t0 + 300 * 3 + 5, price: 3600, action: "CALCULATING_ENTRY", label: "Entry", updated_at: "x" } } }),
+    m.aiCursor(c, { viewport: { ai_cursor: { t: null, price: 3600, action: "OBSERVING_ZONE", label: "L" } } }),
+    m.aiCursor(c, { viewport: { symbol: "XAUUSDc", timeframe: "M5", ai_cursor: { t: t0 - 100, price: 3600 } } }),
+    m.aiCursor(c, { viewport: { ai_cursor: { t: t0, price: null } } }),
+    m.aiCursor(c, {}),
+  ],
+  aiText: [m.aiCursorText({ action: "CALCULATING_ENTRY", label: "Entry" }), m.aiCursorText(null)],
 }));
 """
 
@@ -65,6 +73,11 @@ class ChartModelTests(unittest.TestCase):
         self.assertIsNone(out["planVeto"])
         self.assertIsNone(out["planTraded"])
         self.assertEqual(out["marks"], ["12 inBar circle -0.90R", "30 aboveBar arrowDown BÁN 0.02", "33 inBar circle +1.10R"])
+        ai = out["ai"]
+        self.assertEqual((ai[0]["i"], ai[0]["price"], ai[0]["action"], ai[0]["symbol"], ai[0]["timeframe"]), (3, 3600, "CALCULATING_ENTRY", "XAUUSDc", "M5"))
+        self.assertEqual((ai[1]["i"], ai[1]["price"]), (49, 3600))
+        self.assertEqual(ai[2:], [None, None, None])
+        self.assertEqual(out["aiText"], ["AI · CALCULATING_ENTRY · Entry", ""])
 
 
 if __name__ == "__main__":
