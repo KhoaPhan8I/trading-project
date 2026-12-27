@@ -9,7 +9,8 @@ tick, and an exception inside a cycle. Each puts the loop into a safe state (no 
 visible in /api/state and as a stage outcome in the activity feed; retries are bounded (exponential
 backoff, one model call per council seat) and idempotent (a timed-out order is never re-sent);
 reconcile_with_broker() runs before any new order after recovery, and only its result tells the
-chart what became of a timed-out order.
+chart what became of a timed-out order. An operator resume cannot bypass a broker lock: the next
+OBSERVE locks again until reconciliation succeeds.
 PAPER / simulated data only: no network (a loopback server on port 0 only), no real model call.
 """
 from __future__ import annotations
@@ -322,6 +323,31 @@ class SubmitTimeoutTests(FailureBase):
         self.assertEqual(ledger.open_positions()[0].decision_id, res2["verdict"]["id"])
         self.assertEqual(len([t for t in ledger.all_trades() if t.decision_id == rec.decision_id]), 1)
         self.assertTrue(ledger.verify_chain().valid)
+
+
+class OperatorResumeTests(FailureBase):
+    def test_resume_cannot_bypass_a_broker_lock(self):
+        app, adapter = self.app, self.app.paper.adapter
+        adapter.simulate_disconnect = True
+        res = self._run()
+        self.assertEqual((res["stages"]["OBSERVE"], app.loop.state()["state"]), ("broker_disconnected", "SAFE_LOCK"))
+        code, out = app.control.handle("resume", {"confirm": "RESUME"}, "khoa")
+        self.assertEqual((code, out["ok"]), (200, True))
+        self.assertEqual(app.loop.state()["state"], "RUNNING")
+        # the broker is still down: the next cycle locks again before any stage that could order
+        res2 = self._run()
+        self.assertEqual(res2["stages"]["OBSERVE"], "broker_disconnected")
+        self.assertEqual({res2["stages"][s] for s in LOOP_STAGES[1:]}, {"skipped"})
+        self.assertEqual(app.loop.state()["state"], "SAFE_LOCK")
+        self.assertEqual(app.paper.ledger.all_trades(), [])
+        adapter.simulate_disconnect = False
+        order = self._wrap_engine(("reconcile_with_broker", "submit_market_order"))
+        res3 = self._run()
+        self.assertEqual((res3["stages"]["OBSERVE"], res3["stages"]["EXECUTE"]), ("ok", "filled"))
+        self.assertEqual(order[0], "reconcile_with_broker")
+        self.assertEqual((app.loop.state()["state"], app.loop.state()["reason"]),
+                         ("RUNNING", "recovered: broker reconciliation ok"))
+        self.assertEqual(len(app.paper.ledger.all_trades()), 1)
 
 
 class FailureHttpTests(_Http, FailureBase):
