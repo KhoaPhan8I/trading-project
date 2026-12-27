@@ -338,3 +338,161 @@
   - Fault-hook coverage: `simulate_disconnect` and both timeouts run through the loop (this module) and at engine level (`test_phase5_execution.py`); `simulate_reject` at app level (`test_phase6_execution_engine.py:234`) and engine level (`test_phase5_execution.py`); `simulate_partial_fill` only in the Phase 5 engine suite (`test_phase5_execution.py:372`), never through the loop.
   - A simulated adapter fault stands in for a real broker disconnect; no real broker was involved.
 - Not done here: Deliverable 9 (docs).
+
+## Deliverable 9 — Run and configuration documentation
+
+- **Status: Implemented / Tested / Simulated / Connected. Not production ready (documentation of a PAPER-only backend).** Commit `a837d75` (docs). This section is committed after it.
+- What was written:
+  - `docs/PHASE6_LOOP.md` (new, 414 lines, English; `docs/SUPERCHART_AGI_ARCHITECTURE.md` was neither created nor edited — another worker owns it):
+    - §1 the model: the Agent acts in process through `AgentChartController` + `ChartObjectRegistry`, `IndependentRiskPolicy`, `ExecutionEngine` + `TradeLedger`, `AgentLoop`; HTTP has two callers only (viewer `GET`; control plane `POST /api/control/<action>`).
+    - §2 the loop: the four states (`RUNNING / PAUSED / EMERGENCY_STOP / SAFE_LOCK`) with what sets each, what clears each and what a cycle does in it; the scheduler tick decision tree (`_auto_tick` → `run_council_async` → `_run_council_job` → `AgentLoop.run_cycle`); what each of the 11 stages does; a table of every stage outcome with its `meta` keys; the failure-safety table of the owner's Test 8 (cause → loop state → stage outcome → `/api/state` fields) and the recovery rules.
+    - §3 stage events and the activity feed: query (`limit`, `since_seq`, `symbol`), event fields, every event type with its `meta`, the trade state → chart mapping of Test 4, and the exit reasons.
+    - §4 the route / permission table (same table as below).
+    - §5 the control plane: the header, the confirm phrase, the loopback guard, the audit record, the 22 actions with phrases, extra gates and handler bodies, the read side.
+    - §6 every field the chart renderer needs: `GET /api/state` (top-level keys and the blocks `watched`, `chart_workspace`, `loop`, `control`, `auto`, freshness, `market`, `account`, `positions[]`, `orders[]`, `closed_trades[]`, `paper_stats`, `performance`, `equity_curve`, `council`); `GET /api/chart/objects` (query, response, object schema, per-kind `coords` / `source` / `meta`); `GET /api/chart/activity`, `GET /api/chart/viewport`, `GET /api/candles`.
+    - §7 where the ledger and audit records live (the state dir and every file in it); §8 running the loop on PAPER in four steps.
+  - `trading_web/README.md` (Vietnamese; +224 / −55 lines):
+    - New section "Cấu hình `RiskPolicyConfig`": a 24-row table `config.json` key → `RiskPolicyConfig` field → value with the shipped `config.json` → gate; the two gates without a config key (`duplicate_order_protection`, the `emergency_stop` code); the evaluation order; how to change limits at runtime through `POST /api/control/risk_limits` with the exact error codes (400 `who_required`, 403 `confirmation_required`, 400 `risk limits không hợp lệ: …`); where `control_limits.json` lives and when it is re-applied; the note that `app.risk_limits()` is a different object.
+    - New section 5D "Vòng lặp Agent tự chủ ở PAPER": run on a free port with a temporary state dir and `--source demo`; set the Agent's workspace; enable AUTO; run a manual cycle (which never opens an order); observe through the GETs; stop (auto off, pause, emergency stop with `close_positions`, release, resume); the loop-state table; the ledger and audit file table.
+    - Every mutating call in sections 5, 5B, 5C and 6 rewritten in control-plane form (`X-Control-Who` header + `confirm` phrase) with the 400 / 403 / 409 / 423 codes; the 19 legacy POST routes documented as 403 `viewer_read_only`; new GET rows (`/api/chart/objects|activity|viewport`, `/api/control/status|risk_limits|audit`); the architecture diagram; the feature list (a council HOLD no longer closes a position; exits by SL/TP, council CLOSE, structure invalidation, day risk gates); the test section (Phase 5 / 6a modules, the measured discovery time, the evidence pointer); the folder tree with the Phase 5 / 6a modules and tests; the runtime state files; troubleshooting rows for `SAFE_LOCK`, 403 `viewer_read_only` from UI buttons, 400 `who_required` / 403 `confirmation_required`, and changing the Agent's workspace.
+- Verification (Golden Rule — nothing in the two documents is taken from memory):
+  - Doc smoke on a real loopback server bound to port 0 (fake FCC, mock broker, demo source, temporary state dir; scratch script `.scratch/d9_doc_smoke.py`, not committed): `Ran 1 test in 3.562s` / `OK`. It exercised and captured the exact responses quoted in the documents (`.scratch/d9_doc_smoke.txt`): `auto` without the header → 400 `who_required`; wrong confirm → 403 `confirmation_required` + `required_confirm "SET_AUTO"`; legacy `POST /api/live/auto/arm`, `/api/auto`, `/api/config` → 403 `viewer_read_only` + `control_path`; `PUT /api/control/auto` → 405; `POST /api/chart/objects` → 403 `only_view_enforced`; `workspace` → 200; `auto` → 200; `interval_sec 10` → 400 "interval_sec phải trong khoảng 30..600"; `council/run` → 202 with `job_id`; `council/run` while paused → 409 "agent is PAUSED — no council cycle"; pause / resume / emergency_stop / emergency_release responses; `risk_limits` accepted and its three invalid forms; `paper/reset` keeps the limits set before (0.25 / 2.0); `paper/order` → `FILLED`, `is_simulated true`; `paper/close`; `ask` → 202 `read_only true`; `/api/control/audit` events; the key lists of `/api/state`, `/api/health`, `loop`, `control`, `journal.performance` and `state.performance`.
+  - Ledger and state-file facts from one PAPER round trip in a temporary state dir (`.scratch/d9_ledger_dump.txt`): the state entries, 9 ledger rows, the row keys (`entry_hash, event_id, event_type, order_id, payload, prev_hash, seq, ts, ts_epoch`), the event types `TRADE_CREATED` / `STATE_TRANSITION` / `PENDING_INTENT`, the first transition `SIGNAL_DETECTED → SIGNAL_VALIDATED` with note `signal_parameters_validated`.
+  - Every value in the `RiskPolicyConfig` table was read from `trading_web/config.json` (`live.max_consecutive_losses 2`, `live.deviation 20`, `live.max_volume 1.0`, `risk.max_lot 1.0`, `data.max_stale_bars 10`, …) and from the policy built from it; every field list was read from the source or from a captured response; the server CLI flags (`--port`, `--state-dir`, `--source`, `--no-scheduler`) and `TRADING_WEB_STATE_DIR` were grepped before being cited.
+  - Three statements written first were wrong and were corrected before the commit after re-reading the source: `/api/chart/activity` has no `state` query (only `limit`, `since_seq`, `symbol`); `paper.engine.json` holds the simulated broker's positions / orders / deals / balance, not the engine lock; a `SAFE_LOCK` is cleared by the next OBSERVE that finds the engine unlocked, whatever raised it, or by control plane `resume` — not by reconciliation only. The markdown tables of both files were checked for a consistent cell count (0 mismatches; two pre-existing broken rows of the README API table were fixed in passing).
+  - No Python file changed in this deliverable: `git diff --stat 0419d72..a837d75` lists `PHASE6A_REPORT.md`, `docs/PHASE6_LOOP.md`, `trading_web/README.md` only (3 files, 696 insertions, 55 deletions).
+- Known limits, stated plainly:
+  - The documents describe the backend as implemented in Phase 6a. The static UI is not wired to the control plane, so the README's UI-button steps now say that those buttons get 403 until the renderer follow-up.
+  - The README's curl examples follow the README's existing form (`curl.exe` in a `powershell` fence, JSON bodies not escaped for Windows PowerShell 5.1 quoting); only the section 6 example uses the escaped form.
+  - No real model was called for this deliverable; the manual-cycle statement ("never opens an order") comes from the code path and the smoke's response, not from a live council run.
+
+## Final summary
+
+### Commits on `superchart-phase6`
+
+Base: merge commit `da5d585` (merge of `superchart-phase5`; `faff72c` merged `superchart-phase4` before it).
+
+| Deliverable | Code / tests | Report |
+|---|---|---|
+| 1 Loop stages as chart activity | `cacbb23` | in `cacbb23` |
+| 2 Analysis drawn on the chart | `13e613e` | in `13e613e` |
+| 3 All trades through the execution engine | `20f3885` | `da16a1f` |
+| 4 Position management and exits | `74d44b5` | `c831f29` |
+| 5 Per-symbol data freshness | `08cdd70` | `e34a304` |
+| 6 Metrics from the persistent ledger | `c594483` | `9adb84a` |
+| 7 Only View audit and protected control plane | `6568ca3` | `5227dc8` |
+| 8 Failure safety | `6f9c74c`, `0419d72` (resume regression test) | `0d90924` |
+| 9 Run and configuration documentation | `a837d75` | this section |
+
+### `git diff --stat da5d585..a837d75`
+
+```
+ PHASE6A_REPORT.md                                 | 340 ++++++++++
+ docs/PHASE6_LOOP.md                               | 414 ++++++++++++
+ trading_web/README.md                             | 279 +++++++--
+ trading_web/agent_activity.py                     | 328 +++++++++-
+ trading_web/agent_loop.py                         | 574 +++++++++++++++++
+ trading_web/app.py                                | 456 +++++++-------
+ trading_web/chart_registry.py                     |  27 +-
+ trading_web/control_plane.py                      | 229 +++++++
+ trading_web/evolution.py                          |  50 +-
+ trading_web/execution_engine.py                   | 346 ++++++++--
+ trading_web/onchart_bridge/council.py             |   2 +
+ trading_web/paper.py                              | 729 ++++++++++++++--------
+ trading_web/performance.py                        |  92 +--
+ trading_web/risk_policy.py                        |  47 +-
+ trading_web/server.py                             | 133 ++--
+ trading_web/tests/control_helpers.py              |  20 +
+ trading_web/tests/test_phase2.py                  | 110 ++--
+ trading_web/tests/test_phase3.py                  |   4 +-
+ trading_web/tests/test_phase4.py                  |   4 +-
+ trading_web/tests/test_phase4_followup.py         |  10 +-
+ trading_web/tests/test_phase6_chart_analysis.py   | 328 ++++++++++
+ trading_web/tests/test_phase6_control_plane.py    | 481 ++++++++++++++
+ trading_web/tests/test_phase6_execution_engine.py | 640 +++++++++++++++++
+ trading_web/tests/test_phase6_exits.py            | 308 +++++++++
+ trading_web/tests/test_phase6_failure_safety.py   | 444 +++++++++
+ trading_web/tests/test_phase6_freshness.py        | 192 ++++++
+ trading_web/tests/test_phase6_loop_stages.py      | 287 +++++++++
+ trading_web/tests/test_phase6_performance.py      | 106 ++++
+ trading_web/tests/test_trading_web.py             |  16 +-
+ trading_web/trade_ledger.py                       |  17 +-
+ 30 files changed, 6211 insertions(+), 802 deletions(-)
+```
+
+Not in the diff (checked): `trading_web/static/*`, `trading_web/config.json`, `docs/SUPERCHART_AGI_ARCHITECTURE.md`, any requirements / dependency file. The commit that adds this section changes `PHASE6A_REPORT.md` only.
+
+### Tests
+
+- Whole discovery on the final tree `a837d75` (`python -m unittest discover -s trading_web/tests`, no network, no real model call, HTTP on port 0; `.scratch/d9_discovery_final.log`):
+  ```
+  Ran 216 tests in 391.865s
+  OK (skipped=2)
+  ```
+  0 failures, 0 errors. The 2 skips are the pre-existing `LiveSmokeTests` (`TRADING_WEB_LIVE_SMOKE` unset). The log prints three tracebacks, none from a failing test: the pre-existing `FileNotFoundError … decisions.jsonl.tmp` of a background council job writing after a test's `tearDown` (reported in Deliverable 1, reproduced before Phase 6a) and the two faults the tests inject on purpose (`RuntimeError: simulated analysis failure`, `RuntimeError: chart analysis exploded`).
+- Previous whole discoveries: `0419d72` `Ran 216 tests in 345.996s` / `OK (skipped=2)`; `6f9c74c` `Ran 215 tests in 342.033s` / `OK (skipped=2)`; merge base `da5d585` `Ran 155 tests in 27.631s` / `OK (skipped=2)`.
+- Doc smoke for this deliverable: `Ran 1 test in 3.562s` / `OK`.
+- No test was weakened or skipped to get green. One test was updated with its meaning changed on purpose and is documented: `test_phase6_loop_stages.py::test_paused_loop_blocks_every_new_order_and_survives_restart` (a `PAUSED` loop now runs no stage at all; its former mid-flow assertions moved to `test_pause_arriving_mid_cycle_still_blocks_the_order`). Phase 2's `HOLD` test was changed by Deliverable 4 together with the behaviour it pins (a council HOLD keeps the position; CLOSE closes it).
+
+### Route / permission table
+
+| Method | Path | Who may call it | What a viewer gets |
+|---|---|---|---|
+| GET | `/`, `/index.html`, `/static/*` | viewer | 200 static files (HEAD also serves these) |
+| GET | `/favicon.ico` | viewer | 204 |
+| GET | `/api/health` | viewer | 200, with a `control` block |
+| GET | `/api/stream` | viewer | 200 SSE state stream |
+| GET | `/api/structure`, `/api/candles`, `/api/watchlist` | viewer | 200 |
+| GET | `/api/state` | viewer, read-only | 200; with a `symbol` or `timeframe` query → 403 `viewer_read_only` (the workspace is the Agent's) |
+| GET | `/api/ask/history`, `/api/ask/status` | viewer | 200 (404 unknown job) |
+| GET | `/api/council/latest`, `/api/council/status`, `/api/council/history` | viewer | 200 (404 unknown job) |
+| GET | `/api/auto` | viewer | 200 |
+| GET | `/api/live/status`, `/api/live/positions`, `/api/live/audit` | viewer | 200 through the read-only MT5 adapter |
+| GET | `/api/live/auto`, `/api/live/auto/status`, `/api/live/auto-status` | viewer | 200 |
+| GET | `/api/decisions/<id>` | viewer | 200 (404 unknown id) |
+| GET | `/api/journal`, `/api/journal.csv`, `/api/systems`, `/api/evolution` | viewer | 200 |
+| GET | `/api/chart/objects`, `/api/chart/activity`, `/api/chart/viewport` | viewer | 200 |
+| GET | `/api/control/status`, `/api/control/risk_limits`, `/api/control/audit?limit=` | viewer (read side of the control plane) | 200 |
+| GET | any other path | nobody | 404 |
+| POST | `/api/auto`, `/api/mode`, `/api/config`, `/api/council/run`, `/api/ask`, `/api/paper/order`, `/api/paper/close`, `/api/paper/reset`, `/api/evolution/cycle`, `/api/evolution/reflect` | nobody (legacy routes) | 403 `viewer_read_only` + `control_path` naming the replacement |
+| POST | `/api/live/arm`, `/api/live/disarm`, `/api/live/order`, `/api/live/close`, `/api/live/close_all`, `/api/live/auto/arm`, `/api/live/auto-arm`, `/api/live/auto/disarm`, `/api/live/auto-disarm` | nobody (legacy routes) | 403 `viewer_read_only` + `control_path` |
+| POST | `/api/control/<action>` (22 actions) | control plane: `X-Control-Who` header + `confirm` = the action's phrase, loopback `Host` only | 400 `who_required`, 403 `confirmation_required`, 404 unknown action, 403 non-loopback; every attempt audited in `control_audit.jsonl` |
+| POST, PUT, PATCH, DELETE | `/api/chart`, `/api/chart/*` | nobody | 403 `only_view_enforced` |
+| PUT, PATCH, DELETE | any other path, including `/api/control/*` | nobody | 405 |
+| POST | unknown `/api/*` | nobody | 404 |
+| OPTIONS | any path | nobody | 501 — no CORS preflight is ever approved |
+
+The SuperChart follows the Agent's workspace (`/api/state.chart_workspace`, `/api/chart/viewport`); a viewer has no route that changes it.
+
+### Labels
+
+| Deliverable | Implemented | Tested | Simulated | Connected | Production ready |
+|---|---|---|---|---|---|
+| 1 Loop stages as chart activity | yes | `test_phase6_loop_stages.py` | PAPER / demo bars, fake FCC | in the council job path (`_run_council_job` → `AgentLoop.run_cycle`) | no — paper only; renderer not wired |
+| 2 Analysis drawn on the chart | yes | `test_phase6_chart_analysis.py` | demo bars, pinned clock | ANALYZE / VALIDATE stages → `ChartObjectRegistry` → `/api/chart/objects` | no — paper only; renderer not wired |
+| 3 All trades through the execution engine | yes | `test_phase6_execution_engine.py`, Phase 5 engine suite | `PaperSimulatedBrokerAdapter`, `TradeLedger` | PAPER branch of EXECUTE, `paper/order`, `paper/close`, `paper/reset`, emergency close | no — PAPER account only |
+| 4 Position management and exits | yes | `test_phase6_exits.py` (+ updated Phase 2 tests) | simulated SL/TP, policy gates, structure | OBSERVE / MONITOR / CLOSE stages | no — paper only |
+| 5 Per-symbol data freshness | yes | `test_phase6_freshness.py` | demo bars with per-symbol clock | OBSERVE, `_auto_tick`, `_market_stale_info` | no — paper only; LIVE AUTO uses the same evaluation but no live order exists in this phase |
+| 6 Metrics from the persistent ledger | yes | `test_phase6_performance.py` | PAPER ledger | `performance`, `equity_curve`, journal, evolution stats | no — PAPER ledger only |
+| 7 Only View audit and protected control plane | yes | `test_phase6_control_plane.py` (every route row) | loopback server on port 0 | `server.py` do_GET / do_POST, `ControlPlane` | no — no authentication beyond loopback + header + phrase; static UI not wired |
+| 8 Failure safety | yes | `test_phase6_failure_safety.py` (9) | adapter fault hooks, fake FCC | `_auto_tick`, every stage, `paper.mark()` → `reconcile_with_broker()` | no — simulated broker faults stand in for a real broker |
+| 9 Documentation | yes | statements verified against source, config and a port-0 smoke | examples on PAPER / DEMO | documents commit `a837d75` | n/a — documentation |
+
+Owner's tests (section 12), backend side: Test 4 (executed state only after the broker confirms) — `test_phase6_execution_engine.py`, `test_phase6_failure_safety.py`; Test 5 (position management) and Test 6 (closing) — `test_phase6_exits.py` (broker TP before a council vote, structure breaks, day risk gates), `test_phase6_execution_engine.py` (broker-side SL/TP closes through the engine, a close delivered once across a restart); Test 7 (Only View) — `test_phase6_control_plane.py`; Test 8 (failure recovery) — `test_phase6_failure_safety.py`; Test 9 (visual clarity) — not verifiable here, the renderer is a follow-up task.
+
+### Not done / limits, stated plainly
+
+1. `trading_web/static/*` is untouched (instruction): the renderer does not draw the new chart kinds and the legacy UI's mutating buttons get 403 `viewer_read_only` until the renderer is wired to `/api/control/*` and `/api/chart/*` (follow-up task).
+2. `docs/SUPERCHART_AGI_ARCHITECTURE.md` was not written (another worker owns it); `docs/PHASE6_LOOP.md` covers the loop, stage events, wiring, the route table, the control plane and the chart API fields.
+3. The control plane has no authentication: `who` is self-declared. Protection = loopback `Host` refusal, the required custom header (no CORS preflight is ever approved) and the per-action confirm phrase. A process on this machine can call it.
+4. PAPER / simulated only: `live_trading_armed` stays `False`; no real order was sent, modified or closed; the read-only MT5 adapter stays read-only and scoped to magic `20261224`; the LIVE paths are unchanged and only covered by the existing mock tests.
+5. No PAPER SL/TP modification path exists, so the loop never emits `MODIFYING_SL_TP` and the ledger state `POSITION_MODIFIED` has no trigger in PAPER (the controller API exists).
+6. `simulate_partial_fill` is covered at engine level only, never through the loop.
+7. A timed-out order that is filled and closed before the next OBSERVE gets its `CLOSING_POSITION` event before its `ORDER_FILLED` event; an adopted order is reported on the current cycle's chart timeframe.
+8. `SAFE_LOCK` is released by the next OBSERVE that finds the engine unlocked or by control plane `resume`: no operator acknowledgement and no N-clean-cycles rule. `PAUSED` / `EMERGENCY_STOP` are released by the control plane only.
+9. `GET /api/state` and `GET /api/candles` mark the paper account (pre-existing): a read places no order and never releases the lock, but it can resolve a timed-out order; the chart learns the outcome at the next OBSERVE.
+10. `app.risk_limits()` (council pre-check thresholds, genome overrides) and the policy's `RiskPolicyConfig` are separate objects; the control plane sets the latter. There is no circuit-breaker reset action (not requested).
+11. Evolution ticks are held during `PAUSED` / `EMERGENCY_STOP`. `close_positions` on `emergency_stop` closes PAPER positions only (other modes: skipped with a note).
+12. A manual (non-automatic) cycle on stale data continues to `RISK_CHECK`, where the policy blocks with `stale_data`; an automatic cycle stops at `OBSERVE stale_data` (pre-existing manual path kept).
+13. The test log prints the pre-existing `decisions.jsonl.tmp` traceback of a background council job writing after a test's `tearDown` (the test passes; present before Phase 6a). Reported, not silenced.
+14. Safety constraints honoured: no push, no pull request, no dependency added, `trading_web/config.json` unchanged, the production app / its state dir / port 8788 and port 8789 never touched (tests bind port 0; the manual dev-server run of Deliverable 7 used port 20760 with a temporary state dir under `.scratch/`; the server process was terminated and the state dir removed afterwards).
