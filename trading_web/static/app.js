@@ -35,7 +35,11 @@
     serverOffset: 0,
     fetchError: null,
     fetchingState: false,
+    // phase 6b: the chart follows the Agent's workspace (chart_workspace) and its read-only views
+    viewport: null,
+    fetchingViewport: false,
     fetchingCandles: false,
+    candlesPending: false,
     sse: null,
     sseConnected: false,
     expandedDecisions: {},
@@ -196,22 +200,36 @@
   }
 
   // ------------------------------------------------------------- polling
+  // The Agent's workspace (chart_workspace.viewport carries the same symbol / timeframe as watched).
+  // When the loop switches symbol or timeframe the chart follows without a reload: the workspace
+  // indicators come from applyState, the new candles and the viewport are fetched below, and render()
+  // sees a new symbol|timeframe key so it rebuilds candles, indicators and every overlay for it.
+  function followWorkspace(st) {
+    const vp = ((st && st.chart_workspace) || {}).viewport || {};
+    const w = (st && st.watched) || {};
+    const sym = vp.symbol || w.symbol, tf = vp.timeframe || w.timeframe;
+    if (S.symbol && S.symbol === sym && S.timeframe === tf) return false;
+    S.symbol = sym || null;
+    S.timeframe = tf || null;
+    S.viewport = null;
+    return !!(S.symbol && S.timeframe);
+  }
+
   function applyState(st) {
     if (!st || !st.ok) return false;
+    const firstLoad = !S.symbol;
     S.state = st;
     if (st.watchlist) S.watchlist = st.watchlist;
     if (st.live_auto) S.liveAuto = st.live_auto;
     if (st.evolution && st.evolution.ok) S.evolution = st.evolution;
-    const firstLoad = !S.symbol;
-    if (!S.symbol) S.symbol = st.watched.symbol;
-    if (!S.timeframe) S.timeframe = st.watched.timeframe;
+    const followed = followWorkspace(st);
     S.serverOffset = (num(st.server_epoch, Date.now() / 1000) || Date.now() / 1000) - Date.now() / 1000;
     const c = st.council || {};
     if (c.running && c.job && c.job.job_id) {
       if (S.runningJob !== c.job.job_id) { S.runningJob = c.job.job_id; S.jobSeen = c.job.job_id; }
     }
     renderAll();
-    if (firstLoad) { fetchCandles(); }
+    if (firstLoad || followed) { fetchCandles(); fetchViewport(); }
     return firstLoad;
   }
 
@@ -252,17 +270,39 @@
     } catch (e) { S.sseConnected = false; }
   }
 
+  // One candles request at a time. A workspace switch while a request is in flight queues one more
+  // call for the newest symbol/timeframe; a response for a workspace that is no longer current is dropped.
   async function fetchCandles() {
-    if (!S.symbol || S.fetchingCandles) return;
+    if (!S.symbol || !S.timeframe) return;
+    if (S.fetchingCandles) { S.candlesPending = true; return; }
     S.fetchingCandles = true;
     try {
       const c = await api(`/api/candles?symbol=${encodeURIComponent(S.symbol)}&timeframe=${encodeURIComponent(S.timeframe)}&limit=300&source=auto`);
-      S.candles = c;
-      renderSuper();
+      if (c.symbol === S.symbol && c.timeframe === S.timeframe) {
+        S.candles = c;
+        renderSuper();
+      }
     } catch (err) {
       SuperChart.error("Không tải được dữ liệu nến: " + (err.message || "lỗi"));
     } finally {
       S.fetchingCandles = false;
+      if (S.candlesPending) { S.candlesPending = false; fetchCandles(); }
+    }
+  }
+
+  // GET /api/chart/viewport: the Agent's viewport and AI cursor (read-only). Polled with the same 2 s
+  // cadence as the state stream; one request at a time.
+  async function fetchViewport() {
+    if (S.fetchingViewport) return;
+    S.fetchingViewport = true;
+    try {
+      const v = await api("/api/chart/viewport");
+      S.viewport = v;
+      renderSuper();
+    } catch (err) {
+      // keep the last viewport; the state stream keeps running independently
+    } finally {
+      S.fetchingViewport = false;
     }
   }
 
@@ -318,10 +358,11 @@
   // ------------------------------------------------------------- header
   // Symbol and timeframe are read-only indicators of the Agent's workspace; nothing on the page sets them.
   function renderWorkspace() {
-    const ws = (S.state && S.state.watched) || {};
+    const st = S.state || {};
+    const vp = (st.chart_workspace || {}).viewport || {}, ws = st.watched || {};
     const sym = $("ws-symbol"), tf = $("ws-timeframe");
-    if (sym) sym.textContent = ws.symbol || "—";
-    if (tf) tf.textContent = ws.timeframe || "—";
+    if (sym) sym.textContent = vp.symbol || ws.symbol || "—";
+    if (tf) tf.textContent = vp.timeframe || ws.timeframe || "—";
   }
 
   function renderHeader() {
@@ -503,7 +544,7 @@
   // ------------------------------------------------------------- superchart
   function renderSuper() {
     if (!S.candles) return;
-    SuperChart.render({ c: S.candles, state: S.state, layers: S.layers });
+    SuperChart.render({ c: S.candles, state: S.state, layers: S.layers, viewport: S.viewport });
   }
 
   // ------------------------------------------------------------- brain
@@ -1975,6 +2016,7 @@
     // SSE pushes state; polling stays as automatic fallback when the stream is down.
     setInterval(() => { if (!S.sseConnected) fetchState(); }, 2500);
     setInterval(fetchCandles, 6000);
+    setInterval(fetchViewport, 2000);
     setInterval(pollJob, 700);
     setInterval(tickCountdown, 500);
     setInterval(() => { if (S.view === "systems") fetchSystems(); }, 5000);

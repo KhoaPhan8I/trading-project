@@ -83,12 +83,15 @@
     cur = { key, first, n, last: sets.candles[n - 1].time };
     if (!before) {
       keepRange = { from: n - VIEW_BARS, to: n - 1 + RIGHT_OFFSET };
-    } else {
+    } else if (old) {
       // Follow the latest bar only when the viewer was at the right edge; otherwise keep the same bars in view.
       // After a moved window Lightweight Charts v5 does both by itself, so only an added or grown window sets a range.
       const wasRight = before.to >= old.n - 1 + RIGHT_OFFSET - 2;
       const shift = wasRight ? n - old.n : slide > 0 ? slide : 0;
       keepRange = shift ? { from: before.from + shift, to: before.to + shift } : null;
+    } else {
+      // Another symbol/timeframe: the workspace switch resets the view to the latest bars.
+      keepRange = { from: n - VIEW_BARS, to: n - 1 + RIGHT_OFFSET };
     }
     if (keepRange) ts.setVisibleLogicalRange(keepRange);
     if (!pending) { pending = true; requestAnimationFrame(verifyRange); }
