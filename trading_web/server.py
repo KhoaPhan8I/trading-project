@@ -19,6 +19,7 @@ from typing import Any, Dict, Optional, Tuple
 from urllib.parse import parse_qs, urlparse
 
 from .app import APP_NAME, APP_VERSION, TradingWebApp, load_config
+from .control_plane import ACTIONS, LEGACY_POST_ROUTES
 
 _MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
 _STATIC_DIR = os.path.join(_MODULE_DIR, "static")
@@ -101,6 +102,20 @@ class TradingWebHandler(BaseHTTPRequestHandler):
             "error": "only_view_enforced",
             "message": "SuperChart is strictly Only View for external HTTP clients; chart mutations are restricted to AgentChartController.",
         })
+
+    def _reject_viewer_write(self, path: str) -> None:
+        """Only View: every non-GET route outside the control plane is read-only for HTTP clients."""
+        self._json(403, {
+            "ok": False, "error": "viewer_read_only",
+            "message": "Only View: HTTP clients are read-only outside the control plane; "
+                       "state changes go through POST /api/control/<action> with a confirmation.",
+            "control_path": f"/api/control/{LEGACY_POST_ROUTES[path]}" if path in LEGACY_POST_ROUTES else None,
+        })
+
+    def _control_host_ok(self) -> bool:
+        """The control plane answers loopback clients only (a rebound DNS name never gets here as Host)."""
+        host = (self.headers.get("Host") or "").split(":")[0].strip("[]").lower()
+        return host in ("127.0.0.1", "localhost", "::1")
 
     def _read_json(self) -> Optional[Dict[str, Any]]:
         try:
@@ -193,11 +208,12 @@ class TradingWebHandler(BaseHTTPRequestHandler):
                 return
             if path == "/api/state":
                 if "symbol" in query or "timeframe" in query:
-                    upd = {k: query[k] for k in ("symbol", "timeframe") if k in query}
-                    code, res = self.app.update_config(upd)
-                    if code != 200:
-                        self._json(code, res)
-                        return
+                    self._json(403, {
+                        "ok": False, "error": "viewer_read_only",
+                        "message": "GET /api/state is read-only; the workspace follows the Agent (chart_workspace). "
+                                   "Control plane: POST /api/control/workspace.",
+                    })
+                    return
                 self._json(200, self.app.get_state())
                 return
             if path == "/api/candles":
@@ -312,6 +328,20 @@ class TradingWebHandler(BaseHTTPRequestHandler):
                 code, res = self.app.get_chart_viewport()
                 self._json(code, res)
                 return
+            if path == "/api/control/status":
+                self._json(200, self.app.control.view())
+                return
+            if path == "/api/control/risk_limits":
+                self._json(200, {"ok": True, "limits": self.app.control.risk_limits()})
+                return
+            if path == "/api/control/audit":
+                try:
+                    limit = int(query.get("limit") or 50)
+                except ValueError:
+                    limit = 50
+                events = self.app.control.audit.tail(max(1, min(limit, 1000)))
+                self._json(200, {"ok": True, "events": events, "count": len(events)})
+                return
             if path.startswith("/api/"):
                 self._error(404, f"unknown endpoint: {path}")
                 return
@@ -328,86 +358,31 @@ class TradingWebHandler(BaseHTTPRequestHandler):
             self._drain_body_safely()
             self._reject_chart_mutation()
             return
+        if not path.startswith("/api/control/"):
+            self._drain_body_safely()
+            if path in LEGACY_POST_ROUTES:
+                self._reject_viewer_write(path)
+            elif path.startswith("/api/"):
+                self._error(404, f"unknown endpoint: {path}")
+            else:
+                self._error(405, "method not allowed")
+            return
+        if not self._control_host_ok():
+            self._drain_body_safely()
+            self._error(403, "control plane answers loopback clients only")
+            return
+        action = path[len("/api/control/"):]
         try:
             body = self._read_json()
         except ValueError as exc:
             self._error(400, str(exc))
             return
+        if action not in ACTIONS:
+            self._error(404, f"unknown control action: {action}")
+            return
         try:
-            if path == "/api/council/run":
-                code, res = self.app.run_council_async(
-                    symbol=(body or {}).get("symbol"), timeframe=(body or {}).get("timeframe"),
-                    source=(body or {}).get("source") or "auto")
-                self._json(code, res)
-                return
-            if path == "/api/ask":
-                code, res = self.app.ask_async(body or {})
-                self._json(code, res)
-                return
-            if path == "/api/auto":
-                code, res = self.app.set_auto(body or {})
-                self._json(code, res)
-                return
-            if path == "/api/mode":
-                code, res = self.app.set_mode(body or {})
-                self._json(code, res)
-                return
-            if path == "/api/live/arm":
-                code, res = self.app.arm_live_execution(body or {})
-                self._json(code, res)
-                return
-            if path == "/api/live/disarm":
-                code, res = self.app.disarm_live_execution(body or {})
-                self._json(code, res)
-                return
-            if path in ("/api/live/order", "/api/live/close", "/api/live/close_all"):
-                payload = dict(body or {})
-                if not payload.get("token"):
-                    hdr = self.headers.get("X-Live-Token")
-                    if hdr:
-                        payload["token"] = hdr
-                if path == "/api/live/order":
-                    code, res = self.app.live_order(payload)
-                elif path == "/api/live/close":
-                    code, res = self.app.live_close(payload)
-                else:
-                    code, res = self.app.live_close_all(payload)
-                self._json(code, res)
-                return
-            if path == "/api/config":
-                code, res = self.app.update_config(body or {})
-                self._json(code, res)
-                return
-            if path == "/api/paper/order":
-                code, res = self.app.open_paper_order(body or {})
-                self._json(code, res)
-                return
-            if path == "/api/paper/close":
-                code, res = self.app.close_paper_position(body or {})
-                self._json(code, res)
-                return
-            if path == "/api/paper/reset":
-                code, res = self.app.reset_paper(body or {})
-                self._json(code, res)
-                return
-            if path == "/api/evolution/cycle":
-                self._json(200, self.app.run_evolution_cycle())
-                return
-            if path == "/api/evolution/reflect":
-                self._json(200, self.app.trigger_evolution_reflection())
-                return
-            if path in ("/api/live/auto/arm", "/api/live/auto-arm"):
-                code, res = self.app.arm_live_auto(body or {})
-                self._json(code, res)
-                return
-            if path in ("/api/live/auto/disarm", "/api/live/auto-disarm"):
-                code, res = self.app.disarm_live_auto(body or {})
-                self._json(code, res)
-                return
-            if path.startswith("/api/"):
-                self._error(404, f"unknown endpoint: {path}")
-                return
-            self._error(405, "method not allowed")
+            code, res = self.app.control.handle(action, body or {}, self.headers.get("X-Control-Who") or "")
+            self._json(code, res)
         except Exception as exc:  # noqa: BLE001
             traceback.print_exc()
             self._error(500, f"{type(exc).__name__}: {exc}"[:300])

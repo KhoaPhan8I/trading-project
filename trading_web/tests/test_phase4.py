@@ -28,6 +28,7 @@ from trading_web.live_broker import evaluate_live_order  # noqa: E402
 from trading_web.onchart_bridge import council, risk  # noqa: E402
 from trading_web.onchart_bridge.memory import MemoryStore  # noqa: E402
 from trading_web.server import make_server  # noqa: E402
+from trading_web.tests.control_helpers import CONTROL_HEADERS, as_control  # noqa: E402
 from trading_web.tests.test_phase2 import MockBroker, Phase2FCC  # noqa: E402
 from trading_web.tests.test_trading_web import FakeExisting  # noqa: E402
 
@@ -676,10 +677,11 @@ class LiveAutoHttpTests(LiveAutoBase):
             super().tearDown()
 
     def _req(self, method, path, body=None, expect=200):
+        path, body = as_control(path, body) if method == "POST" else (path, body)
         url = f"http://127.0.0.1:{self.port}{path}"
         data = json.dumps(body).encode("utf-8") if body is not None else None
         req = urllib.request.Request(url, data=data, method=method,
-                                     headers={"Content-Type": "application/json"} if data is not None else {})
+                                     headers={"Content-Type": "application/json", **CONTROL_HEADERS} if data is not None else {})
         try:
             with _OPENER.open(req, timeout=15) as r:
                 txt = r.read().decode("utf-8", errors="replace")

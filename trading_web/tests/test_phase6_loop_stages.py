@@ -198,15 +198,17 @@ class LoopStageTests(LoopStageBase):
 
     def test_paused_loop_blocks_every_new_order_and_survives_restart(self):
         self.app.loop.set_state("PAUSED", "operator pause")
+        calls = len(self.client.calls)
         res = self._run()
         evs = self._stage_events(res["cycle_id"])
-        risk = evs[LOOP_STAGES.index("RISK_CHECK")]
-        self.assertEqual(risk["outcome"], "blocked")
-        self.assertIn("loop_state:PAUSED", risk["meta"]["block_reasons"])
-        self.assertEqual(evs[LOOP_STAGES.index("EXECUTE")]["outcome"], "blocked")
+        # PAUSED is the control plane's hold (Deliverable 7): no stage runs, no model call, no order.
+        self.assertEqual({e["outcome"] for e in evs}, {"skipped"})
+        self.assertTrue(all(e["meta"]["reason"] == "cycle_paused:paused" for e in evs), evs)
+        self.assertEqual(res["paused"], "paused")
+        self.assertEqual(len(self.client.calls), calls)  # zero model calls
+        self.assertIsNone(res["verdict"])
         self.assertEqual(self.app.paper.state["positions"], [])
         self.assertFalse(res["execution"]["opened"])
-        self.assertEqual(res["execution"]["note"], "loop PAUSED — không vào lệnh mới")
         self.assertEqual(self.app.get_state()["loop"]["state"], "PAUSED")
         self.assertTrue(os.path.isfile(os.path.join(self.tmp, "loop_state.json")))
         app2 = self.make_app()

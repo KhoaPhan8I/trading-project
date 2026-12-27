@@ -18,8 +18,9 @@ import math
 
 from . import advisor, evolution, live_auto, paper as paper_mod, performance, structure, systems_view
 from .agent_activity import AgentChartController
-from .agent_loop import LOOP_STAGES, AgentLoop
+from .agent_loop import HOLD_STATES, LOOP_STAGES, AgentLoop
 from .chart_registry import VALID_KINDS as CHART_VALID_KINDS, VALID_STATES as CHART_VALID_STATES, ChartObjectRegistry
+from .control_plane import ControlPlane
 from .existing_systems import ExistingSystems
 from .live_broker import LiveAuditLog, LiveBroker, evaluate_live_order
 from .market import MarketService, TF_SECONDS
@@ -226,6 +227,7 @@ class TradingWebApp:
             clock=self.clock,
         )
         self.loop = AgentLoop(self)
+        self.control = ControlPlane(self)
         self._scheduler: Optional[threading.Thread] = None
         if start_scheduler:
             self._scheduler = threading.Thread(target=self._scheduler_loop, name="tw-auto-cycle", daemon=True)
@@ -420,10 +422,14 @@ class TradingWebApp:
             stale_info = {}
         stale_info = stale_info or {}
         market_stale = bool(stale_info.get("market_stale"))
+        loop_state = self.loop.state()["state"]
+        hold_reason = {"EMERGENCY_STOP": "emergency_stop", "PAUSED": "agent_paused"}.get(loop_state)
         return {
             "enabled": bool(ac["enabled"]), "interval_sec": int(ac["interval_sec"]),
             "symbols": list(ac.get("symbols") or []), "effective_symbols": self._auto_symbols(),
             "auto_execute": bool(ac.get("auto_execute", True)),
+            "agent_paused": loop_state == "PAUSED",
+            "emergency_stop": loop_state == "EMERGENCY_STOP",
             "next_cycle_at": nxt,
             "next_cycle_at_iso": _iso(nxt) if nxt else None,
             "remaining_sec": max(0, int(round(nxt - now))) if (ac["enabled"] and nxt) else None,
@@ -446,8 +452,8 @@ class TradingWebApp:
             "stale_limit_sec": stale_info.get("stale_limit_sec"),
             "stale_bars": stale_info.get("stale_bars"),
             "max_stale_bars": stale_info.get("max_stale_bars"),
-            "auto_paused": bool(ac["enabled"] and market_stale),
-            "paused_reason": "market_stale" if market_stale else None,
+            "auto_paused": bool(ac["enabled"] and (market_stale or hold_reason)),
+            "paused_reason": hold_reason or ("market_stale" if market_stale else None),
             "min_interval_sec": AUTO_MIN_INTERVAL, "max_interval_sec": AUTO_MAX_INTERVAL,
         }
 
@@ -708,6 +714,9 @@ class TradingWebApp:
             elif origin == "strategy":
                 text = f"Chiến lược ({(meta or {}).get('rule')}) → đóng PAPER {result}"
                 level = "outcome"
+            elif origin == "emergency":
+                text = f"EMERGENCY STOP → đóng PAPER {result}"
+                level = "warn"
             else:
                 text = (f"PAPER đóng {t['symbol']} {t['side']} {t['lot']} @ {t['exit']} → {t['outcome']} "
                         f"{t['pnl']:+.2f} ({t['exit_reason']})")
@@ -753,6 +762,7 @@ class TradingWebApp:
             "auto": self._auto_view(self.clock()),
             "live_session_armed": self._live_session_armed(),
             "live_auto": self.live_auto_status(),
+            "control": self.control.status(),
             "evolution": {"enabled": bool(getattr(self.evolution, "enabled", True)),
                           "generation": int(getattr(self.evolution, "state", {}).get("generation") or 0)}
             if getattr(self, "evolution", None) is not None else None,
@@ -937,6 +947,9 @@ class TradingWebApp:
         err = self._validate_symbol_tf(symbol, tf)
         if err:
             return 400, {"ok": False, "error": err}
+        held = self.loop.state()["state"]
+        if held in HOLD_STATES:
+            return 409, {"ok": False, "error": f"agent is {held} — no council cycle", "loop_state": held}
         now = self.clock()
         with self._lock:
             for j in self._jobs.values():
@@ -1667,6 +1680,10 @@ class TradingWebApp:
             self._live_auto_block("mode_not_live", {"symbol": symbol, "action": action, "mode": self.mode})
             out["note"] = "không ở chế độ LIVE — không gửi lệnh thật"
             return out
+        if self.control.emergency_stopped():
+            self._live_auto_block("emergency_stop", {"symbol": symbol, "action": action})
+            out.update({"emergency_stop": True, "note": "EMERGENCY STOP đang bật — không gửi lệnh thật"})
+            return out
         st = self._refresh_live_auto_state(now=now, audit=True)
         today = live_auto.day_str(now)
         if st.get("circuit_open") and st.get("circuit_date") == today:
@@ -1908,6 +1925,9 @@ class TradingWebApp:
         try:
             if getattr(self, "evolution", None) is None:
                 return {"enabled": False}
+            held = self.loop.state()["state"]
+            if held in HOLD_STATES:
+                return {"enabled": True, "held": held}
             return self.evolution.tick(now=now)
         except Exception as exc:  # noqa: BLE001
             self._log("error", f"evolution tick error: {type(exc).__name__}: {exc}"[:300])
@@ -2154,6 +2174,9 @@ class TradingWebApp:
             tp = float(payload.get("tp") or 0.0)
         except (TypeError, ValueError):
             return 400, {"ok": False, "error": "volume/sl/tp không hợp lệ"}
+        if self.control.emergency_stopped():
+            self.live_audit.append("order_rejected_emergency_stop", {"symbol": symbol, "side": side})
+            return 409, {"ok": False, "error": "EMERGENCY STOP đang bật — không gửi lệnh mới", "emergency_stop": True}
         snap = self.live_broker.snapshot(force=True)
         if not snap.get("ok") or not isinstance(snap.get("account"), dict):
             self.live_audit.append("order_rejected_broker", {"symbol": symbol, "error": snap.get("error")})
@@ -2339,6 +2362,9 @@ class TradingWebApp:
         result: Dict[str, Any] = {"ran": False, "launched": [], "skipped": None, "now": now}
         if not enabled or not due:
             return result
+        held = self.loop.state()["state"]
+        if held in HOLD_STATES:
+            return {**result, "skipped": f"agent_{held.lower()}", "paused_reason": held.lower()}
         if cool and now < cool:
             result["skipped"] = f"cooldown {int(cool - now)}s"
             return result
@@ -2536,6 +2562,7 @@ class TradingWebApp:
         if (payload or {}).get("confirm") is not True:
             return 400, {"ok": False, "error": "reset yêu cầu confirm=true"}
         res = self.paper.reset()
+        self.control.reapply()
         self.memory.record_event("warn", "Đặt lại tài khoản PAPER về số dư ban đầu")
         return 200, {"ok": True, **res}
 
@@ -2758,6 +2785,7 @@ class TradingWebApp:
             "evolution": evolution_info,
             "auto": auto_block,
             "loop": self._loop_view(),
+            "control": {**self.control.status(), "risk_limits": self.control.risk_limits()},
             "market_stale": bool(stale_info.get("market_stale")),
             "last_bar_time": stale_info.get("last_bar_time"),
             "last_bar_time_iso": stale_info.get("last_bar_time_iso"),

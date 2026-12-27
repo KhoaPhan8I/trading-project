@@ -28,6 +28,7 @@ from trading_web.market import MarketService, generate_demo_bars  # noqa: E402
 from trading_web.onchart_bridge import council, indicators, risk, schema  # noqa: E402
 from trading_web.paper import PaperBroker  # noqa: E402
 from trading_web.server import make_server  # noqa: E402
+from trading_web.tests.control_helpers import CONTROL_HEADERS, as_control  # noqa: E402
 
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
@@ -615,9 +616,10 @@ class HttpEndpointTests(AppTestCase):
             return exc.read().decode("utf-8", errors="replace")
 
     def _post(self, path, payload, expect=200):
+        path, payload = as_control(path, payload)
         data = json.dumps(payload).encode("utf-8")
         req = urllib.request.Request(f"http://127.0.0.1:{self.port}{path}", data=data, method="POST",
-                                     headers={"Content-Type": "application/json"})
+                                     headers={"Content-Type": "application/json", **CONTROL_HEADERS})
         try:
             with _OPENER.open(req, timeout=15) as r:
                 body = r.read().decode("utf-8", errors="replace")

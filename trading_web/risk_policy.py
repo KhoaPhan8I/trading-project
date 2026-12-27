@@ -27,7 +27,7 @@ from __future__ import annotations
 import math
 import threading
 import time
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, timezone
 from typing import Any, Callable, Dict, List, Optional, Sequence, Set, Tuple
 
@@ -387,6 +387,51 @@ class RiskPolicyConfig:
             default_timeframe=str(cfg.get("default_timeframe") or "M5").upper(),
             symbol_whitelist=[str(s) for s in (lcfg.get("symbol_whitelist") or []) if s],
         )
+
+    _BOOL_FIELDS = ("require_tp", "count_pending_in_max_positions", "require_live_broker_spec_in_live_mode")
+    _INT_FIELDS = ("max_open_positions", "max_positions_per_symbol", "max_consecutive_losses")
+    _OTHER_FIELDS = ("max_spread_points_by_symbol", "default_timeframe", "symbol_whitelist")
+
+    @classmethod
+    def with_updates(cls, current: "RiskPolicyConfig", updates: Dict[str, Any]) -> "RiskPolicyConfig":
+        """``current`` with ``updates`` applied; ``ValueError`` names the first invalid limit.
+
+        Used by the control plane: an unknown name, a value of the wrong type, a negative
+        limit, and a per-trade risk above the hard cap (itself at most 1 %) are refused.
+        """
+        names = [f.name for f in fields(cls)]
+        unknown = sorted(str(k) for k in updates if k not in names)
+        if unknown:
+            raise ValueError(f"unknown risk limits: {', '.join(unknown)}")
+        merged: Dict[str, Any] = {n: getattr(current, n) for n in names}
+        merged.update({str(k): v for k, v in updates.items()})
+        for name in cls._BOOL_FIELDS:
+            if not isinstance(merged[name], bool):
+                raise ValueError(f"{name} phải là true/false")
+        for name in cls._INT_FIELDS:
+            v = merged[name]
+            if isinstance(v, bool) or not isinstance(v, int) or v < 1:
+                raise ValueError(f"{name} phải là số nguyên >= 1")
+        for name in names:
+            if name in cls._BOOL_FIELDS or name in cls._INT_FIELDS or name in cls._OTHER_FIELDS:
+                continue
+            v = merged[name]
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v) or v < 0 \
+                    or (name == "default_leverage" and v <= 0):
+                raise ValueError(f"{name} phải là số >= 0")
+        if not isinstance(merged["max_spread_points_by_symbol"], dict):
+            raise ValueError("max_spread_points_by_symbol phải là object {symbol: points}")
+        if not isinstance(merged["symbol_whitelist"], list):
+            raise ValueError("symbol_whitelist phải là mảng")
+        merged["default_timeframe"] = str(merged["default_timeframe"] or "").strip().upper()
+        if not merged["default_timeframe"]:
+            raise ValueError("default_timeframe không được rỗng")
+        new = cls(**merged)
+        if new.hard_max_risk_pct > 1.0:
+            raise ValueError("hard_max_risk_pct không được vượt 1.0")
+        if new.max_risk_per_trade_pct > new.hard_max_risk_pct:
+            raise ValueError("max_risk_per_trade_pct không được vượt hard_max_risk_pct")
+        return new
 
 
 @dataclass

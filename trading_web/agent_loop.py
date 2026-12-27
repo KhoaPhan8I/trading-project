@@ -25,6 +25,8 @@ LOOP_STAGES = (
 )
 # RUNNING acts freely; every other state blocks new orders and Agent-initiated closes.
 LOOP_STATES = ("RUNNING", "PAUSED", "EMERGENCY_STOP", "SAFE_LOCK")
+# Operator holds set through the control plane: a held loop runs no stage at all.
+HOLD_STATES = ("PAUSED", "EMERGENCY_STOP")
 CONFLUENCE_TF = "H1"
 # Agent-side exits only: SL/TP are enforced by the broker, a council HOLD never closes a position.
 # CLOSE exits on a policy gate (these two account-level gates) or on the structure rule below.
@@ -99,7 +101,8 @@ class AgentLoop:
         stages: Dict[str, str] = {}
         meta: Dict[str, Dict[str, Any]] = {}
         with self._cycle_lock:
-            paused: Optional[str] = None
+            held = self.state()["state"]
+            paused: Optional[str] = held.lower() if held in HOLD_STATES else None
             for stage in LOOP_STAGES:
                 m: Dict[str, Any] = {}
                 if paused is not None:
@@ -113,7 +116,8 @@ class AgentLoop:
                         outcome, m = "error", {"error": ctx["error"]}
                         paused = f"{stage.lower()}_error"
                         traceback.print_exc()
-                        self.set_state("SAFE_LOCK", f"{stage}: {ctx['error']}")
+                        if self.state()["state"] not in HOLD_STATES:
+                            self.set_state("SAFE_LOCK", f"{stage}: {ctx['error']}")
                 self._emit(ctx, stage, outcome, m)
                 stages[stage], meta[stage] = outcome, m
             self.cycles_completed += 1
