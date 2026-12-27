@@ -95,7 +95,7 @@
 
   OK (skipped=2)
   ```
-  (the 2 skips are pre-existing conditional skips: `dca-bot dir not present`, MT5 read-only probe smoke test.)
+  (the 2 skips are pre-existing `LiveSmokeTests` in `test_trading_web.py`, skipped because `TRADING_WEB_LIVE_SMOKE` is unset; this note first named the wrong tests and was corrected at Deliverable 7.)
 - Not done here: Deliverable 4 changes the CLOSE stage (a council HOLD still closes positions as `COUNCIL_HOLD` today); Deliverable 6 moves `performance` to the ledger; Deliverable 7 moves `/api/paper/*`, `/api/auto`, `/api/mode`, `/api/live/*` behind the control plane.
 
 ## Deliverable 4 — Position management and exits (audit lead 2)
@@ -120,7 +120,7 @@
 
   OK (skipped=2)
   ```
-  (the 2 skips are the pre-existing conditional skips: `dca-bot dir not present`, MT5 read-only probe smoke test). The new module was then re-run twice more: `Ran 10 tests in 75.579s` / `OK` and `Ran 10 tests in 75.413s` / `OK`.
+  (the 2 skips are the pre-existing `LiveSmokeTests` in `test_trading_web.py`, skipped because `TRADING_WEB_LIVE_SMOKE` is unset; this note first named the wrong tests and was corrected at Deliverable 7.). The new module was then re-run twice more: `Ran 10 tests in 75.579s` / `OK` and `Ran 10 tests in 75.413s` / `OK`.
 - Not done here: Deliverable 5 (freshness on the traded symbol), 6 (performance from the ledger), 7 (Only View audit + control plane), 8 (failure safety), 9 (docs).
 
 ## Deliverable 5 — Per-symbol data freshness (audit lead 1)
@@ -142,7 +142,7 @@
 
   OK (skipped=2)
   ```
-  (the 2 skips are the pre-existing conditional skips: `dca-bot dir not present`, MT5 read-only probe smoke test).
+  (the 2 skips are the pre-existing `LiveSmokeTests` in `test_trading_web.py`, skipped because `TRADING_WEB_LIVE_SMOKE` is unset; this note first named the wrong tests and was corrected at Deliverable 7.).
 - Not done here: Deliverable 6 (performance from the ledger), 7 (Only View audit + control plane), 8 (failure safety), 9 (docs).
 
 ## Deliverable 6 — Metrics from the persistent ledger (audit lead 3)
@@ -164,3 +164,119 @@
   OK (skipped=2)
   ```
 - Not done here: Deliverable 7 (Only View audit + control plane), 8 (failure safety), 9 (docs).
+
+## Deliverable 7 — Only View audit and protected control plane
+
+- **Status: Implemented / Tested / Simulated / Connected. Not production ready (the control plane has no authentication beyond loopback + a required header + the confirm phrase; the legacy static UI's mutating buttons now receive 403 until the renderer is wired to the control plane).** Commit `6568ca3`.
+- Model: the Agent acts in process (`AgentChartController`, `IndependentRiskPolicy`, `ExecutionEngine`) and never uses HTTP. HTTP has two callers: the human viewer (GET only) and the control plane (`/api/control/*`, explicit server-side confirmation per action).
+- Route / permission table (every route of the app; "viewer" = any HTTP client; each row is exercised by `test_phase6_control_plane.py`):
+
+| Method | Path | Who may call it | What a viewer gets |
+|---|---|---|---|
+| GET | `/`, `/index.html`, `/static/*` | viewer | 200 static files (HEAD also serves these) |
+| GET | `/favicon.ico` | viewer | 204 |
+| GET | `/api/health` | viewer | 200, now with a `control` block |
+| GET | `/api/stream` | viewer | 200 SSE state stream |
+| GET | `/api/structure`, `/api/candles`, `/api/watchlist` | viewer | 200 |
+| GET | `/api/state` | viewer, read-only | 200; with a `symbol` or `timeframe` query → 403 `viewer_read_only` (the workspace is the Agent's) |
+| GET | `/api/ask/history`, `/api/ask/status` | viewer | 200 (404 unknown job) |
+| GET | `/api/council/latest`, `/api/council/status`, `/api/council/history` | viewer | 200 (404 unknown job) |
+| GET | `/api/auto` | viewer | 200 |
+| GET | `/api/live/status`, `/api/live/positions`, `/api/live/audit` | viewer | 200 through the read-only MT5 adapter |
+| GET | `/api/live/auto`, `/api/live/auto/status`, `/api/live/auto-status` | viewer | 200 |
+| GET | `/api/decisions/<id>` | viewer | 200 (404 unknown id) |
+| GET | `/api/journal`, `/api/journal.csv`, `/api/systems`, `/api/evolution` | viewer | 200 |
+| GET | `/api/chart/objects`, `/api/chart/activity`, `/api/chart/viewport` | viewer | 200 |
+| GET | `/api/control/status`, `/api/control/risk_limits`, `/api/control/audit?limit=` | viewer (read side of the control plane) | 200 |
+| GET | any other path | nobody | 404 |
+| POST | `/api/auto`, `/api/mode`, `/api/config`, `/api/council/run`, `/api/ask`, `/api/paper/order`, `/api/paper/close`, `/api/paper/reset`, `/api/evolution/cycle`, `/api/evolution/reflect` | nobody (legacy routes) | 403 `viewer_read_only` + `control_path` naming the replacement |
+| POST | `/api/live/arm`, `/api/live/disarm`, `/api/live/order`, `/api/live/close`, `/api/live/close_all`, `/api/live/auto/arm`, `/api/live/auto-arm`, `/api/live/auto/disarm`, `/api/live/auto-disarm` | nobody (legacy routes) | 403 `viewer_read_only` + `control_path` |
+| POST, PUT, PATCH, DELETE | `/api/chart`, `/api/chart/*` | nobody | 403 `only_view_enforced` (unchanged) |
+| PUT, PATCH, DELETE | any other path, including `/api/control/*` | nobody | 405 |
+| POST | unknown `/api/*` | nobody | 404 |
+| OPTIONS | any path | nobody | 501 — no CORS preflight is ever approved |
+
+  Control plane (`POST /api/control/<action>`; every row needs the `X-Control-Who` header and `confirm` equal to the phrase; POSTs with a non-loopback `Host` header get 403 before any action):
+
+| Action | Confirm phrase | Extra gate inside the app | Body |
+|---|---|---|---|
+| `pause` / `resume` | `PAUSE` / `RESUME` | refused (409) while `EMERGENCY_STOP` is in force | `reason` (optional) |
+| `emergency_stop` | `EMERGENCY_STOP` | — | `reason`; `close_positions: true` closes open PAPER positions through the engine (other modes: skipped with a note) |
+| `emergency_release` | `EMERGENCY_RELEASE` | refused (409) when no stop is in force | — |
+| `risk_limits` | `SET_RISK_LIMITS` | validated by `RiskPolicyConfig.with_updates` (400 on any invalid name, type, negative, or a value above its cap) | `limits` object |
+| `live/arm` / `live/disarm` | `ARM_LIVE` / `DISARM_LIVE` | the existing LIVE gate: 403 when live execution is disabled or the mode is not LIVE; `confirm_live`, `confirm_risk` and `confirm_phrase` ("XAC NHAN LIVE") required (400) | unchanged |
+| `live/auto/arm` / `live/auto/disarm` | `ARM_LIVE_AUTO` / `DISARM_LIVE_AUTO` | the existing LIVE AUTO gate (`confirm_auto_risk`, `confirm_phrase`) | unchanged |
+| `live/order`, `live/close` | `LIVE_ORDER` / `LIVE_CLOSE` | session token; **new: refused (409, `order_rejected_emergency_stop` audit event) while the emergency stop is in force** | unchanged |
+| `live/close_all` | `LIVE_CLOSE_ALL` | session token (the control plane sets the legacy `confirm: true` after its own phrase) | unchanged |
+| `auto`, `mode`, `workspace` | `SET_AUTO` / `SET_MODE` / `SET_WORKSPACE` | `mode` keeps the LIVE confirm phrase; `workspace` is the only way to change the symbol / timeframe the Agent works on | unchanged |
+| `council/run`, `ask` | `RUN_COUNCIL` / `ASK` | `council/run` refused (409) while paused or stopped | unchanged |
+| `paper/order`, `paper/close`, `paper/reset` | `PAPER_ORDER` / `PAPER_CLOSE` / `PAPER_RESET` | orders go through the independent policy, so the emergency gate applies; `paper/reset` re-applies saved limits and the stop | unchanged |
+| `evolution/cycle`, `evolution/reflect` | `EVOLUTION_CYCLE` / `EVOLUTION_REFLECT` | — | — |
+| unknown action | — | 404 | — |
+
+- Changes:
+  - `trading_web/control_plane.py` (new): `ControlPlane.handle(action, body, who)` — `who` comes from the `X-Control-Who` header only (400 `who_required` without it; a custom header cannot be sent cross-origin without the CORS preflight this server never approves), 403 `confirmation_required` (with `required_confirm`) unless `confirm` equals the action's phrase, then the handler; **every attempt (accepted or refused) is appended to `control_audit.jsonl` in the state dir** with `who`, `ts`, `request`, `status`, `ok`, `result` (phrases and session tokens are redacted). `ACTIONS` maps the 22 actions to phrases and handlers; `LEGACY_POST_ROUTES` maps the 19 legacy POST paths to their action. Operator state: pause / resume, emergency stop (the policy gate is activated **first**, then the loop state, so every new order is rejected whatever happens next), emergency release, risk limits (validated, applied to `paper.policy.config`, persisted to `control_limits.json`, re-applied on restart and after `paper/reset` by `reapply()`). Each operator action is also emitted to the activity feed as a `LOOP_STAGE` event with stage `RISK_CHECK` and outcome `agent_paused` / `agent_resumed` / `emergency_stop` / `emergency_released`. `status()` feeds the `control` block of `/api/state`, `/api/health` and `GET /api/control/status`.
+  - `trading_web/server.py`: `do_POST` refuses everything outside `/api/control/*` — legacy POST routes 403 `viewer_read_only` (with `control_path`), unknown `/api/*` 404, other paths 405; `/api/chart*` keeps 403 `only_view_enforced`; PUT/PATCH/DELETE 405 everywhere else. `GET /api/state?symbol=…|timeframe=…` → 403 `viewer_read_only`. New GETs: `/api/control/status`, `/api/control/risk_limits`, `/api/control/audit?limit=` (default 50, max 1000). `/api/control/*` POSTs with a non-loopback `Host` header are refused (DNS-rebinding guard). The unused `X-Live-Token` header fallback is removed (the token goes in the body; no caller used the header).
+  - `trading_web/agent_loop.py`: `HOLD_STATES = ("PAUSED", "EMERGENCY_STOP")`. A held loop runs **no stage**: all eleven stages are `skipped` with `{"reason": "cycle_paused:<state>"}`, no model call, no order. A stage exception no longer overrides an operator hold with `SAFE_LOCK`. The `loop_state` blocker inside `_stage_risk_check` stays as the backstop for a hold that arrives mid-cycle (tested).
+  - `trading_web/app.py`: `self.control = ControlPlane(self)`; `/api/state` gets a `control` block (`loop_state`, `agent_paused`, `emergency_stop`, `emergency_stop_reason`, `circuit_breaker_open`, `live_trading_armed`, `mode`, `risk_limits`), `/api/health` the same without `risk_limits`; `auto.agent_paused`, `auto.emergency_stop`, `auto.paused_reason` (`agent_paused` / `emergency_stop` / `market_stale`); `_auto_tick` returns `{"ran": false, "launched": [], "skipped": "agent_paused" | "agent_emergency_stop", "paused_reason": …}` on a hold without touching `next_cycle_at`; `run_council_async` → 409 on a hold; `_evolution_tick` → `{"enabled": true, "held": …}` on a hold; emergency closes are delivered with origin `emergency` (warn-level journal line); **emergency stop on the LIVE paths**: `live_order` → 409 `order_rejected_emergency_stop` and `_process_live_auto_verdict` → `live_auto_blocked emergency_stop`, both before any broker call (`control.emergency_stopped()`).
+  - `trading_web/risk_policy.py`: `RiskPolicyConfig.with_updates(current, updates)` — merges a partial update into a config and refuses unknown names, wrong types, negatives, non-positive integers, bools for numbers, an empty `default_timeframe`, non-dict / non-list containers, `hard_max_risk_pct > 1.0` and `max_risk_per_trade_pct > hard_max_risk_pct`.
+  - Tests: `trading_web/tests/control_helpers.py` (new, `as_control` + `CONTROL_HEADERS`) and the HTTP helpers of `test_trading_web.py`, `test_phase2.py`, `test_phase3.py`, `test_phase4.py` now send the legacy POST bodies through `/api/control/<action>` with the phrase and the who header (test bodies unchanged). `test_phase6_loop_stages.py::test_paused_loop_blocks_every_new_order_and_survives_restart` **updated**: `PAUSED` used to let the cycle run the council and block only at RISK_CHECK; it is now the control plane's hold, so the test asserts that all stages are `skipped`, no model call is made and no order exists, plus the unchanged restart / resume checks. Its former mid-flow assertions (`loop_state:PAUSED` blocker, `loop PAUSED — không vào lệnh mới`) moved to the new `test_pause_arriving_mid_cycle_still_blocks_the_order`.
+- Audit record: `<state_dir>/control_audit.jsonl`, one row per attempt: `{"id": "au_…", "ts": <iso>, "event": <action>, "data": {"who", "request", "status", "ok", "result"}}`; read with `GET /api/control/audit?limit=N` (newest last). Risk limits: `<state_dir>/control_limits.json`.
+- Manual dev-server run (observed 2026-12-27). Started by hand from the worktree with a temporary state dir and a free port (never 8788 / 8789): `python -m trading_web.server --host 127.0.0.1 --port 20760 --state-dir <worktree>\.scratch\d7_devstate --source demo --no-scheduler`; the server banner printed `Mở trình duyệt: http://127.0.0.1:20760`, `Chế độ mặc định: PAPER (mô phỏng) · LIVE read-only cần xác nhận kép` and the temp state dir. Calls were made with `curl.exe --noproxy "*"` through a small driver that only launches the server, calls curl and trims each answer to the keys shown (full capture kept locally in `.scratch/d7_devserver_run.log`); the server process was terminated and the temp state dir removed afterwards (both checked). Read endpoints:
+  ```
+  GET /api/health                → 200 {"ok": true, "mode": "PAPER", "live_execution_enabled": false, "control": {"loop_state": {"state": "RUNNING", "reason": null, "updated_at": null}, "agent_paused": false, "emergency_stop": false, "emergency_stop_reason": null, "circuit_breaker_open": false, "live_trading_armed": false, "mode": "PAPER"}}
+  GET /api/state                 → 200 {"ok": true, "mode": "PAPER", "watched": {"symbol": "XAUUSDc", "timeframe": "M5"}, "loop": {"state": "RUNNING", "reason": null, "updated_at": null, "cycles_completed": 0, "stages": ["OBSERVE", "ANALYZE", "FORM_HYPOTHESIS", "VALIDATE", "RISK_CHECK", "EXECUTE", "MONITOR", "ADAPT", "CLOSE", "EVALUATE", "LEARN"]}, "control": {"loop_state": {"state": "RUNNING", …}, "agent_paused": false, "emergency_stop": false, "emergency_stop_reason": null, "circuit_breaker_open": false, "live_trading_armed": false, "mode": "PAPER", "risk_limits": {"max_risk_per_trade_pct": 0.5, "hard_max_risk_pct": 1.0, "min_rr": 1.5, "require_tp": false, "max_lot": 1.0, "max_daily_loss_pct": 3.0, "max_drawdown_pct": 8.0, "max_open_positions": 2, "max_positions_per_symbol": 1, …}}}
+  GET /api/chart/objects         → 200 {"ok": true, "only_view": true, "objects": [], "count": 0, "filters": {"symbol": null, "timeframe": null, "state": null, "kind": null}}
+  GET /api/chart/activity?limit=2 → 200 {"ok": true, "only_view": true, "events": [], "count": 0, "latest_seq": 0}
+  GET /api/control/status        → 200 {"ok": true, "loop_state": {"state": "RUNNING", "reason": null, "updated_at": null}, "agent_paused": false, "emergency_stop": false, "live_trading_armed": false, "live_execution_enabled": false, "mode": "PAPER", "actions": {"pause": "PAUSE", "emergency_stop": "EMERGENCY_STOP"}}
+  GET /api/control/risk_limits   → 200 {"ok": true, "limits": {"max_risk_per_trade_pct": 0.5, "hard_max_risk_pct": 1.0, "min_rr": 1.5, "max_open_positions": 2, "max_daily_loss_pct": 3.0}}
+  ```
+  Refusals (after all of them `/api/state` still showed `loop_state.state "RUNNING"`, `agent_paused false`, `emergency_stop false`, watched `XAUUSDc M5`, mode `PAPER`):
+  ```
+  POST /api/control/pause  body {} + X-Control-Who: khoa           → 403 {"ok": false, "error": "confirmation_required", "action": "pause", "required_confirm": "PAUSE", "control": {"action": "pause", "who": "khoa", "audit_id": "au_eda0742d62"}}
+  POST /api/control/emergency_stop  body {"confirm":"yes"} + who   → 403 {"ok": false, "error": "confirmation_required", "action": "emergency_stop", "required_confirm": "EMERGENCY_STOP", "control": {"action": "emergency_stop", "who": "khoa", "audit_id": "au_5b80208cf1"}}
+  POST /api/control/pause  body {"confirm":"PAUSE"}, no who header → 400 {"ok": false, "error": "who_required", "message": "control actions must carry the X-Control-Who header", "control": {"action": "pause", "who": "", "audit_id": "au_5e382a4a67"}}
+  POST /api/control/pause  phrase + who, Host: evil.example         → 403 {"ok": false, "error": "control plane answers loopback clients only"}
+  POST /api/mode  body {"mode":"LIVE"}                              → 403 {"ok": false, "error": "viewer_read_only", "message": "Only View: HTTP clients are read-only outside the control plane; state changes go through POST /api/control/<action> with a confirmation.", "control_path": "/api/control/mode"}
+  POST /api/chart/objects  body {"confirm":"PAUSE"}                 → 403 {"ok": false, "error": "only_view_enforced", "message": "SuperChart is strictly Only View for external HTTP clients; chart mutations are restricted to AgentChartController."}
+  GET /api/state?symbol=BTCUSDc                                    → 403 {"ok": false, "error": "viewer_read_only", "message": "GET /api/state is read-only; the workspace follows the Agent (chart_workspace). Control plane: POST /api/control/workspace."}
+  PUT /api/control/pause                                           → 405 {"ok": false, "error": "method not allowed"}
+  ```
+  Accepted actions (each with `X-Control-Who: khoa` and the phrase):
+  ```
+  POST /api/control/pause  {"confirm":"PAUSE","reason":"manual check"}                → 200 {"ok": true, "loop_state": {"state": "PAUSED", "reason": "paused by khoa: manual check", "updated_at": "2026-12-27T00:43:40+00:00"}, "control": {"action": "pause", "who": "khoa", "audit_id": "au_46b8ccfee2"}}
+  GET /api/state (paused)     → "control": {"loop_state": {"state": "PAUSED", "reason": "paused by khoa: manual check", "updated_at": "2026-12-27T00:43:40+00:00"}, "agent_paused": true, "emergency_stop": false}, "auto": {"agent_paused": true, "auto_paused": false, "paused_reason": "agent_paused"}
+  POST /api/control/emergency_stop  {"confirm":"EMERGENCY_STOP","reason":"manual check"} → 200 {"ok": true, "loop_state": {"state": "EMERGENCY_STOP", "reason": "khoa: manual check", "updated_at": "2026-12-27T00:43:41+00:00"}, "closed": [], "note": null, "control": {"action": "emergency_stop", "who": "khoa", "audit_id": "au_506eae3285"}}
+  GET /api/health (stopped)   → "control": {"loop_state": {"state": "EMERGENCY_STOP", "reason": "khoa: manual check", "updated_at": "2026-12-27T00:43:41+00:00"}, "agent_paused": false, "emergency_stop": true, "emergency_stop_reason": "khoa: manual check", "circuit_breaker_open": false, "live_trading_armed": false, "mode": "PAPER"}
+  GET /api/chart/activity?limit=200 → {"seq": 1, "type": "LOOP_STAGE", "stage": "RISK_CHECK", "outcome": "agent_paused", "label": "Agent PAUSED by khoa"}, {"seq": 2, "type": "LOOP_STAGE", "stage": "RISK_CHECK", "outcome": "emergency_stop", "label": "EMERGENCY STOP by khoa: manual check"}
+  POST /api/control/resume  {"confirm":"RESUME"}  (while stopped)                     → 409 {"ok": false, "error": "emergency_stop đang bật — release trước khi resume", "control": {"action": "resume", "who": "khoa", "audit_id": "au_105a2f9d31"}}
+  POST /api/control/emergency_release  {"confirm":"EMERGENCY_RELEASE"}                 → 200 {"ok": true, "loop_state": {"state": "RUNNING", "reason": "emergency released by khoa", "updated_at": "2026-12-27T00:43:41+00:00"}, "control": {"action": "emergency_release", "who": "khoa", "audit_id": "au_4d57b333c4"}}
+  GET /api/control/audit?limit=100 → {"ok": true, "count": 7, "events": [
+    {"id": "au_eda0742d62", "ts": "2026-12-27T00:43:40+00:00", "event": "pause", "data": {"who": "khoa", "status": 403, "ok": false, "request": {}}},
+    {"id": "au_5b80208cf1", "ts": "2026-12-27T00:43:40+00:00", "event": "emergency_stop", "data": {"who": "khoa", "status": 403, "ok": false, "request": {}}},
+    {"id": "au_5e382a4a67", "ts": "2026-12-27T00:43:40+00:00", "event": "pause", "data": {"who": "", "status": 400, "ok": false, "request": {}}},
+    {"id": "au_46b8ccfee2", "ts": "2026-12-27T00:43:41+00:00", "event": "pause", "data": {"who": "khoa", "status": 200, "ok": true, "request": {"reason": "manual check"}}},
+    {"id": "au_506eae3285", "ts": "2026-12-27T00:43:41+00:00", "event": "emergency_stop", "data": {"who": "khoa", "status": 200, "ok": true, "request": {"reason": "manual check"}}},
+    {"id": "au_105a2f9d31", "ts": "2026-12-27T00:43:41+00:00", "event": "resume", "data": {"who": "khoa", "status": 409, "ok": false, "request": {}}},
+    {"id": "au_4d57b333c4", "ts": "2026-12-27T00:43:41+00:00", "event": "emergency_release", "data": {"who": "khoa", "status": 200, "ok": true, "request": {}}}]}
+  ```
+  (Refused rows show `"request": {}` because the phrase is redacted and those bodies carried nothing else.)
+- Tests: `trading_web/tests/test_phase6_control_plane.py` (11 tests; PAPER / simulated data, loopback server on port 0, mock broker for the LIVE rows, no network, no real model call):
+  - `RouteTableTests`: 36 GET rows with their status; a completeness check reads every `/…` literal out of the source of `do_GET` and fails if a route is missing from the table; all 19 legacy POST routes 403 `viewer_read_only` even with the right phrase and who header; chart writes 403 `only_view_enforced` for POST/PUT/PATCH/DELETE; 405 / 404 / 501 rows; `GET /api/state` query 403 and the chart following a `workspace` change; a snapshot of watched symbol, mode, auto cycle, positions, closed trades, loop state, jobs, live audit rows, limits and live token is identical before and after every refused request.
+  - `ControlHoldTests`: pause (403 without phrase, 400 without who, then `PAUSED`: `_auto_tick` launches nothing, `run_council_async` 409, `run_cycle` all skipped, `_evolution_tick` held, `/api/state`, `/api/health`, `/api/control/status` and the feed show the hold, survives `make_app()` reload; `resume` → `RUNNING`, council 202); a pause arriving after ANALYZE still blocks the order at RISK_CHECK; emergency stop (open PAPER position: gate `emergency_stop_and_circuit_breaker` code `emergency_stop`, second order `RISK_REJECTED`, loop `EMERGENCY_STOP`, visible on every read surface, survives reload with the rebuilt policy stopped again, pause/resume 409, `close_positions: true` closes through the engine with `exit_reason "EMERGENCY_STOP"` + `source_mode "PAPER"` in the ledger, chain valid, `CLOSING_POSITION` event with `rule: emergency_stop`; `emergency_release` → `RUNNING`, gate cleared, release again 409); risk limits (13 invalid bodies → 400 with the policy unchanged; valid set → policy, GET and `/api/state` agree; `max_open_positions` enforced by the next order; survives reload and `paper/reset`).
+  - `ControlAuditTests`: every one of the 22 actions × 2 bodies without the phrase → 403 and one audit row each (who, status 403, ok false, `required_confirm`); `who` only from the header; `Host: evil.example` → 403 with no audit row and no state change; accepted pause audited (200, request without `confirm`, result state); handler refusal audited (409); LIVE arm phrases redacted from the audit row; `limit` paging.
+  - `ControlPlaneLiveTests` (`live_execution_enabled`, mock broker): default adapter `live_trading_armed` false; `live/arm` refused in PAPER mode, wrong LIVE phrase 400, correct phrase arms, token never in the audit, `live/close_all` needs the token, `live/disarm` disarms; emergency stop blocks `live_order` (409) and a LIVE AUTO verdict (`live_auto_blocked emergency_stop`) with zero broker calls, and both paths are free again after the release.
+- Module runs: `python -m unittest trading_web.tests.test_phase6_control_plane` → `Ran 11 tests in 10.067s` / `OK`; with `test_phase6_loop_stages` → `Ran 18 tests in 22.047s` / `OK`. The four legacy HTTP classes after the migration → `Ran 12 tests in 9.874s` / `OK`.
+- Full discovery after this deliverable (`python -m unittest discover -s trading_web/tests -p "test_*.py"`):
+  ```
+  Ran 207 tests in 322.759s
+  OK (skipped=2)
+  ```
+  (the 2 skips are the pre-existing `LiveSmokeTests` `test_live_fcc_council_smoke` and `test_market_source_live_or_labelled_fallback` in `test_trading_web.py`, skipped because `TRADING_WEB_LIVE_SMOKE` is unset — checked with a verbose run of `test_trading_web` + `test_phase5_execution` + `test_chart_model`: `Ran 57 tests in 19.440s` / `OK (skipped=2)`. The dca-bot and MT5 read-only probe tests ran.)
+- Known limits, stated plainly:
+  - No authentication: `who` is self-declared in the header. Protection = loopback binding of the server (unchanged default `127.0.0.1`), the non-loopback `Host` refusal, the required custom header (forces a CORS preflight that is never approved) and the per-action confirm phrase. A process on this machine can call the control plane.
+  - `trading_web/static/*` was not touched (another worker owns the renderer): the legacy UI's mutating buttons now get 403 `viewer_read_only`. Wiring the UI to `/api/control/*` is the follow-up task.
+  - `app.risk_limits(symbol)` (config + genome overrides, used by the loop's own pre-checks) is a different object from the order authority's `RiskPolicyConfig`; the control plane sets the latter. A genome override of `max_positions` therefore does not change the policy's `max_open_positions`.
+  - No circuit-breaker reset action (not requested); the policy's consecutive-loss breaker clears on its own terms.
+  - Evolution ticks are held during `PAUSED` / `EMERGENCY_STOP` (the Agent is stopped as a whole).
+- Not done here: Deliverable 8 (failure safety), 9 (docs).
