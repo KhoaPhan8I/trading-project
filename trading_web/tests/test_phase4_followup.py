@@ -10,6 +10,7 @@ import copy
 import io
 import json
 import os
+import re
 import shutil
 import sys
 import tempfile
@@ -520,15 +521,16 @@ class PaperCurrencyTests(LiveAutoBase):
             app.shutdown()
 
 
-class LiveModalWordingTests(unittest.TestCase):
+class LiveWordingAndViewOnlyTests(unittest.TestCase):
     def setUp(self):
-        self.js = open(os.path.join(ROOT, "trading_web", "static", "app.js"), encoding="utf-8").read()
-        self.html = open(os.path.join(ROOT, "trading_web", "static", "index.html"), encoding="utf-8").read()
+        static = os.path.join(ROOT, "trading_web", "static")
+        self.js = open(os.path.join(static, "app.js"), encoding="utf-8").read()
+        self.sc = open(os.path.join(static, "superchart.js"), encoding="utf-8").read()
+        self.html = open(os.path.join(static, "index.html"), encoding="utf-8").read()
 
-    def test_mode_modal_and_other_live_wording_branch_on_execution_enabled(self):
-        js = self.js
+    def test_live_wording_follows_execution_enabled_and_page_is_view_only(self):
+        js, html = self.js, self.html
         for helper in ("function liveModeEnabled(", "function liveAccountLabel(",
-                       "function liveAutoGateFacts(", "function liveAutoGatesHtml(",
                        "function evoScoreValue(", "function evoScoreText("):
             self.assertIn(helper, js)
         # enabled branch: truthful real-order warning + account + risk gates
@@ -536,30 +538,38 @@ class LiveModalWordingTests(unittest.TestCase):
         self.assertIn("SẼ gửi lệnh THẬT", js)
         self.assertIn("LIVE EXECUTION", js)
         self.assertIn("LIVE AUTO", js)
-        self.assertIn("XAC NHAN LIVE", js)
-        self.assertIn("rủi ro/lệnh", js)
+        self.assertIn("Rủi ro/lệnh", js)
         self.assertIn("hard cap", js)
         self.assertIn("KL tối đa", js)
-        self.assertIn("lệnh/ngày", js)
+        self.assertIn("Lệnh/ngày", js)
         self.assertIn("vị thế", js)
-        self.assertIn("dừng lỗ ngày", js)
+        self.assertIn("Dừng lỗ ngày", js)
         self.assertIn("magic", js)
         self.assertIn("liveAccountLabel(st)", js)
         self.assertIn("login", js)
         self.assertIn("server", js)
-        # disabled branch keeps existing read-only wording
-        self.assertIn("Chế độ LIVE chỉ hiển thị dữ liệu tài khoản MT5 thật ở dạng <b>chỉ đọc</b>", js)
-        self.assertIn("Tôi hiểu LIVE là chế độ chỉ đọc và không thực hiện giao dịch thật.", js)
-        self.assertIn("XÁC NHẬN LIVE (READ-ONLY)", js)
-        # typed confirm phrase contract unchanged
-        self.assertIn('"LIVE READ-ONLY"', js)
-        # mode steps / header pill / banners / LIVE EXECUTION arm modal dynamic
-        self.assertIn("if (liveOn) {", js)
+        # header pill / banners
         self.assertIn("if (liveExecOn) {", js)
         self.assertIn("LIVE · LỆNH THẬT", js)
         self.assertIn("CHẾ ĐỘ LIVE — LIVE EXECUTION ĐANG BẬT", js)
-        self.assertIn("giao dịch tiền thật", js)
-        self.assertIn('id="mode-badge" data-action="open-mode-modal" title="Đổi chế độ PAPER / LIVE"', self.html)
+        # view-only page: the mode pill is plain text and no confirm modal or typed phrase exists any more
+        self.assertIn('<span class="mode-badge paper" id="mode-badge">PAPER</span>', html)
+        for gone in ("open-mode-modal", "modal-root", "close-modal", "XAC NHAN LIVE"):
+            self.assertNotIn(gone, html)
+            self.assertNotIn(gone, js)
+
+    def test_page_has_no_trading_control(self):
+        """Superchart page is view-only: navigation, chat and refresh actions only; POSTs are AGI chat and symbol/timeframe."""
+        view_only = {"set-tf", "brain-tab", "toggle-decision", "pos-tab", "set-view", "watch-symbol", "toggle-layer",
+                     "open-drawer", "close-drawer", "ask-suggest", "refresh-systems", "refresh-journal",
+                     "toggle-journal-decision", "journal-page", "journal-clear", "refresh-evolution"}
+        used = set(re.findall(r'data-action="([^"]+)"', self.html + self.js + self.sc))
+        self.assertEqual(used - view_only, set())
+        posts = set(re.findall(r'api\("([^"]+)", \{ method: "POST"', self.js))
+        self.assertEqual(posts, {"/api/ask", "/api/config"})
+        self.assertEqual(re.findall(r'method:\s*"POST"', self.js), ['method: "POST"'] * 2)
+        self.assertNotIn("XMLHttpRequest", self.js)
+        self.assertNotIn("sendBeacon", self.js)
 
     def test_evolution_polish_score_sentinel_and_processed_wording(self):
         js = self.js
