@@ -63,6 +63,59 @@ def compute_drawdown(equity_curve: List[Dict[str, Any]], initial_balance: float 
     }
 
 
+def is_scored(trade: Dict[str, Any]) -> bool:
+    """A closed row is scorable only when its decision features carry confidence, uncertainty and R:R."""
+    feats = trade.get("features") if isinstance(trade.get("features"), dict) else {}
+    return all((feats.get(k) if feats.get(k) is not None else trade.get(k)) is not None
+               for k in ("confidence", "uncertainty", "rr"))
+
+
+def _regime_of(trade: Dict[str, Any]) -> str:
+    feats = trade.get("features") if isinstance(trade.get("features"), dict) else {}
+    return str(trade.get("regime") or feats.get("regime") or "—")
+
+
+def _buckets(trades: List[Dict[str, Any]], field: str, key_of) -> List[Dict[str, Any]]:
+    """Breakdown per symbol / regime: the totals' counters plus scored / unscored (``is_scored``)."""
+    per: Dict[str, Dict[str, Any]] = {}
+    for t in trades:
+        row = per.setdefault(key_of(t), {"trades": 0, "wins": 0, "losses": 0, "be": 0, "scored": 0,
+                                         "total_pnl": 0.0, "total_pnl_r": 0.0, "gross_profit": 0.0, "gross_loss": 0.0})
+        row["trades"] += 1
+        row["scored"] += int(is_scored(t))
+        outcome = str(t.get("outcome") or "").upper()
+        if outcome == "WIN":
+            row["wins"] += 1
+        elif outcome == "LOSS":
+            row["losses"] += 1
+        else:
+            row["be"] += 1
+        p = _f(t.get("pnl"))
+        r = _f(t.get("pnl_r"))
+        row["total_pnl"] += p
+        row["total_pnl_r"] += r
+        if p > 0:
+            row["gross_profit"] += p
+        elif p < 0:
+            row["gross_loss"] += abs(p)
+    rows = []
+    for k, row in per.items():
+        decided = row["wins"] + row["losses"]
+        pf = (row["gross_profit"] / row["gross_loss"]) if row["gross_loss"] > 0 else (None if row["gross_profit"] > 0 else 0.0)
+        rows.append({
+            field: k, "trades": row["trades"], "wins": row["wins"], "losses": row["losses"], "be": row["be"],
+            "winrate": round(row["wins"] / decided, 3) if decided else 0.0,
+            "total_pnl": round(row["total_pnl"], 4),
+            "total_pnl_r": round(row["total_pnl_r"], 4),
+            "avg_r": round(row["total_pnl_r"] / row["trades"], 4) if row["trades"] else 0.0,
+            "profit_factor": round(pf, 3) if isinstance(pf, (int, float)) and pf not in (None,) else pf,
+            "profit_factor_label": f"{pf:.2f}" if isinstance(pf, (int, float)) and pf else ("∞" if pf is None else "—"),
+            "scored": row["scored"], "unscored": row["trades"] - row["scored"],
+        })
+    rows.sort(key=lambda r: str(r[field]))
+    return rows
+
+
 def compute_performance(closed_trades: Optional[List[Dict[str, Any]]] = None,
                         equity_curve: Optional[List[Dict[str, Any]]] = None,
                         initial_balance: float = 0.0,
@@ -91,42 +144,6 @@ def compute_performance(closed_trades: Optional[List[Dict[str, Any]]] = None,
         profit_factor_label = "—"
     largest_win = max(pnls) if pnls else 0.0
     largest_loss = min(pnls) if pnls else 0.0
-    # per-symbol breakdown
-    per: Dict[str, Dict[str, Any]] = {}
-    for t in trades:
-        sym = str(t.get("symbol") or "?")
-        row = per.setdefault(sym, {"symbol": sym, "trades": 0, "wins": 0, "losses": 0, "be": 0,
-                                   "total_pnl": 0.0, "total_pnl_r": 0.0, "gross_profit": 0.0, "gross_loss": 0.0})
-        row["trades"] += 1
-        outcome = str(t.get("outcome") or "").upper()
-        if outcome == "WIN":
-            row["wins"] += 1
-        elif outcome == "LOSS":
-            row["losses"] += 1
-        else:
-            row["be"] += 1
-        p = _f(t.get("pnl"))
-        r = _f(t.get("pnl_r"))
-        row["total_pnl"] += p
-        row["total_pnl_r"] += r
-        if p > 0:
-            row["gross_profit"] += p
-        elif p < 0:
-            row["gross_loss"] += abs(p)
-    symbol_rows = []
-    for sym, row in per.items():
-        decided_s = row["wins"] + row["losses"]
-        pf = (row["gross_profit"] / row["gross_loss"]) if row["gross_loss"] > 0 else (None if row["gross_profit"] > 0 else 0.0)
-        symbol_rows.append({
-            "symbol": sym, "trades": row["trades"], "wins": row["wins"], "losses": row["losses"], "be": row["be"],
-            "winrate": round(row["wins"] / decided_s, 3) if decided_s else 0.0,
-            "total_pnl": round(row["total_pnl"], 4),
-            "total_pnl_r": round(row["total_pnl_r"], 4),
-            "avg_r": round(row["total_pnl_r"] / row["trades"], 4) if row["trades"] else 0.0,
-            "profit_factor": round(pf, 3) if isinstance(pf, (int, float)) and pf not in (None,) else pf,
-            "profit_factor_label": f"{pf:.2f}" if isinstance(pf, (int, float)) and pf else ("∞" if pf is None else "—"),
-        })
-    symbol_rows.sort(key=lambda r: r["symbol"])
     dd = compute_drawdown(equity_curve or [], initial_balance)
     streaks = _streaks(trades)
     return {
@@ -152,6 +169,7 @@ def compute_performance(closed_trades: Optional[List[Dict[str, Any]]] = None,
         "trough_equity": dd["trough_equity"],
         "equity_points": dd["points"],
         **streaks,
-        "per_symbol": symbol_rows,
+        "per_symbol": _buckets(trades, "symbol", lambda t: str(t.get("symbol") or "?")),
+        "per_regime": _buckets(trades, "regime", _regime_of),
         "initial_balance": round(_f(initial_balance), 4),
     }

@@ -212,7 +212,8 @@ class TradingWebApp:
         self._watchlist_cache: Dict[str, Any] = {"ts": 0.0, "data": None}
         # Phase 4: self-evolution engine (bounded genome + evaluator + FCC reflection).
         self.evolution = evolution.EvolutionEngine(self.cfg, self.state_dir, memory=self.memory,
-                                                   client=self.client, clock=self.clock)
+                                                   client=self.client, clock=self.clock,
+                                                   outcomes=lambda: self.paper.all_closed())
         # SuperChart Phase 4: ChartObjectRegistry + AgentChartController (Only View workspace).
         self.chart_registry = ChartObjectRegistry(self.state_dir, clock=self.clock)
         self.chart_controller = AgentChartController(
@@ -1918,7 +1919,7 @@ class TradingWebApp:
             return {"ok": True, "enabled": False, "generation": 0, "active_genome": {}}
         try:
             status = evo.status()
-            samples = evolution.collect_samples(self.memory)
+            samples = evo.samples()
             stats = evolution.summary_stats(samples)
             active_metrics = evolution.replay_genome(evo.active_genome(), samples, evo.recency_decay)
             try:
@@ -2809,14 +2810,22 @@ class TradingWebApp:
 
     # ---------------------------------------------------------- phase 3 data
     def _performance_block(self) -> Dict[str, Any]:
+        """From the ledger: its closed trades and its restart-persistent realized equity curve.
+
+        The mark-to-market display curve in paper.json is not used: it can be flat or trimmed while the
+        ledger holds every closed trade (Phase 6a, audit lead 3).
+        """
         try:
-            closed = self.paper.all_closed()
-            curve = self.paper.all_equity_curve()
-            init = float(getattr(self.paper, "initial_balance", 0.0) or 0.0)
+            paper = self.paper
+            with paper._lock:
+                closed = paper.all_closed()
+                curve = paper.ledger.equity_curve()
+            init = float(paper.initial_balance or 0.0)
             decisions_n = int((self.memory.stats() or {}).get("decisions") or 0)
-            return performance.compute_performance(closed, curve, init, decisions_n)
         except Exception:  # noqa: BLE001
-            return performance.compute_performance([], [], 0.0, 0)
+            closed, curve, init, decisions_n = [], [], 0.0, 0
+        return {**performance.compute_performance(closed, curve, init, decisions_n),
+                "equity_curve": curve[-600:], "equity_source": "ledger"}
 
     def get_watchlist(self, md: Optional[Dict[str, Any]] = None,
                       existing: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:

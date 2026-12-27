@@ -336,12 +336,35 @@ def _extract_sample(row: Dict[str, Any]) -> Optional[Dict[str, Any]]:
     }
 
 
-def collect_samples(memory: Any) -> List[Dict[str, Any]]:
-    """Collect closed decision/outcome feature samples from MemoryStore (oldest → newest)."""
-    if memory is None:
-        return []
+def _ts_epoch(sample: Dict[str, Any]) -> Optional[float]:
+    ts = sample.get("ts")
+    if isinstance(ts, (int, float)):
+        return float(ts)
+    try:
+        return datetime.fromisoformat(str(ts)).timestamp() if ts else None
+    except ValueError:
+        return None
+
+
+def collect_samples(memory: Any, closed: Optional[List[Dict[str, Any]]] = None) -> List[Dict[str, Any]]:
+    """Collect closed decision/outcome feature samples, oldest → newest.
+
+    ``closed`` are the ledger's closed-trade rows: the authoritative outcomes. They come first; a
+    memory row (decision with an outcome, or outcome row) is added only when its decision is not in
+    the ledger, so no outcome is counted twice and nothing the ledger holds is missed.
+    """
     samples: List[Dict[str, Any]] = []
     seen_ids: set = set()
+    for t in closed or []:
+        if not isinstance(t, dict):
+            continue
+        s = _extract_sample({**t, "ts": t.get("closed_ts"), "source": t.get("source_mode") or t.get("source")})
+        if s is not None:
+            samples.append(s)
+            if t.get("decision_id"):
+                seen_ids.add(str(t.get("decision_id")))
+    if memory is None:
+        return samples
     try:
         decisions = memory.recent_decisions(200) or []
     except Exception:  # noqa: BLE001
@@ -389,6 +412,8 @@ def collect_samples(memory: Any) -> List[Dict[str, Any]]:
         s = _extract_sample(row)
         if s is not None:
             samples.append(s)
+    if closed:
+        samples.sort(key=lambda s: (_ts_epoch(s) is None, _ts_epoch(s) or 0.0))
     return samples
 
 
@@ -554,13 +579,14 @@ class EvolutionEngine:
 
     def __init__(self, cfg: Dict[str, Any], state_dir: str, memory: Any = None,
                  client: Any = None, clock: Callable[[], float] = time.time,
-                 rng_seed: Optional[int] = None) -> None:
+                 rng_seed: Optional[int] = None, outcomes: Optional[Callable[[], List[Dict[str, Any]]]] = None) -> None:
         self.cfg = cfg or {}
         self.state_dir = state_dir
         os.makedirs(state_dir, exist_ok=True)
         self.memory = memory
         self.client = client
         self.clock = clock
+        self.outcomes = outcomes  # the ledger's closed-trade rows (authoritative outcomes)
         ecfg = dict(self.cfg.get("evolution") or {})
         self.enabled = bool(ecfg.get("enabled", True))
         self.min_samples = max(1, int(_f(ecfg.get("min_samples"), 20) or 20))
@@ -725,12 +751,20 @@ class EvolutionEngine:
             out.append(cand)
         return out
 
+    def samples(self) -> List[Dict[str, Any]]:
+        """Closed outcomes the evaluator, the stats and the reflection all consume: the ledger first."""
+        try:
+            closed = self.outcomes() if self.outcomes else None
+        except Exception:  # noqa: BLE001
+            closed = None
+        return collect_samples(self.memory, closed)
+
     def run_cycle(self, now: Optional[float] = None, samples: Optional[List[Dict[str, Any]]] = None,
                   candidates: Optional[List[Dict[str, Any]]] = None, persist: bool = True) -> Dict[str, Any]:
         """One evaluator generation: mutate → evaluate → promote if clearly better."""
         now = self.clock() if now is None else float(now)
         if samples is None:
-            samples = collect_samples(self.memory)
+            samples = self.samples()
         samples = [s for s in (samples or []) if isinstance(s, dict)]
         scored_samples = [s for s in samples if _is_scored_sample(s)]
         unscored_n = len(samples) - len(scored_samples)
@@ -920,7 +954,7 @@ class EvolutionEngine:
             return {"ok": False, "skipped": True, "reason": "evolution_disabled"}
         if self.client is None:
             return {"ok": False, "skipped": True, "reason": "no_fcc_client"}
-        samples = collect_samples(self.memory)
+        samples = self.samples()
         recent = self._recent_decisions_for_prompt(15)
         active = self.active_genome()
         result: Dict[str, Any] = {"ok": False}
@@ -1060,7 +1094,7 @@ class EvolutionEngine:
         if not self.enabled:
             return out
         try:
-            samples = collect_samples(self.memory)
+            samples = self.samples()
         except Exception:  # noqa: BLE001
             samples = []
         n_out = len(samples)
