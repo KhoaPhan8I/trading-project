@@ -382,7 +382,7 @@ Base: merge commit `da5d585` (merge of `superchart-phase5`; `faff72c` merged `su
 | 6 Metrics from the persistent ledger | `c594483` | `9adb84a` |
 | 7 Only View audit and protected control plane | `6568ca3` | `5227dc8` |
 | 8 Failure safety | `6f9c74c`, `0419d72` (resume regression test) | `0d90924` |
-| 9 Run and configuration documentation | `a837d75` | this section |
+| 9 Run and configuration documentation | `a837d75` | `818ec7b` (this section), then one report-only commit that records the manual dev-server check re-run (Tests below) |
 
 ### `git diff --stat da5d585..a837d75`
 
@@ -420,7 +420,7 @@ Base: merge commit `da5d585` (merge of `superchart-phase5`; `faff72c` merged `su
  30 files changed, 6211 insertions(+), 802 deletions(-)
 ```
 
-Not in the diff (checked): `trading_web/static/*`, `trading_web/config.json`, `docs/SUPERCHART_AGI_ARCHITECTURE.md`, any requirements / dependency file. The commit that adds this section changes `PHASE6A_REPORT.md` only.
+Not in the diff (checked): `trading_web/static/*`, `trading_web/config.json`, `docs/SUPERCHART_AGI_ARCHITECTURE.md`, any requirements / dependency file. The commits after `a837d75` change `PHASE6A_REPORT.md` only; `git diff --shortstat da5d585..HEAD` on the last one is `30 files changed, 6373 insertions(+), 802 deletions(-)`.
 
 ### Tests
 
@@ -432,6 +432,10 @@ Not in the diff (checked): `trading_web/static/*`, `trading_web/config.json`, `d
   0 failures, 0 errors. The 2 skips are the pre-existing `LiveSmokeTests` (`TRADING_WEB_LIVE_SMOKE` unset). The log prints three tracebacks, none from a failing test: the pre-existing `FileNotFoundError … decisions.jsonl.tmp` of a background council job writing after a test's `tearDown` (reported in Deliverable 1, reproduced before Phase 6a) and the two faults the tests inject on purpose (`RuntimeError: simulated analysis failure`, `RuntimeError: chart analysis exploded`).
 - Previous whole discoveries: `0419d72` `Ran 216 tests in 345.996s` / `OK (skipped=2)`; `6f9c74c` `Ran 215 tests in 342.033s` / `OK (skipped=2)`; merge base `da5d585` `Ran 155 tests in 27.631s` / `OK (skipped=2)`.
 - Doc smoke for this deliverable: `Ran 1 test in 3.562s` / `OK`.
+- Manual dev-server curl check, re-run after `818ec7b` on a free port with a temporary state dir (`.scratch/d7_devserver_run.py`: `python -m trading_web.server --host 127.0.0.1 --port 53800 --state-dir .scratch/d7_devstate --source demo --no-scheduler`, `curl.exe --noproxy "*"`, `X-Control-Who: khoa`; log `.scratch/d9_devserver_run.log`, 88 lines, `exit=0`; the server process was terminated and the state dir removed afterwards):
+  - 200: `GET /api/health` (`mode PAPER`, `live_execution_enabled false`, `live_trading_armed false`), `/api/state` (`watched XAUUSDc M5`, loop `RUNNING`), `/api/chart/objects` (`only_view true`, 0 objects), `/api/chart/activity?limit=2`, `/api/control/status`, `/api/control/risk_limits` (`max_risk_per_trade_pct 0.5`, `hard_max_risk_pct 1.0`, `min_rr 1.5`, `max_open_positions 2`, `max_daily_loss_pct 3.0`).
+  - refused, and the loop is still `RUNNING` on `XAUUSDc` / `M5` afterwards: `POST /api/control/pause {}` → 403 `confirmation_required`; `POST /api/control/emergency_stop {"confirm":"yes"}` → 403 `confirmation_required`; `POST /api/control/pause {"confirm":"PAUSE"}` without `X-Control-Who` → 400 `who_required`; the same with `Host: evil.example` → 403 `control plane answers loopback clients only`; `POST /api/mode {"mode":"LIVE"}` → 403 `viewer_read_only`; `POST /api/chart/objects` → 403 `only_view_enforced`; `GET /api/state?symbol=BTCUSDc` → 403 `viewer_read_only`; `PUT /api/control/pause` → 405 `method not allowed`.
+  - accepted: `pause {"confirm":"PAUSE","reason":"manual check"}` → 200 `PAUSED`; `emergency_stop` → 200 `EMERGENCY_STOP` with `closed: []`; `resume` while stopped → 409; `emergency_release` → 200 `RUNNING`; `/api/chart/activity` lists `LOOP_STAGE` seq 1 `agent_paused` (Agent PAUSED by khoa) and seq 2 `emergency_stop`; `GET /api/control/audit?limit=100` returns 7 records (three refused control POSTs, the accepted pause and emergency stop, the refused resume, the release).
 - No test was weakened or skipped to get green. One test was updated with its meaning changed on purpose and is documented: `test_phase6_loop_stages.py::test_paused_loop_blocks_every_new_order_and_survives_restart` (a `PAUSED` loop now runs no stage at all; its former mid-flow assertions moved to `test_pause_arriving_mid_cycle_still_blocks_the_order`). Phase 2's `HOLD` test was changed by Deliverable 4 together with the behaviour it pins (a council HOLD keeps the position; CLOSE closes it).
 
 ### Route / permission table
