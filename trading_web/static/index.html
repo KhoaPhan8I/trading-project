@@ -16,17 +16,14 @@
         <div class="brand-mark" aria-hidden="true">
           <svg viewBox="0 0 32 32" width="26" height="26"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><rect x="2" y="2" width="28" height="28" rx="8" fill="url(#bg)" opacity=".18"/><path d="M8 22 L13 15 L17 18 L24 9" fill="none" stroke="url(#bg)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="9" r="2.3" fill="#22d3ee"/></svg>
         </div>
-        <div class="sc-controls">
-          <label class="select-wrap" title="Chọn symbol">
-            <span class="sr-only">Symbol</span>
-            <select id="symbol-select" aria-label="Symbol"></select>
-          </label>
-          <div id="tf-pills" class="tf-pills" role="group" aria-label="Timeframe"></div>
+        <div class="sc-controls" title="Workspace của Agent (chỉ đọc): symbol và khung thời gian Agent đang phân tích">
+          <span class="ws-symbol" id="ws-symbol">—</span>
+          <span class="ws-tf" id="ws-timeframe">—</span>
         </div>
         <span id="chart-source-chip" class="chip chip-demo">—</span>
         <span id="chart-live-dot" class="live-dot"></span>
         <span id="chart-updated" class="muted small"></span>
-        <button class="sc-tool-btn" id="btn-drawer" data-action="open-drawer" title="Bảng chi tiết: AGI chat, hệ thống, nhật ký, tiến hóa, log">☰ Chi tiết</button>
+        <button class="sc-tool-btn" id="btn-drawer" data-action="open-drawer" title="Bảng chi tiết: AGI brain, vị thế, rủi ro, hệ thống, nhật ký, tiến hóa">☰ Chi tiết</button>
       </div>
       <div class="sc-legend" id="sc-legend-0"></div>
       <div class="sc-legend" id="sc-legend-1"></div>
@@ -84,7 +81,7 @@
       <button class="view-tab" data-action="set-view" data-view="systems" role="tab">🖥 Hệ thống</button>
       <button class="view-tab" data-action="set-view" data-view="journal" role="tab">📈 Nhật ký &amp; Hiệu suất</button>
       <button class="view-tab" data-action="set-view" data-view="evolution" role="tab">🧬 Tiến hóa &amp; LIVE AUTO</button>
-      <span class="view-nav-hint muted small">Phím tắt: <b>/</b> hỏi AGI · <b>Esc</b> đóng bảng chi tiết</span>
+      <span class="view-nav-hint muted small">Phím tắt: <b>Esc</b> đóng bảng chi tiết</span>
     </nav>
 
     <div id="banner-stack" class="banner-stack" aria-live="polite"></div>
@@ -92,7 +89,7 @@
     <main class="layout" id="view-dashboard">
       <aside class="panel watchlist-panel" id="watchlist-panel">
         <div class="panel-head">
-          <div class="panel-title"><span class="spark"></span>WATCHLIST <span class="muted small">live · bấm để chuyển</span></div>
+          <div class="panel-title"><span class="spark"></span>WATCHLIST <span class="muted small">live · Agent chọn symbol</span></div>
         </div>
         <div id="watchlist-body" class="watchlist-body">
           <div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div>
@@ -150,31 +147,6 @@
         <div id="journal-stats" class="journal-stats"></div>
         <div id="journal-list" class="journal-list"></div>
       </aside>
-
-      <section class="panel ask-panel" id="ask-panel">
-        <div class="panel-head">
-          <div class="panel-title"><span class="spark"></span>HỎI AGI <span class="badge sm info">TƯ VẤN READ-ONLY</span>
-            <span class="muted small" id="ask-ctx">—</span>
-          </div>
-          <span class="muted small">Không đặt lệnh · giới hạn 1 câu / 10s · phím <b>/</b></span>
-        </div>
-        <div class="ask-body">
-          <div class="ask-suggest" id="ask-suggest">
-            <button class="ask-chip" data-action="ask-suggest" data-q="Phân tích XAUUSDc bây giờ: cấu trúc, xu hướng, vùng giá quan trọng?">Phân tích XAUUSDc bây giờ</button>
-            <button class="ask-chip" data-action="ask-suggest" data-q="Vì sao hội đồng AGI đang WAIT hoặc VETO? Giải thích ngắn gọn.">Vì sao WAIT/VETO?</button>
-            <button class="ask-chip" data-action="ask-suggest" data-q="Rủi ro hiện tại của tài khoản PAPER và vị thế đang mở là gì?">Rủi ro hiện tại?</button>
-            <button class="ask-chip" data-action="ask-suggest" data-q="Tóm tắt kế hoạch Entry/SL/TP mới nhất và các mốc cần theo dõi.">Kế hoạch Entry/SL/TP</button>
-          </div>
-          <div id="ask-messages" class="ask-messages">
-            <div class="empty-state">Chưa có câu hỏi nào. Nhập câu hỏi bên dưới hoặc bấm gợi ý — AGI sẽ trả lời dựa trên snapshot hiện tại (giá, chỉ báo, cấu trúc, hội đồng, vị thế, rủi ro, ký ức).</div>
-          </div>
-          <form id="ask-form" class="ask-form" autocomplete="off">
-            <input id="ask-input" class="ask-input" type="text" maxlength="2000" placeholder="Hỏi AGI… ví dụ: phân tích XAUUSDc bây giờ, vì sao WAIT?" aria-label="Câu hỏi cho AGI">
-            <button class="btn btn-primary" type="submit" id="ask-send">Gửi câu hỏi</button>
-          </form>
-          <div id="ask-meta" class="ask-meta muted small"></div>
-        </div>
-      </section>
 
       <section class="panel live-exec-panel" id="live-exec-panel">
         <div class="panel-head">

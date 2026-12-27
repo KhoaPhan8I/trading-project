@@ -559,15 +559,26 @@ class LiveWordingAndViewOnlyTests(unittest.TestCase):
             self.assertNotIn(gone, js)
 
     def test_page_has_no_trading_control(self):
-        """Superchart page is view-only: navigation, chat and refresh actions only; POSTs are AGI chat and symbol/timeframe."""
-        view_only = {"set-tf", "brain-tab", "toggle-decision", "pos-tab", "set-view", "watch-symbol", "toggle-layer",
-                     "open-drawer", "close-drawer", "ask-suggest", "refresh-systems", "refresh-journal",
+        """Superchart page is view-only: every backend call is a GET on the viewer route table (docs/PHASE6_LOOP.md §4),
+        and the UI of the refused routes (AGI chat box, symbol/timeframe picker) is gone."""
+        view_only = {"brain-tab", "toggle-decision", "pos-tab", "set-view", "toggle-layer",
+                     "open-drawer", "close-drawer", "refresh-systems", "refresh-journal",
                      "toggle-journal-decision", "journal-page", "journal-clear", "refresh-evolution"}
         used = set(re.findall(r'data-action="([^"]+)"', self.html + self.js + self.sc))
         self.assertEqual(used - view_only, set())
-        posts = set(re.findall(r'api\("([^"]+)", \{ method: "POST"', self.js))
-        self.assertEqual(posts, {"/api/ask", "/api/config"})
-        self.assertEqual(re.findall(r'method:\s*"POST"', self.js), ['method: "POST"'] * 2)
+        viewer_get = {"/api/state", "/api/candles", "/api/stream", "/api/council/status", "/api/systems", "/api/journal",
+                      "/api/journal.csv", "/api/evolution", "/api/live/auto"}
+        calls = (set(re.findall(r'api\([`"](/api/[a-z_/]+)', self.js))
+                 | set(re.findall(r'EventSource\([`"](/api/[a-z_/]+)', self.js))
+                 | set(re.findall(r'href="(/api/[a-z_./]+)"', self.html)))
+        self.assertEqual(calls, viewer_get)
+        self.assertNotIn("method:", self.js)
+        for gone in ("ask-form", "ask-input", "ask-suggest", "/api/ask", "/api/config", "symbol-select", "tf-pills",
+                     "watch-symbol", "set-tf", "<form"):
+            self.assertNotIn(gone, self.html)
+            self.assertNotIn(gone, self.js)
+        self.assertIn('id="ws-symbol"', self.html)
+        self.assertIn('id="ws-timeframe"', self.html)
         self.assertNotIn("XMLHttpRequest", self.js)
         self.assertNotIn("sendBeacon", self.js)
 

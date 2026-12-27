@@ -218,12 +218,12 @@ Every route of the app ("viewer" = any HTTP client; each row is exercised by `te
 | OPTIONS | any path | nobody | 501 — no CORS preflight is ever approved |
 
 The SuperChart follows the Agent's workspace: `/api/state.chart_workspace` (section 6.1) and
-`/api/chart/viewport`. The static UI in `trading_web/static/` is not yet wired to the control plane;
-its mutating buttons (`/api/config` symbol switch, `/api/council/run`, `/api/paper/*`, `/api/auto`,
-`/api/mode`, `/api/live/*`, `/api/evolution/*`, `/api/ask`) receive 403 `viewer_read_only` until the
-renderer follow-up. A viewer can still look at any symbol with `GET /api/candles?symbol=…&timeframe=…`;
-that never changes the Agent's workspace (`chart_workspace`, `watched`), and `GET /api/state` refuses
-(403) a `symbol` / `timeframe` query.
+`/api/chart/viewport`. The static UI in `trading_web/static/` makes GET calls only: since Phase 6b
+it has no symbol/timeframe picker and no AGI chat box, so it no longer sends `/api/config` or
+`/api/ask` (403 `viewer_read_only`). `test_phase4_followup.LiveWordingAndViewOnlyTests` pins the
+page's call set to the viewer rows above. A viewer can still look at any symbol with
+`GET /api/candles?symbol=…&timeframe=…`; that never changes the Agent's workspace
+(`chart_workspace`, `watched`), and `GET /api/state` refuses (403) a `symbol` / `timeframe` query.
 
 ## 5. The control plane (`trading_web/control_plane.py`)
 

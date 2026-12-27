@@ -41,11 +41,7 @@
     expandedDecisions: {},
     expandedJournal: {},
     lastRenderJson: {},
-    optionsPopulated: false,
     // phase 3
-    askHistory: [],
-    askLoading: false,
-    askJobId: null,
     systemsAgg: null,
     systemsLoading: false,
     systemsError: null,
@@ -180,16 +176,11 @@
     setTimeout(() => { try { root.removeChild(div); } catch (e) { /* ignore */ } }, ms || 4200);
   }
 
-  async function api(path, opts) {
-    const o = opts || {};
-    const init = { method: o.method || "GET", headers: { "Accept": "application/json" } };
-    if (o.body !== undefined) {
-      init.headers["Content-Type"] = "application/json";
-      init.body = JSON.stringify(o.body);
-    }
+  // GET only: the page is view-only and the backend refuses every write from the viewer (docs/PHASE6_LOOP.md §4).
+  async function api(path) {
     let resp;
     try {
-      resp = await fetch(path, init);
+      resp = await fetch(path, { headers: { "Accept": "application/json" } });
     } catch (err) {
       throw new Error("Không kết nối được backend: " + err.message);
     }
@@ -325,27 +316,18 @@
   }
 
   // ------------------------------------------------------------- header
-  function populateControls() {
-    const st = S.state;
-    if (!st) return;
-    const sel = $("symbol-select");
-    if (sel && !S.optionsPopulated) {
-      sel.innerHTML = (st.symbols || []).map((s) => `<option value="${esc(s.symbol)}">${esc(s.label || s.symbol)}</option>`).join("");
-      S.optionsPopulated = true;
-    }
-    if (sel && sel.value !== S.symbol) sel.value = S.symbol;
-    const pills = $("tf-pills");
-    if (pills) {
-      const tfs = st.timeframes || ["M1", "M5", "M15", "M30", "H1", "H4"];
-      const html = tfs.map((tf) => `<button class="tf-pill ${tf === S.timeframe ? "active" : ""}" data-action="set-tf" data-tf="${esc(tf)}">${esc(tf)}</button>`).join("");
-      if (pills.dataset.html !== html) { pills.innerHTML = html; pills.dataset.html = html; }
-    }
+  // Symbol and timeframe are read-only indicators of the Agent's workspace; nothing on the page sets them.
+  function renderWorkspace() {
+    const ws = (S.state && S.state.watched) || {};
+    const sym = $("ws-symbol"), tf = $("ws-timeframe");
+    if (sym) sym.textContent = ws.symbol || "—";
+    if (tf) tf.textContent = ws.timeframe || "—";
   }
 
   function renderHeader() {
     const st = S.state;
     if (!st) return;
-    populateControls();
+    renderWorkspace();
     const m = st.market || {};
     const digits = m.digits !== undefined && m.digits !== null ? m.digits : 2;
     $("t-bid").textContent = price(m.bid, digits);
@@ -1247,7 +1229,7 @@
       const srcCls = it.is_live && !it.stale ? "live" : (it.is_demo ? "demo" : "");
       const spread = it.spread_points !== null && it.spread_points !== undefined ? `${Math.round(Number(it.spread_points))} pts` : "—";
       const chgTxt = chg === null ? "—" : (chg > 0 ? "+" : "") + chg.toFixed(2) + "%";
-      return `<button class="watch-item ${it.active ? "active" : ""}" data-action="watch-symbol" data-symbol="${esc(it.symbol)}" title="${esc(it.label || it.symbol)} · ${esc(it.source_label || it.source || "")}">
+      return `<div class="watch-item ${it.active ? "active" : ""}" title="${esc(it.label || it.symbol)} · ${esc(it.source_label || it.source || "")}">
         <div class="watch-top">
           <span class="watch-sym"><span class="watch-src ${srcCls}"></span>${esc(it.symbol)}</span>
           <span class="watch-chg ${chgCls}">${esc(chgTxt)}</span>
@@ -1257,117 +1239,11 @@
           <span class="wp-ask">A ${price(it.ask, digits)}</span>
         </div>
         <div class="watch-meta"><span>spread ${esc(spread)}</span>${sparkSvg(it.sparkline)}</div>
-      </button>`;
+      </div>`;
     }).join("");
     if (body.dataset.html !== html) { body.innerHTML = html; body.dataset.html = html; }
     const timeEl = $("watchlist-time");
     if (timeEl) timeEl.textContent = wl.updated_at ? `cập nhật ${fmtTime(wl.updated_at)} · ${items.length} symbol` : "";
-  }
-
-  // ------------------------------------------------------------- ask AGI
-  function askMsgHtml(row) {
-    const ok = row.ok !== false && !row.error;
-    const cls = ok ? "assistant" : "error";
-    const meta = [row.symbol, row.timeframe, row.model ? shortModel(row.model) : null,
-      row.latency_ms !== undefined && row.latency_ms !== null ? Math.round(row.latency_ms) + "ms" : null,
-      row.ts ? fmtTime(row.ts, true) : null].filter(Boolean).join(" · ");
-    return `<div class="ask-msg user"><div class="ask-q">🧑 ${esc(row.symbol || "")} ${esc(row.timeframe || "")}</div>${esc(row.question || "")}</div>
-      <div class="ask-msg ${cls}"><div class="ask-q">${ok ? "🤖 AGI" : "⚠ AGI (fail-closed)"}</div>${esc(ok ? (row.answer || "") : (row.error || "Không có phản hồi"))}${meta ? `<div class="ask-msg-meta">${esc(meta)}</div>` : ""}</div>`;
-  }
-
-  function renderAsk() {
-    const box = $("ask-messages");
-    if (!box) return;
-    const st = S.state;
-    const ctx = $("ask-ctx");
-    if (ctx && st) ctx.textContent = `${S.symbol || st.watched.symbol} · ${S.timeframe || st.watched.timeframe} · ${st.mode || "PAPER"}`;
-    const rows = (S.askHistory || []).slice().reverse();
-    const parts = [];
-    if (!rows.length && !S.askLoading && !S.askLastError) {
-      parts.push(`<div class="empty-state">Chưa có câu hỏi nào. Nhập câu hỏi bên dưới hoặc bấm gợi ý — AGI sẽ trả lời dựa trên snapshot hiện tại (giá, chỉ báo, cấu trúc, hội đồng, vị thế, rủi ro, ký ức).</div>`);
-    }
-    for (const r of rows) parts.push(askMsgHtml(r));
-    if (S.askLoading && S.askPending) {
-      parts.push(`<div class="ask-msg user"><div class="ask-q">🧑 ${esc(S.askPending.symbol || "")} ${esc(S.askPending.timeframe || "")}</div>${esc(S.askPending.question || "")}</div>
-        <div class="ask-msg loading"><span class="dots-loader"><i></i><i></i><i></i></span> AGI đang đọc snapshot và gọi FCC…</div>`);
-    } else if (S.askLastError) {
-      parts.push(`<div class="ask-msg error"><div class="ask-q">⚠ AGI (fail-closed)</div>${esc(S.askLastError)}</div>`);
-    }
-    const html = parts.join("");
-    if (box.dataset.html !== html) {
-      box.innerHTML = html;
-      box.dataset.html = html;
-      box.scrollTop = box.scrollHeight;
-    }
-    const sendBtn = $("ask-send");
-    if (sendBtn) { sendBtn.disabled = !!S.askLoading; sendBtn.textContent = S.askLoading ? "Đang hỏi…" : "Gửi câu hỏi"; }
-    const metaEl = $("ask-meta");
-    if (metaEl) {
-      const minIv = (st && st.ask && st.ask.min_interval_sec) || 10;
-      const last = rows[rows.length - 1];
-      metaEl.textContent = S.askLoading ? "Đang chờ FCC trả lời (có thể mất vài giây)…"
-        : (last ? `Câu trả lời gần nhất: ${last.ok !== false ? "OK" : "lỗi"} · model ${shortModel(last.model || "—")} · ${Math.round(last.latency_ms || 0)}ms · giới hạn 1 câu / ${minIv}s` : `Giới hạn 1 câu / ${minIv}s · chỉ tư vấn read-only, không đặt lệnh.`);
-    }
-  }
-
-  async function fetchAskHistory() {
-    try {
-      const res = await api("/api/ask/history?limit=20");
-      S.askHistory = res.items || [];
-      S.askLastError = null;
-      renderAsk();
-    } catch (e) { /* keep existing history */ }
-  }
-
-  async function submitAsk(text) {
-    const q = String(text || "").trim();
-    if (!q) return;
-    if (S.askLoading) { toast("AGI đang trả lời câu trước — chờ một chút.", "warn"); return; }
-    const inp = $("ask-input");
-    if (inp) inp.value = "";
-    S.askLoading = true;
-    S.askLastError = null;
-    S.askPending = { question: q, symbol: S.symbol, timeframe: S.timeframe };
-    renderAsk();
-    let jobId = null;
-    try {
-      const res = await api("/api/ask", { method: "POST", body: { question: q, symbol: S.symbol, timeframe: S.timeframe } });
-      jobId = res.job_id;
-    } catch (err) {
-      S.askLoading = false;
-      S.askPending = null;
-      S.askLastError = err.message || "Không gửi được câu hỏi";
-      renderAsk();
-      toast("Không hỏi được AGI: " + S.askLastError, "err", 6000);
-      return;
-    }
-    const deadline = Date.now() + 75000;
-    while (Date.now() < deadline) {
-      let j;
-      try {
-        j = await api("/api/ask/status?job_id=" + encodeURIComponent(jobId));
-      } catch (err) {
-        S.askLoading = false; S.askPending = null; S.askLastError = err.message || "Mất kết nối khi chờ AGI"; renderAsk();
-        break;
-      }
-      if (j.status === "running") {
-        await new Promise((r) => setTimeout(r, 650));
-        continue;
-      }
-      S.askLoading = false;
-      S.askPending = null;
-      S.askLastError = j.status === "error" ? (j.error || "AGI lỗi không rõ nguyên nhân") : null;
-      await fetchAskHistory();
-      if (j.status === "done") toast("AGI đã trả lời" + (j.model ? " · " + shortModel(j.model) : ""), "ok", 3200);
-      else toast("AGI fail-closed: " + String(S.askLastError || "").slice(0, 120), "err", 6000);
-      renderAsk();
-      return;
-    }
-    if (S.askLoading) {
-      S.askLoading = false; S.askPending = null;
-      S.askLastError = "AGI chưa trả lời trong 75s — thử lại sau hoặc kiểm tra FCC.";
-      renderAsk();
-    }
   }
 
   // ------------------------------------------------------------- systems view
@@ -1995,7 +1871,6 @@
     renderBrain();
     renderPositions();
     renderRisk();
-    renderAsk();
     renderLiveExec();
     renderLiveAutoDashboard();
     renderEvolutionView();
@@ -2012,32 +1887,12 @@
     document.querySelectorAll('[data-action="brain-tab"]').forEach((b) => b.classList.toggle("active", b.getAttribute("data-tab") === S.brainTab));
   }
 
-  // ------------------------------------------------------------- actions
-  async function setSelection(symbol, timeframe) {
-    const sym = symbol || S.symbol, tf = timeframe || S.timeframe;
-    if (!sym || !tf) return;
-    try {
-      const res = await api("/api/config", { method: "POST", body: { symbol: sym, timeframe: tf } });
-      S.symbol = res.symbol;
-      S.timeframe = res.timeframe;
-      S.candles = null;
-      populateControls();
-      await Promise.all([fetchCandles(), fetchState()]);
-    } catch (err) {
-      toast("Không đổi được cặp/khung: " + err.message, "err");
-    }
-  }
-
   // ------------------------------------------------------------- events
   function bindEvents() {
-    const sel = $("symbol-select");
-    if (sel) sel.addEventListener("change", () => setSelection(sel.value, S.timeframe));
-
     document.addEventListener("click", (ev) => {
       const el = ev.target.closest ? ev.target.closest("[data-action]") : null;
       if (!el) return;
       const action = el.getAttribute("data-action");
-      if (action === "set-tf") { setSelection(S.symbol, el.getAttribute("data-tf")); return; }
       if (action === "brain-tab") { S.brainTab = el.getAttribute("data-tab") || "events"; updateBrainTabHighlight(); renderBrainLog(); return; }
       if (action === "toggle-decision") {
         const did = el.getAttribute("data-id") || "";
@@ -2046,11 +1901,6 @@
       }
       if (action === "pos-tab") { S.posTab = el.getAttribute("data-tab") || "positions"; updatePosTabHighlight(); renderPositions(); return; }
       if (action === "set-view") { setView(el.getAttribute("data-view") || "dashboard"); return; }
-      if (action === "watch-symbol") {
-        const sym = el.getAttribute("data-symbol") || "";
-        if (sym && sym !== S.symbol) setSelection(sym, S.timeframe);
-        return;
-      }
       if (action === "toggle-layer") {
         const layer = el.getAttribute("data-layer") || "";
         if (layer) { S.layers[layer] = S.layers[layer] === false; saveLayers(); renderSuper(); }
@@ -2058,13 +1908,6 @@
       }
       if (action === "open-drawer") { openDrawer(); return; }
       if (action === "close-drawer") { closeDrawer(); return; }
-      if (action === "ask-suggest") {
-        const q = el.getAttribute("data-q") || "";
-        const inp = $("ask-input");
-        if (inp) inp.value = q;
-        submitAsk(q);
-        return;
-      }
       if (action === "refresh-systems") { fetchSystems(); return; }
       if (action === "refresh-journal") { fetchJournal(); return; }
       if (action === "toggle-journal-decision") {
@@ -2109,20 +1952,9 @@
         fetchJournal();
       }, 280);
     });
-    const askForm = $("ask-form");
-    if (askForm) askForm.addEventListener("submit", (ev) => {
-      ev.preventDefault();
-      const inp = $("ask-input");
-      submitAsk(inp ? inp.value : "");
-    });
     document.addEventListener("keydown", (ev) => {
       if (ev.key === "Escape") {
         if ($("drawer").classList.contains("open")) closeDrawer();
-      } else if (ev.key === "/" && !ev.ctrlKey && !ev.metaKey && !ev.altKey) {
-        const tag = (ev.target && ev.target.tagName) || "";
-        if (/^(INPUT|TEXTAREA|SELECT)$/.test(tag) || (ev.target && ev.target.isContentEditable)) return;
-        const inp = $("ask-input");
-        if (inp) { ev.preventDefault(); openDrawer(); if (S.view !== "dashboard") setView("dashboard"); inp.focus(); inp.select && inp.select(); }
       }
     });
 
@@ -2139,7 +1971,6 @@
     if (hashView === "systems" || hashView === "journal" || hashView === "evolution") { openDrawer(); setView(hashView); }
     await fetchState();
     if (S.symbol) await fetchCandles();
-    fetchAskHistory();
     connectStream();
     // SSE pushes state; polling stays as automatic fallback when the stream is down.
     setInterval(() => { if (!S.sseConnected) fetchState(); }, 2500);
