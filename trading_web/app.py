@@ -423,13 +423,16 @@ class TradingWebApp:
         stale_info = stale_info or {}
         market_stale = bool(stale_info.get("market_stale"))
         loop_state = self.loop.state()["state"]
-        hold_reason = {"EMERGENCY_STOP": "emergency_stop", "PAUSED": "agent_paused"}.get(loop_state)
+        safe_lock = loop_state == "SAFE_LOCK"
+        hold_reason = {"EMERGENCY_STOP": "emergency_stop", "PAUSED": "agent_paused"}.get(loop_state) or (
+            "safe_lock" if safe_lock else None)
         return {
             "enabled": bool(ac["enabled"]), "interval_sec": int(ac["interval_sec"]),
             "symbols": list(ac.get("symbols") or []), "effective_symbols": self._auto_symbols(),
             "auto_execute": bool(ac.get("auto_execute", True)),
             "agent_paused": loop_state == "PAUSED",
             "emergency_stop": loop_state == "EMERGENCY_STOP",
+            "safe_lock": safe_lock,
             "next_cycle_at": nxt,
             "next_cycle_at_iso": _iso(nxt) if nxt else None,
             "remaining_sec": max(0, int(round(nxt - now))) if (ac["enabled"] and nxt) else None,
@@ -1021,6 +1024,18 @@ class TradingWebApp:
         verdict["loop"] = {"cycle_id": res.get("cycle_id"), "stages": res.get("stages") or {},
                            "paused": res.get("paused")}
         with self._lock:
+            # Before the job reads as finished: the scheduler's backoff must already be in effect.
+            if auto_run:
+                try:
+                    if err:
+                        self._note_fcc_result(ok=False, error=err)
+                    elif not stale_paused:
+                        # A fallback verdict has no model answer behind it: it counts as a failure for the backoff.
+                        fcc_ok = bool((verdict.get("fcc") or {}).get("healthy")) and not verdict.get("fallback")
+                        self._note_fcc_result(ok=fcc_ok, error=None if fcc_ok else str(
+                            (verdict.get("fcc") or {}).get("error") or "FCC OFFLINE"))
+                except OSError as exc:
+                    self._log("error", f"backoff bookkeeping failed: {type(exc).__name__}: {exc}"[:200])
             job = self._jobs.get(job_id)
             verdict["seq"] = job.get("seq") if job else None
             if job is not None:
@@ -1034,8 +1049,6 @@ class TradingWebApp:
                 self.memory.record_decision(verdict)
             self.memory.record_event("error", f"Hội đồng lỗi {symbol} {tf}: {err}", symbol)
             self._log("error", f"council error {symbol} {tf}: {err}")
-            if auto_run:
-                self._note_fcc_result(ok=False, error=err)
             return
         try:
             if hasattr(self.memory, "update_decision"):
@@ -1053,9 +1066,6 @@ class TradingWebApp:
                                          + (f" · AUTO: {execution.get('note', '')}" if auto_run else ""), symbol)
         self._log("info", f"council done {symbol} {tf} action={verdict.get('action')} auto={auto_run} "
                           f"exec={execution.get('note')} stages={res.get('stages')}")
-        if auto_run and not stale_paused:
-            fcc_ok = bool((verdict.get("fcc") or {}).get("healthy"))
-            self._note_fcc_result(ok=fcc_ok, error=None if fcc_ok else str((verdict.get("fcc") or {}).get("error") or "FCC OFFLINE"))
 
     # ------------------------------------------------------- phase 4 LIVE AUTO
     def _live_auto_magic(self) -> int:
@@ -2418,6 +2428,11 @@ class TradingWebApp:
             except Exception:  # noqa: BLE001
                 pass
             self._log("info", f"auto tick paused: {reason} symbols={[x.get('symbol') for x in stale_skipped]}")
+            self.loop.emit_hold("OBSERVE", "stale_data", first.get("symbol") or "", watcher_tf, {
+                "reason": "market_stale", "stale_symbol": first.get("symbol"),
+                "stale_symbols": [x.get("symbol") for x in stale_skipped],
+                "last_bar_time": first.get("last_bar_time"), "stale_sec": first.get("stale_sec"),
+                "stale_limit_sec": first.get("stale_limit_sec")})
             return result
         if stale_skipped:
             result["stale_symbols"] = [x.get("symbol") for x in stale_skipped]
@@ -2433,6 +2448,12 @@ class TradingWebApp:
             self.memory.record_event("warn", f"Auto-cycle: FCC OFFLINE — bỏ qua chu kỳ, backoff {wait}s", symbols[0] if symbols else "")
             self._log("warn", f"auto tick skipped: FCC offline, backoff={wait}s")
             self._save_auto_config()
+            symbol = symbols[0] if symbols else self.watched["symbol"]
+            self.loop.set_state("SAFE_LOCK", f"agent_error: FCC OFFLINE: {str(fcc.get('error') or '')[:160]}")
+            self.loop.emit_hold("VALIDATE", "agent_error", symbol, watcher_tf, {
+                "reason": "fcc_offline", "error": fcc.get("error"),
+                "consecutive_failures": int(self.auto_cycle["consecutive_failures"]),
+                "cooldown_until": self._fcc_cooldown_until, "backoff_sec": wait})
             return result
         launched: List[str] = []
         for sym in symbols:

@@ -13,11 +13,12 @@ import threading
 import traceback
 import uuid
 from datetime import datetime, timezone
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
 from . import structure
 from .chart_registry import _parse_ts
 from .onchart_bridge import council, schema
+from .trade_ledger import DEFAULT_MAGIC, TradeStatus
 
 LOOP_STAGES = (
     "OBSERVE", "ANALYZE", "FORM_HYPOTHESIS", "VALIDATE", "RISK_CHECK", "EXECUTE",
@@ -68,6 +69,13 @@ class AgentLoop:
                                     "updated_at": raw.get("updated_at")})
         except (OSError, ValueError):
             pass
+        # Orders a timeout left without a chart outcome, across a restart too: each is reported once
+        # reconciliation (from any caller) resolves it.
+        self._unresolved: Set[str] = set()
+        try:
+            self._unresolved = {t.order_id for t in app.paper.ledger.submitted_unconfirmed_trades(DEFAULT_MAGIC)}
+        except Exception:  # noqa: BLE001
+            self._unresolved = set()
 
     # ------------------------------------------------------------ loop state
     def state(self) -> Dict[str, Any]:
@@ -133,6 +141,11 @@ class AgentLoop:
         self.app.chart_controller.emit_stage(ctx["cycle_id"], stage, outcome, ctx["symbol"], ctx["tf"],
                                              label=label, meta=meta)
 
+    def emit_hold(self, stage: str, outcome: str, symbol: str, tf: str, meta: Dict[str, Any]) -> None:
+        """A safe state the scheduler reaches before any cycle runs is a stage outcome too."""
+        ctx = {"cycle_id": "cyc_" + uuid.uuid4().hex[:10], "symbol": symbol, "tf": tf}
+        self._emit(ctx, stage, outcome, meta)
+
     # -------------------------------------------------------------- stages
     def _stage_observe(self, ctx: Dict[str, Any]) -> _STAGE:
         app, symbol, tf = self.app, ctx["symbol"], ctx["tf"]
@@ -147,6 +160,7 @@ class AgentLoop:
         closed = app.paper.mark(quotes)
         app._deliver_paper_closes(closed, tf)
         self._collect(ctx, closed, "broker")
+        resolved = self._report_resolved_orders(ctx)
         engine, loop_state = app.paper.engine, self.state()["state"]
         if engine.is_safe_locked:
             if loop_state == "RUNNING":
@@ -166,12 +180,38 @@ class AgentLoop:
             meta["broker_error"] = engine.last_error
             ctx["pause"] = "broker_disconnected"
             return "broker_disconnected", meta
+        if resolved:
+            meta["orders_resolved"] = resolved
         if stale.get("market_stale"):
             meta["stale_symbol"] = symbol
             if ctx["auto_run"]:
                 ctx["pause"] = "stale_data"
             return "stale_data", meta
         return "ok", meta
+
+    def _report_resolved_orders(self, ctx: Dict[str, Any]) -> List[Dict[str, Any]]:
+        """Orders a timeout left ORDER_SUBMITTED are resolved by reconciliation; only its result
+        (broker ticket or rejection) may tell the chart what became of them."""
+        app, ctl, ledger = self.app, self.app.chart_controller, self.app.paper.ledger
+        out: List[Dict[str, Any]] = []
+        for order_id in sorted(self._unresolved):
+            rec = ledger.get_trade(order_id)
+            if rec is None or rec.execution_status in (TradeStatus.ORDER_SUBMITTED, TradeStatus.ORDER_ACCEPTED):
+                continue
+            self._unresolved.discard(order_id)
+            out.append({"order_id": rec.order_id, "status": rec.execution_status, "ticket": rec.broker_ticket})
+            if rec.execution_status in (TradeStatus.ORDER_REJECTED, TradeStatus.ORDER_CANCELLED):
+                ctl.notify_order_rejected(
+                    rec.side, rec.entry, rec.volume, status=rec.execution_status,
+                    block_reasons=[rec.reject_reason or "not_found_on_broker"], symbol=rec.symbol,
+                    timeframe=ctx["tf"], decision_id=rec.decision_id, meta={"order_id": rec.order_id})
+                continue
+            ctl.notify_order_filled(
+                rec.side, float(rec.actual_fill_price or rec.entry), float(rec.filled_volume or rec.volume),
+                symbol=rec.symbol, timeframe=ctx["tf"], sl=rec.sl, tp=rec.tp, ticket=rec.broker_ticket,
+                decision_id=rec.decision_id,
+                t=_parse_ts(rec.timestamps.get(TradeStatus.POSITION_OPEN) or rec.timestamps.get(TradeStatus.FILLED)))
+        return out
 
     def _view(self, ctx: Dict[str, Any], md: Dict[str, Any]) -> Optional[Dict[str, Any]]:
         """AI cursor + view events: observe the symbol, look at the higher timeframe, focus the price zone."""
@@ -229,6 +269,7 @@ class AgentLoop:
         ccfg["risk"] = app.risk_limits(symbol)
         verdict = council.run_council(snap, ccfg, app.client, app.skills, app.memory)
         schema.validate_verdict(verdict)
+        ctx["verdict"] = verdict
         md, stale = ctx["md"], ctx["stale_info"]
         verdict.update({
             "market_source": md.get("source"), "market_source_label": md.get("source_label"),
@@ -246,6 +287,15 @@ class AgentLoop:
                 })
         except Exception:  # noqa: BLE001
             pass
+        if verdict.get("fallback"):
+            # FCC offline, every analyst or the judge failed: no decision exists, so nothing may be ordered.
+            err = str(verdict["fcc"].get("error") or verdict.get("rationale") or "council fallback")[:200]
+            if self.state()["state"] not in HOLD_STATES:
+                self.set_state("SAFE_LOCK", f"agent_error: {err}")
+            ctx["pause"] = "agent_error"
+            return "agent_error", {"decision_id": verdict.get("id"), "action": "WAIT", "error": err,
+                                   "market_source": verdict.get("market_source"),
+                                   "is_demo_data": verdict["is_demo_data"]}
         ctx["verdict"] = verdict
         app.chart_controller.sync_market_analysis(symbol, tf, snap["bars"], mtf_bars=ctx.get("mtf_bars"),
                                                   verdict=verdict, point=float(snap["point"]), digits=int(snap["digits"]))
@@ -372,15 +422,30 @@ class AgentLoop:
         res, perr = app.paper.open_position(payload, ctx["quotes"], decision=verdict)
         chart_t = float(ctx["snap"].get("bar_time") or 0.0) or None
         if perr:
-            # The engine rejected it: RISK_REJECTED with its block_reasons on the chart, never a trade.
+            if app.paper.engine.is_safe_locked:
+                # Timeout or disconnect: the order's true state stays unknown until the next reconciliation.
+                ctx["pause"] = "broker_disconnected"
+                if self.state()["state"] == "RUNNING":
+                    self.set_state("SAFE_LOCK", f"broker_disconnected: {app.paper.engine.last_error}")
             outcome = app.paper.last_outcome
             status = str(getattr(outcome, "status", None) or "REJECTED")
             codes = [str(c) for c in (getattr(outcome, "block_reasons", None) or [])] or [str(perr)]
             ex["note"] = f"không mở được lệnh PAPER: {perr}"
-            app.chart_controller.notify_order_rejected(
-                action, entry, lot, status=status, block_reasons=codes, symbol=symbol,
-                timeframe=ctx["tf"], decision_id=verdict.get("id"), t=chart_t,
-                meta={"error": perr})
+            if status == TradeStatus.ORDER_SUBMITTED:
+                # Timeout or disconnect: neither rejected nor confirmed, so the chart shows "submitted"
+                # only; reconciliation resolves it on the next OBSERVE.
+                app.chart_controller.notify_order_submitted(
+                    action, entry, lot, symbol=symbol, timeframe=ctx["tf"], sl=payload["sl"], tp=payload["tp"],
+                    t=chart_t)
+                trade = getattr(outcome, "trade", None)
+                if trade is not None:
+                    self._unresolved.add(trade.order_id)
+            else:
+                # Rejected: RISK_REJECTED with its block_reasons on the chart, never a trade.
+                app.chart_controller.notify_order_rejected(
+                    action, entry, lot, status=status, block_reasons=codes, symbol=symbol,
+                    timeframe=ctx["tf"], decision_id=verdict.get("id"), t=chart_t,
+                    meta={"error": perr})
             return "blocked", {"status": status, "block_reasons": codes}
         pos = res["position"]
         app._remember_position_features(pos.get("id"), verdict.get("id"), app._decision_features(verdict))

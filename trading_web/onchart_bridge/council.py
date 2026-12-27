@@ -252,6 +252,8 @@ def _fallback_wait(symbol: str, tf: str, reason: str, features: Dict[str, Any],
         "side": "NONE",
         "entry": 0.0, "sl": 0.0, "tp": 0.0, "lot": 0.0, "risk_pct": 0.0,
         "confidence": 0.0, "uncertainty": 1.0, "abstain": True,
+        # No model answer backs this verdict: the loop reports it as an agent error, not as a council WAIT.
+        "fallback": True,
         "regime": features.get("trend", "UNCERTAIN") if features.get("ready") else "UNCERTAIN",
         "votes": votes,
         "council": council or [],
