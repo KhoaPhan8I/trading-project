@@ -106,5 +106,128 @@
     return out.sort((a, b) => a.time - b.time);
   }
 
-  return { C, shift, time, candles, volume, line, atrBand, barIndexAt, barTimeAt, positions, pendingOrders, plan, tradeMarkers, appMagic };
+  // Registry object kinds -> eye-toggle layer. The registry is the source of truth for the objects the
+  // Agent drew; the legacy structure layers (zones, swings, events) are no longer drawn (one concept, one layer).
+  const REGISTRY_LAYER = {
+    order_block: "zones", fvg: "zones", liquidity_zone: "zones", price_zone: "zones", support_resistance: "zones", focus_region: "zones",
+    bos_choch: "events", trendline: "events", horizontal_line: "events",
+    entry_plan: "levels", signal_marker: "signals", liquidity_sweep: "signals", bias_marker: "signals",
+  };
+  const ZONE_KINDS = { order_block: 1, fvg: 1, liquidity_zone: 1, price_zone: 1, support_resistance: 1, focus_region: 1 };
+  const TERMINAL = ["mitigated", "expired", "cancelled", "consumed"];
+
+  // One drawable per registry object of the shown symbol, in registry order: {id, kind, symbol, timeframe,
+  // layer, label, bias, state, terminal, coords, times}. ``coords`` keeps whichever numbers the registry
+  // stored (null when absent); ``times`` is null unless the registry carries a time coordinate.
+  function registryDrawables(c, objects) {
+    const sym = c && c.symbol;
+    return (objects || []).filter((o) => o && o.symbol === sym && REGISTRY_LAYER[o.kind]).map((o) => {
+      const q = o.coords || {};
+      const num = (v) => (v === null || v === undefined || v === "" || !isFinite(Number(v)) ? null : Number(v));
+      const t0 = num(q.t0), t1 = num(q.t1);
+      const times = t0 != null || t1 != null ? { t0: t0 == null ? null : t0 + shift(c), t1: t1 == null ? null : t1 + shift(c) } : null;
+      return { id: o.id, kind: o.kind, symbol: o.symbol, timeframe: o.timeframe, layer: REGISTRY_LAYER[o.kind],
+        label: o.label || "", bias: o.bias || "NEUTRAL", state: o.state || "active", terminal: TERMINAL.indexOf(o.state) >= 0,
+        coords: { t0: t0, t1: t1, p0: num(q.p0), p1: num(q.p1), price: num(q.price) }, times };
+    });
+  }
+
+  // Append-only activity merge: ``have`` is the seq -> event map already shown. Returns only the newer
+  // events (seq > lastSeq), sorted by seq, so the feed never re-renders a node it already has.
+  function activityMerge(have, events, lastSeq) {
+    const floor = lastSeq == null ? 0 : Number(lastSeq), out = [];
+    (events || []).forEach((e) => {
+      if (!e || e.seq == null || e.seq <= floor || have[e.seq]) return;
+      have[e.seq] = e;
+      out.push(e);
+    });
+    out.sort((a, b) => a.seq - b.seq);
+    return out;
+  }
+
+  const findBar = (c, ts) => { const i = barIndexAt(c, ts); return i === null ? null : { i, t: c.bars[i].t + shift(c) }; };
+
+  // Zone geometry in bar-index space, for the overlay primitive: {i0, i1, top, bottom}. ``i0`` is the first
+  // bar at/after t0 (or 0 when the zone has no start time), ``i1`` is null when it runs to the right edge.
+  function registryBoxes(c, drawables, layers) {
+    const on = (k) => !layers || layers[k] !== false, out = [];
+    (drawables || []).forEach((d) => {
+      if (d.terminal || !ZONE_KINDS[d.kind] || !on(d.layer)) return;
+      const q = d.coords, top = q.p1, bottom = q.p0;
+      if (top == null || bottom == null || !(top > bottom)) return;
+      let i0 = 0, i1 = null;
+      if (d.times && d.times.t0 != null) {
+        const b = findBar(c, d.times.t0 - shift(c));
+        if (!b) return;
+        i0 = b.i;
+      }
+      if (d.times && d.times.t1 != null) {
+        const b = findBar(c, d.times.t1 - shift(c));
+        if (b) i1 = b.i;
+      }
+      out.push({ id: d.id, kind: d.kind, bias: d.bias, label: d.label, i0, i1, top, bottom });
+    });
+    return out;
+  }
+
+  // Price-axis tags for registry horizontal lines and entry plans: [{id, price, color, text}], one per object.
+  function registryTags(c, drawables, layers) {
+    const on = (k) => !layers || layers[k] !== false, out = [];
+    (drawables || []).forEach((d) => {
+      if (d.terminal || !on(d.layer)) return;
+      const q = d.coords;
+      if (d.kind === "horizontal_line") {
+        const px = q.price != null ? q.price : q.p0;
+        if (px != null) out.push({ id: d.id, price: px, color: d.bias === "BULLISH" ? C.tp : d.bias === "BEARISH" ? C.sl : C.flat, text: d.label || "MỨC" });
+      } else if (d.kind === "entry_plan") {
+        const e = q.price != null ? q.price : q.p1;
+        if (e == null) return;
+        const side = /SELL/i.test(d.label || "") || d.bias === "BEARISH" ? "BÁN" : "MUA";
+        out.push({ id: d.id, price: e, color: d.bias === "BEARISH" ? C.sl : C.tp, text: d.label || `KẾ HOẠCH ${side}` });
+      }
+    });
+    return out;
+  }
+
+  // Series markers for the analysis marks: one per registry object with a time and a price (signal_marker is a
+  // BUY/SELL arrow, entry_plan a flag, everything else a circle), colored by kind and bias. Terminal objects
+  // stay listed with the flag so the chart can fade them.
+  function registryMarkers(c, drawables) {
+    const out = [];
+    (drawables || []).forEach((d) => {
+      if (ZONE_KINDS[d.kind]) return;
+      const p = d.coords.price != null ? d.coords.price : d.coords.p1 != null ? d.coords.p1 : d.coords.p0;
+      const t = d.times && (d.times.t1 != null ? d.times.t1 : d.times.t0);
+      if (t == null || p == null) return;
+      const bull = d.bias === "BULLISH", bear = d.bias === "BEARISH";
+      const kindColor = d.kind === "signal_marker" ? (bear ? C.sl : C.tp)
+        : d.kind === "entry_plan" ? C.entry
+        : d.kind === "liquidity_sweep" ? C.band
+        : d.kind === "bias_marker" ? (bull ? C.tp : bear ? C.sl : C.flat)
+        : bull ? C.tp : bear ? C.sl : C.flat;
+      let shape = "circle", position = "aboveBar";
+      if (d.kind === "signal_marker") { shape = /SELL/i.test(d.label || "") || bear ? "arrowDown" : "arrowUp"; position = shape === "arrowUp" ? "belowBar" : "aboveBar"; }
+      else if (d.kind === "entry_plan") { shape = "square"; position = "belowBar"; }
+      else if (d.kind === "bos_choch" && d.times && d.times.t0 != null && d.times.t1 != null) { shape = "square"; position = "aboveBar"; }
+      out.push({ time: t, position, shape, color: kindColor, text: d.label || d.kind, size: 0.8, terminal: d.terminal, id: d.id });
+    });
+    return out.sort((a, b) => a.time - b.time);
+  }
+
+  // Registry entry plans drawn as trade boxes: an active entry_plan is shown as a plan (entry is the arming
+  // price; the registry stores a line/zone's edges in p0/p1, so the box uses the nearest edge for entry).
+  function registryPlans(c, drawables, layers) {
+    const on = (k) => !layers || layers[k] !== false, out = [];
+    (drawables || []).forEach((d) => {
+      if (d.terminal || d.kind !== "entry_plan" || !on(d.layer)) return;
+      const q = d.coords, entry = q.price != null ? q.price : q.p1;
+      if (entry == null) return;
+      out.push({ id: d.id, side: /SELL/i.test(d.label || "") || d.bias === "BEARISH" ? "SELL" : "BUY",
+        entry: Number(entry), sl: q.p0, tp: q.p1, label: d.label || "" });
+    });
+    return out;
+  }
+
+  return { C, shift, time, candles, volume, line, atrBand, barIndexAt, barTimeAt, positions, pendingOrders, plan, tradeMarkers, appMagic,
+    REGISTRY_LAYER, registryDrawables, registryMarkers, registryBoxes, registryTags, registryPlans, activityMerge };
 });

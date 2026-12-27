@@ -20,6 +20,7 @@
           <span class="ws-symbol" id="ws-symbol">—</span>
           <span class="ws-tf" id="ws-timeframe">—</span>
         </div>
+        <span id="sc-loop" class="chip sc-loop-chip" title="Trạng thái vòng lặp Agent (GET /api/control/status, chỉ đọc)">VÒNG LẶP —</span>
         <span id="chart-source-chip" class="chip chip-demo">—</span>
         <span id="chart-live-dot" class="live-dot"></span>
         <span id="chart-updated" class="muted small"></span>
@@ -34,6 +35,11 @@
       <div class="sc-fallback hidden" id="chart-fallback">Chưa có dữ liệu nến.</div>
     </div>
   </div>
+
+  <aside class="sc-activity" id="sc-activity" aria-label="Hoạt động Agent" title="Hoạt động Agent (chỉ đọc)">
+    <div class="sc-activity-head"><span>HOẠT ĐỘNG AGENT</span><span id="sc-activity-count" class="sc-activity-count">0</span></div>
+    <ol class="sc-activity-list" id="sc-activity-list"></ol>
+  </aside>
 
   <div id="drawer-scrim" class="drawer-scrim hidden" data-action="close-drawer"></div>
   <aside id="drawer" class="drawer" aria-label="Bảng chi tiết" aria-hidden="true">

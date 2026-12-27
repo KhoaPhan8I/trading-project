@@ -623,3 +623,15 @@ button { cursor: pointer; }
 .drawer .positions-panel { grid-column: 1; grid-row: 2; }
 .drawer .systems-panel { grid-column: 1; grid-row: 3; }
 .drawer .risk-panel { grid-column: 2; grid-row: 3; }
+
+/* ---- Phase 6b: Agent activity feed, loop state chip, registry drill ---- */
+.sc-activity { position: fixed; right: 12px; bottom: 12px; z-index: 5; width: min(320px, 34vw); max-height: 34vh; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; background: rgba(7, 11, 20, 0.86); overflow: hidden; font-size: 11px; }
+.sc-activity-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; }
+.sc-activity-list { margin: 0; padding: 4px 8px 6px; list-style: none; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
+.sc-activity-list li { display: flex; gap: 6px; align-items: baseline; line-height: 1.35; color: var(--text); }
+.sc-activity-list .sc-act-tag { flex: 0 0 auto; padding: 0 5px; border-radius: 4px; border: 1px solid var(--line); font-family: var(--mono); font-size: 9.5px; color: var(--cyan); }
+.sc-activity-list .sc-act-label { flex: 1 1 auto; overflow-wrap: anywhere; color: var(--muted); }
+.sc-loop-chip { color: #cbd5e1; border-color: var(--line); background: rgba(14, 22, 38, 0.8); }
+.sc-loop-chip.running { color: #a7f3d0; border-color: rgba(16, 185, 129, 0.45); }
+.sc-loop-chip.paused { color: #fde68a; border-color: rgba(245, 158, 11, 0.5); }
+.sc-loop-chip.emergency_stop, .sc-loop-chip.safe_lock { color: #fda4af; border-color: rgba(244, 63, 94, 0.6); }
