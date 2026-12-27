@@ -11,8 +11,9 @@ exit_reason; min_rr is enforced at VALIDATE and RISK_CHECK before any order exis
 carries conf, unc and rr in the ledger, the memory outcome (EVALUATE / LEARN) and the chart event.
 PAPER / simulated data only.
 
-The demo series is reseeded every 5 minutes, so after the first fill every later cycle is served the
-same bars: a bucket change must not add detector objects in the middle of a test.
+The demo series is reseeded every 5 minutes, so every cycle of a test is served the same bars from
+its first order on (the market is frozen before the entry cycle): a bucket change must not add
+detector objects in the middle of a test, and a later order must never land in an earlier bar.
 """
 from __future__ import annotations
 
@@ -22,9 +23,11 @@ from unittest import mock
 
 from trading_web import paper, smc_detectors
 from trading_web.agent_loop import STRUCTURE_EXIT_REASON
+from trading_web.app import TradingWebApp
 from trading_web.chart_registry import _parse_ts
 from trading_web.tests.test_phase2 import Phase2FCC
 from trading_web.tests.test_phase6_execution_engine import EngineBase, _quote
+from trading_web.tests.test_trading_web import FakeExisting
 from trading_web.trade_ledger import TradeStatus
 
 
@@ -58,9 +61,11 @@ class ExitBase(EngineBase):
                      for tf, n in (("M5", 300), ("H1", 200))})
 
     def _open_one(self):
-        res, pos = super()._open_one()
+        # Frozen before the entry cycle, not after it: the demo series is reseeded at every
+        # 5-minute boundary, so a freeze taken after the cycle can be another bucket than the one
+        # the order was placed in, and _shift_bars would then serve that order's bar again.
         self._freeze()
-        return res, pos
+        return super()._open_one()
 
     def _shift_bars(self, seconds: int) -> None:
         """Serve the same demo market with every bar moved back, so the next order is in another bar."""
@@ -302,6 +307,48 @@ class RiskGateExitTests(ExitBase):
         self.assertEqual(res["stages"]["CLOSE"], "no_action")
         self.assertEqual(len(self.app.paper.view({})["positions"]), 1)
         self.assertIsNone(self.app.paper.ledger.get_trade(pos_b["id"]).exit_reason)
+
+
+class HelperClockRaceTests(ExitBase):
+    """The exits helper must not depend on the wall clock.
+
+    market.generate_demo_bars seeds the demo series by ``now // step``, so the series changes at
+    every 5-minute boundary. Here the clock stands 110 s before a boundary and jumps over it right
+    after the first fill, before the helper freezes the market and shifts the bars.
+    """
+
+    BUCKET = 1_793_000_100  # start of one M5 bucket
+    BEFORE = BUCKET + 190.0
+    AFTER = BUCKET + 300.0
+
+    def make_app(self, client=None, start_scheduler=False):
+        self.now = [self.BEFORE]
+        return TradingWebApp(self.cfg, state_dir=self.tmp, existing=FakeExisting(),
+                             client=client or self.client, start_scheduler=start_scheduler,
+                             broker=self.broker, clock=lambda: self.now[0])
+
+    def test_second_order_is_another_bar_when_the_clock_crosses_a_boundary_after_the_first_fill(self):
+        real_view = self.app.paper.view
+
+        def view_after_the_fill(quotes):
+            out = real_view(quotes)
+            if out["positions"]:
+                self.now[0] = self.AFTER
+            return out
+
+        self.app.paper.view = view_after_the_fill
+        _res_a, pos_a = self._open_one()
+        self.assertEqual(self.now[0], self.AFTER)
+        lost = self.app.paper.mark(_quote(pos_a["sl"] - 2.0))
+        self.assertEqual([(t["id"], t["exit_reason"]) for t in lost], [(pos_a["id"], "SL_HIT")])
+        self._shift_bars(300)
+        res_b, pos_b = self._open_one()
+        gates = res_b["stage_meta"]["RISK_CHECK"]["gates"]
+        self.assertTrue(gates["duplicate_order_protection"], res_b["stage_meta"])
+        ledger = self.app.paper.ledger
+        self.assertEqual(ledger.get_trade(pos_a["id"]).bar_timestamp, self.BUCKET)
+        self.assertEqual(ledger.get_trade(pos_b["id"]).bar_timestamp, self.BUCKET - 300)
+        self.assertEqual(self._last_bar_t(), self.BUCKET - 300)
 
 
 if __name__ == "__main__":
