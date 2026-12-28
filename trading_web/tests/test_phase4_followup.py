@@ -583,6 +583,21 @@ class LiveWordingAndViewOnlyTests(unittest.TestCase):
         self.assertNotIn("XMLHttpRequest", self.js)
         self.assertNotIn("sendBeacon", self.js)
 
+    def test_phase6b_d7_legend_and_attribution_lane(self):
+        """D7: the price-pane legend is compact (two rows of five, tight rows) and stays clear of the attribution
+        logo, which is kept visible in the bottom-right corner (free of the legend and the pane text)."""
+        css, html, sc = (open(os.path.join(ROOT, "trading_web", "static", n), encoding="utf-8").read()
+                         for n in ("styles.css", "index.html", "superchart.js"))
+        self.assertNotIn("attributionLogo: false", sc)   # the licence logo stays visible (vendor inserts it)
+        self.assertIn("attributionLogo: true", sc)
+        self.assertIn("a#tv-attr-logo { left: auto !important; right: 12px !important; bottom: 4px !important; }", css)
+        self.assertIn(".sc-rows { display: grid; grid-template-columns: repeat(5, max-content); column-gap: 16px; row-gap: 0; }", css)
+        self.assertIn(".sc-title { height: 20px; }", css)
+        self.assertIn(".sc-row, .sc-regime { height: 14px; line-height: 14px; font-size: 11px; gap: 4px; }", css)
+        self.assertIn(".sc-activity { position: fixed; right: 12px; bottom: 58px;", css)
+        self.assertIn("sc-rows", css + html + sc)       # the legend rows are unchanged, only tightened by CSS
+        self.assertEqual(sc.count("function layout()"), 1)
+
     def test_phase6b_activity_feed_and_ai_cursor_are_wired(self):
         """D4/D5: the page polls activity/control read-only and draws the AI cursor itself (not only the API)."""
         js, sc = self.js, self.sc

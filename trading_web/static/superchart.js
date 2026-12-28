@@ -17,6 +17,9 @@
     chart = LWC.createChart($("sc-chart"), {
       layout: { background: { type: "solid", color: "#070b14" }, textColor: MUTED, fontSize: 11,
         fontFamily: "Inter, 'Segoe UI', system-ui, sans-serif",
+        // D7: the licence logo stays visible; CSS (styles.css, a#tv-attr-logo) keeps it in the bottom-right
+        // corner, clear of the compacted price-pane legend and the pane text.
+        attributionLogo: true,
         panes: { separatorColor: "rgba(148,163,184,0.18)", separatorHoverColor: "rgba(148,163,184,0.10)" } },
       grid: { vertLines: { color: "rgba(148,163,184,0.06)" }, horzLines: { color: "rgba(148,163,184,0.06)" } },
       rightPriceScale: { borderColor: LINE, scaleMargins: { top: 0.1, bottom: 0.2 } },
@@ -404,7 +407,17 @@
     note.style.maxWidth = Math.round(r.right - base.left - chart.priceScale("right").width() - noteLeft - 12) + "px";
   }
 
-  window.SuperChart = { init, render, error, chart: () => chart,
+  // D7: measured geometry of the price-pane legend and the TradingView attribution logo (paid, not moved).
+  function layout() {
+    const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom), w: Math.round(b.width), h: Math.round(b.height) }; };
+    const lg = $("sc-legend-0"), logo = $("tv-attr-logo");
+    const rows = lg ? [...lg.querySelectorAll(".sc-row")].map(r) : [];
+    const lr = r(lg), lo = r(logo);
+    const overlap = (a, b) => !!a && !!b && a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+    return { vw: window.innerWidth, vh: window.innerHeight, legend: lr, rows, logo: lo, wrapped: rows.length > 4, overlap: overlap(lr, lo) || rows.some((x) => overlap(x, lo)) };
+  }
+
+  window.SuperChart = { init, render, error, chart: () => chart, layout,
     stats: () => ({ draws: ov.draws, band: ov.data.band.length, zones: ov.data.zones.length, swings: ov.data.swings.length, events: ov.data.events.length,
       ai: ov.data.ai ? { i: ov.data.ai.i, price: ov.data.ai.price, action: ov.data.ai.action } : null,
       plan: trade.plan, positions: trade.poss, orders: trade.orders, closed: trade.closed, lines: lines.length, tags: ov.tags, boxes: ov.boxes }) };
