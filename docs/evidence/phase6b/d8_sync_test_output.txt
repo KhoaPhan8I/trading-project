@@ -1,0 +1,9 @@
+test_drawn_set_follows_registry_through_create_update_delete (trading_web.tests.test_phase6b_sync.SyncHarness.test_drawn_set_follows_registry_through_create_update_delete) ... ok
+
+----------------------------------------------------------------------
+Ran 1 test in 0.699s
+
+OK
+stale -> AssertionError: 'o_entry_plan' unexpectedly found in {'o_entry_plan'} : a terminal object still draws an entry-plan box
+duplicate -> AssertionError: 7 != 6 : object drawn twice: ['o_horizontal_line', 'o_price_zone', 'o_liquidity_sweep', 'o_order_block', 'o_bo
+ignore-updates -> AssertionError: 1 != 102.0 : o_price_zone p0
