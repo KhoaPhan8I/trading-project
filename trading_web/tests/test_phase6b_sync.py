@@ -46,7 +46,8 @@ input.cases.forEach((c) => {
   const tags = m.registryTags(c.c, drawables);
   const plans = m.registryPlans(c.c, drawables);
   const noZones = m.registryBoxes(c.c, drawables, { zones: false });
-  out[c.key] = { drawables, boxes, marks, tags, plans, noZones };
+  const orderMarkers = m.orderMarkers(c.c, c.objects, { live_auto: { magic: 20261224 } });
+  out[c.key] = { drawables, boxes, marks, tags, plans, noZones, orderMarkers };
 });
 out.layerMap = m.REGISTRY_LAYER;
 process.stdout.write(JSON.stringify(out));
@@ -95,7 +96,7 @@ class SyncHarness(unittest.TestCase):
     def _assert_sync(self, registry_objs, drawn, c):
         """Invariant: what the chart draws equals the registry of this workspace, by id, type, layer, coords."""
         reg_by_id = {o["id"]: o for o in registry_objs}
-        ids = [d["id"] for d in drawn["drawables"]]
+        ids = [d["id"] for d in drawn["drawables"]] + [k["id"] for k in drawn["orderMarkers"]]
         self.assertEqual(len(ids), len(set(ids)), f"object drawn twice: {ids}")
         self.assertEqual(set(ids), set(reg_by_id), "drawn set differs from the registry set")
         for d in drawn["drawables"]:
@@ -148,9 +149,12 @@ class SyncHarness(unittest.TestCase):
             if p is None or t is None:
                 expect_marks.discard(d["id"])
         self.assertEqual(want_marks, expect_marks, "markers differ from the registry")
-        # Every non-terminal registry object is represented in at least one drawn slice; no terminal one is.
+        # LIVE order markers are drawn by orderMarkers() (one per magic/order_marker object), and the
+        # integration of both single-source renderers represents every live registry object exactly once.
+        want_orders = {d["id"] for d in live if d["kind"] == "order_marker"}
+        self.assertEqual({k["id"] for k in drawn["orderMarkers"]}, want_orders, "order markers differ from the registry")
         represented = ({b["id"] for b in drawn["boxes"]} | {p["id"] for p in drawn["plans"]}
-                       | {t["id"] for t in drawn["tags"]} | want_marks)
+                       | {t["id"] for t in drawn["tags"]} | want_marks | want_orders)
         self.assertEqual(represented, {d["id"] for d in live}, "some registry object has no drawn representation")
         self.assertEqual(drawn["noZones"], [], "hiding the zones layer still draws zone boxes")
 

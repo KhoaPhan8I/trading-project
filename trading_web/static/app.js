@@ -37,14 +37,14 @@
     fetchingState: false,
     // phase 6b: the chart follows the Agent's workspace (chart_workspace) and its read-only views
     viewport: null,
-    fetchingViewport: false,
+    ai_cursor: null,
+    chartObjects: [],
     registry: { objects: [], events: [], latest_seq: 0 },
-    registrySeq: 0,
     fetchingRegistry: false,
-    activity: { events: [], latest_seq: 0 },
-    activityHave: {},
+    fetchingChartObjects: false,
+    fetchingViewport: false,
+    activity: { events: [], latest_seq: 0, lastSeq: 0, items: [] },
     activityRendered: {},
-    activitySeq: 0,
     activityDrill: null,
     activityPick: null,
     fetchingActivity: false,
@@ -224,6 +224,12 @@
     S.symbol = sym || null;
     S.timeframe = tf || null;
     S.viewport = null;
+    S.ai_cursor = null;
+    S.chartObjects = [];
+    S.registry = { objects: [], events: [], latest_seq: 0 };
+    S.activity = { events: [], latest_seq: 0, lastSeq: 0, items: [] };
+    S.activityRendered = {};
+    S.activityDrill = null;
     return !!(S.symbol && S.timeframe);
   }
 
@@ -293,6 +299,7 @@
       if (c.symbol === S.symbol && c.timeframe === S.timeframe) {
         S.candles = c;
         renderSuper();
+        fetchChartObjects();
       }
     } catch (err) {
       SuperChart.error("Không tải được dữ liệu nến: " + (err.message || "lỗi"));
@@ -310,7 +317,8 @@
     try {
       const v = await api("/api/chart/viewport");
       S.viewport = v;
-      renderSuper();
+      S.ai_cursor = (v.viewport && v.viewport.ai_cursor) || v.ai_cursor || null;
+      fetchCandles();
     } catch (err) {
       // keep the last viewport; the state stream keeps running independently
     } finally {
@@ -342,20 +350,23 @@
     try {
       const r = await api(`/api/chart/activity?since_seq=${S.activitySeq}`);
       if (r && r.ok) {
-        const fresh = ChartModel.activityMerge(S.activityHave, r.events || [], S.activitySeq);
-        fresh.forEach((e) => {
-          S.activity.events.push(e);
-          if (e.seq > S.activitySeq) S.activitySeq = e.seq;
-        });
-        // Keep the feed bounded to the newest 200 events the server holds (it retains max 200); drop
-        // only the oldest in memory, never the nodes already drawn.
-        if (S.activity.events.length > 400) S.activity.events = S.activity.events.slice(-400);
-        if (fresh.length) {
+        const merged = ChartModel.activityMerge(S.activity, r);
+        const grew = merged.added > 0;
+        S.activity = Object.assign({}, S.activity, merged);
+        if (S.activity.events.length > 400) {
+          S.activity.events = S.activity.events.slice(-400);
+          S.activity.items = S.activity.items.slice(-400);
+        }
+        // Keep the Phase 7 objects slice in step with the same registry poll (one render per tick).
+        const reg = await api("/api/chart/objects?symbol=" + encodeURIComponent(S.symbol || ""));
+        if (reg && reg.ok && Array.isArray(reg.objects)) {
+          S.chartObjects = reg.objects;
+          S.registry = { objects: reg.objects, events: S.activity.events, latest_seq: S.activity.latest_seq || 0 };
+        }
+        if (grew) {
           S.registry.events = S.activity.events;
           renderRegistryFeed();
           renderSuper();
-        } else if (r.latest_seq != null && S.activitySeq === 0 && r.latest_seq === 0) {
-          // nothing emitted yet
         }
       }
     } catch (err) { /* keep the last feed; the next poll retries from the same since_seq */ }
@@ -613,7 +624,7 @@
   function renderSuper() {
     if (!S.candles) return;
     SuperChart.render({ c: S.candles, state: S.state, layers: S.layers, viewport: S.viewport,
-      registry: S.registry, activity: S.activity, control: S.control,
+      registry: S.registry, activity: S.activity, control: S.control, ai_cursor: S.ai_cursor, objects: S.chartObjects,
       registryDrill: S.activityDrill, loop: S.control && S.control.loop_state });
   }
 

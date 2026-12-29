@@ -226,12 +226,66 @@ class TradingWebApp:
             valid_timeframes=list(self.timeframes),
             clock=self.clock,
         )
+        # LIVE AUTO order markers (magic 20261224): the controller stamps them with the app's magic,
+        # and any position persisted from a previous run is redrawn on the chart as active.
+        self.chart_controller.set_live_magic(self._live_auto_magic())
+        try:
+            self.chart_controller.restore_live_markers(self._live_perf.get("open") or [])
+        except Exception:  # noqa: BLE001
+            pass
         self.loop = AgentLoop(self)
         self.control = ControlPlane(self)
+        self._wire_chart_activity()
         self._scheduler: Optional[threading.Thread] = None
         if start_scheduler:
             self._scheduler = threading.Thread(target=self._scheduler_loop, name="tw-auto-cycle", daemon=True)
             self._scheduler.start()
+
+    def _wire_chart_activity(self) -> None:
+        """Every live event carries the AI cursor at emission time; every order-fill event is mirrored
+        onto the order's chart marker (LIVE magic 20261224 only -- other EAs' orders are never touched)."""
+        ctl = self.chart_controller
+        ctl.activity.set_cursor_provider(lambda: ctl.viewport.to_dict()["ai_cursor"])
+        existing = ctl.activity._on_emit
+
+        def _on_emit(ev: Dict[str, Any]) -> None:
+            if callable(existing):
+                try:
+                    existing(ev)
+                except Exception:  # noqa: BLE001
+                    pass
+            try:
+                self._mirror_order_event_to_marker(ev)
+            except Exception:  # noqa: BLE001
+                pass
+
+        ctl.activity._on_emit = _on_emit
+
+    def _mirror_order_event_to_marker(self, ev: Dict[str, Any]) -> None:
+        etype = str(ev.get("type") or "")
+        if etype not in ("SUBMITTING_ORDER", "ORDER_FILLED", "MODIFYING_SL_TP", "ORDER_REJECTED",
+                         "LIVE_REJECTED", "CLOSING_POSITION"):
+            return
+        oid = ev.get("object_id")
+        obj = self.chart_registry.get(oid) if oid else None
+        if not isinstance(obj, dict) or obj.get("kind") != "order_marker":
+            return
+        meta = obj.get("meta") or {}
+        magic = meta.get("magic")
+        if magic is None or int(magic) != int(self._live_auto_magic()):
+            return
+        ev_meta = ev.setdefault("meta", {})
+        ev_meta.setdefault("order_marker_id", oid)
+        ev_meta.setdefault("ticket", meta.get("ticket"))
+        ev_meta.setdefault("live", True)
+        if etype == "CLOSING_POSITION":
+            ev_meta.setdefault("status", "closed")
+        elif etype == "MODIFYING_SL_TP":
+            ev_meta.setdefault("status", "modified")
+        elif etype == "ORDER_FILLED":
+            ev_meta.setdefault("status", "filled")
+        elif etype in ("ORDER_REJECTED", "LIVE_REJECTED"):
+            ev_meta.setdefault("status", "rejected")
 
     # ---------------------------------------------------------------- helpers
     def _log(self, level: str, text: str) -> None:
@@ -1344,6 +1398,12 @@ class TradingWebApp:
                     if not tr.get("seen_open"):
                         tr["seen_open"] = True
                         changed = True
+                        try:
+                            self.chart_controller.notify_live_marker_filled(
+                                tid, price=float(tr.get("entry") or 0.0) or None,
+                                decision_id=tr.get("decision_id"))
+                        except Exception:  # noqa: BLE001
+                            pass
                     q = quotes.get(str(tr.get("symbol") or "")) or {}
                     bid = float(q.get("bid") or 0.0)
                     ask = float(q.get("ask") or 0.0)
@@ -1432,6 +1492,12 @@ class TradingWebApp:
                 try:
                     perf["open"].remove(tr)
                 except ValueError:
+                    pass
+                try:
+                    self.chart_controller.notify_live_marker_closed(
+                        tid, exit_price, reason=exit_reason, pnl=pnl,
+                        decision_id=closed_row.get("decision_id"))
+                except Exception:  # noqa: BLE001
                     pass
                 changed = True
             if changed:
@@ -1875,6 +1941,15 @@ class TradingWebApp:
         volume = float(order.get("volume") or 0.0)
         sl = float(order.get("sl") or 0.0)
         tp = float(order.get("tp") or 0.0)
+        try:
+            live_tf = str((verdict or {}).get("timeframe") or self.watched.get("timeframe") or "M5")
+            live_bar_t = (md or {}).get("bar_time")
+            self.chart_controller.notify_order_submitted(
+                action, float(order.get("entry") or gates.get("entry") or 0.0) or float(quote.get("ask") or quote.get("bid") or 0.0),
+                volume, symbol=symbol, timeframe=live_tf, sl=sl, tp=tp,
+                t=float(live_bar_t) if live_bar_t else None)
+        except Exception:  # noqa: BLE001
+            pass
         self.live_audit.append("live_auto_order_approved", {
             "order": order, "gates": gates.get("checks"), "magic": magic,
             "decision_id": verdict.get("id"), "risk_pct": gates.get("risk_pct"), "rr": gates.get("rr")})
@@ -1891,6 +1966,14 @@ class TradingWebApp:
                 self._trip_live_auto_circuit("too_many_errors", {"errors": day["errors"], "limit": max_errors}, now=now)
             out["note"] = f"LIVE AUTO broker từ chối lệnh: {res.get('error') or 'unknown'}"
             self._log("error", f"LIVE AUTO ORDER FAILED {symbol} {action} {volume} -> {res.get('error')}")
+            try:
+                self.chart_controller.notify_live_rejected(
+                    action, float(order.get("entry") or gates.get("entry") or 0.0), volume,
+                    reason=str(res.get("error") or "broker_rejected"),
+                    symbol=symbol, timeframe=str(verdict.get("timeframe") or self.watched.get("timeframe") or "M5"),
+                    decision_id=verdict.get("id"), meta={"magic": magic, "live": True})
+            except Exception:  # noqa: BLE001
+                pass
             return out
         day["trades"] = int(day.get("trades") or 0) + 1
         day["errors"] = 0
@@ -1927,6 +2010,16 @@ class TradingWebApp:
             pass
         self._log("trade", f"LIVE AUTO OPEN {symbol} {action} lot={volume} entry={entry_px} sl={sl} tp={tp} "
                            f"magic={magic} ticket={ticket} decision={verdict.get('id')}")
+        try:
+            live_tf = str(verdict.get("timeframe") or self.watched.get("timeframe") or "M5")
+            live_bar_t = (md or {}).get("bar_time")
+            ctl = self.chart_controller
+            ctl.notify_live_order_opened(
+                action, entry_px, volume, sl=sl, tp=tp, ticket=ticket, symbol=symbol,
+                timeframe=live_tf, decision_id=verdict.get("id"),
+                t=float(live_bar_t) if live_bar_t else None)
+        except Exception:  # noqa: BLE001
+            pass
         return out
 
     # ------------------------------------------------------- phase 4 evolution

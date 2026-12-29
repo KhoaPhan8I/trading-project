@@ -10,7 +10,7 @@
   const EYE_OFF = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><path d="M4 4l16 16"/></svg>';
   const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
 
-  let chart, SERIES, fmt = {}, ctx = { c: null, state: null, layers: {}, registry: null, registryDrill: null, loop: null }, hover = null, cur = null, keepRange = null, pending = false;
+  let chart, SERIES, fmt = {}, ctx = { c: null, state: null, layers: {}, registry: null, registryDrill: null, loop: null, viewport: null, ai_cursor: null, objects: [], activity: null }, hover = null, cur = null, keepRange = null, pending = false;
 
   function init(f) {
     fmt = f;
@@ -117,14 +117,17 @@
     const drawables = M.registryDrawables(c, reg.objects || []);
     const marks = M.registryMarkers(c, drawables);
     const drill = ctx.registryDrill || null;
-    const ai = on("ai") ? M.aiCursor(c, ctx.viewport || null) : null;
+    const ai = on("ai") ? M.aiCursor(c, { viewport: ctx.viewport, ai_cursor: ctx.ai_cursor }) : null;
+    if (ai) { ai.text = M.aiCursorText(ai); }
     ov.data = { band: on("atrb") ? M.atrBand(c, 2) : [], boxes: (drill ? [drill] : []).concat(M.registryBoxes(c, drawables, ctx.layers)), marks, drill, ai };
     renderTrades(drawables, marks);
     if (ov.api) ov.api.requestUpdate();
+    renderFeed();
     renderLegend();
     renderMeta();
     renderStatus();
     place();
+    drawCursor(null);
   }
 
   function barIndexAtTime(t) {
@@ -211,29 +214,17 @@
           });
           return;
         }
-        // Phase 6b D5: the AI cursor — where the Agent is looking right now (t + price from GET /api/chart/viewport).
-        // A dashed cross in the price pane with a dot at the bar/price and a tag sitting above it.
-        if (d.ai && on("ai")) {
-          g.font = "700 10px " + fmt.mono;
+        // Phase 7: the AI cursor reticle is drawn by drawCursor() once per frame; the legacy canvas label
+        // stays behind __legacyAiLabel so nothing double-draws by default.
+        if (d.ai && on("ai") && window.__superchartCanvasAi) {
           const ax = x(d.ai.i), ay = y(d.ai.price);
-          if (ax >= -8 && ax <= w + 8) {
-            g.save();
-            g.strokeStyle = "rgba(34,211,238,0.75)"; g.lineWidth = 1; g.setLineDash([4, 3]);
-            g.beginPath(); g.moveTo(ax, 0); g.lineTo(ax, h); g.stroke();
-            if (ay >= 0 && ay <= h) {
-              g.beginPath(); g.moveTo(0, ay); g.lineTo(w, ay); g.stroke();
-              g.setLineDash([]);
-              g.fillStyle = "#22d3ee"; g.beginPath(); g.arc(ax, ay, 3, 0, Math.PI * 2); g.fill();
-            }
-            g.setLineDash([]);
+          if (ax != null && ay != null) {
             const lbl = M.aiCursorText(d.ai), tw = g.measureText(lbl).width + 10;
-            const tx = Math.max(4, Math.min(w - tw - 4, ax + 8)), ty = Math.max(4, Math.min(h - 20, ay - 26));
-            g.fillStyle = "rgba(8,13,22,0.92)"; g.fillRect(tx, ty, tw, 16);
-            g.strokeStyle = "rgba(34,211,238,0.85)"; g.lineWidth = 1; g.strokeRect(tx + 0.5, ty + 0.5, tw - 1, 15);
-            g.fillStyle = "#67e8f9"; g.fillText(lbl, tx + 5, ty + 8);
-            g.restore();
+            g.fillStyle = "rgba(34,211,238,0.92)"; g.fillRect(ax - 4, ay - 26, tw, 16);
+            g.fillStyle = "#06121f"; g.fillText(lbl, ax + 1, ay - 18);
           }
         }
+        drawCursor(g);
         g.font = "700 10px " + fmt.mono;
         this.tags.forEach((t) => {
           if (!t.label) return;
@@ -294,14 +285,81 @@
       if (seen[key]) return; seen[key] = 1;
       ov.tags.push(Object.assign({ label: t.text }, t));
     });
+    // regMarks come from registryMarkers() (Phase 6b). Phase 7 activity events draw as separate markers.
     regMarks = regMarks || [];
-    const acts = ((ctx.activity || {}).events || []).map((e) => {
+    const acts = ((ctx.activity || {}).events || (ctx.activity || {}).items || []).map((e) => {
       if (e.price == null || e.t == null) return null;
       const up = e.bias === "BULLISH", tone = e.type === "ORDER_REJECTED" ? M.C.sl : e.type === "ORDER_FILLED" ? M.C.win : e.type === "LIQUIDITY_SWEEP_DETECTED" ? M.C.band : up ? M.C.tp : M.C.sl;
       return { time: e.t + M.shift(c), position: up ? "belowBar" : "aboveBar", shape: "circle", color: tone, text: e.label || e.type, size: 0.6, activity: true };
     }).filter(Boolean).slice(-30);
     const allReg = regMarks.concat(acts);
     marks.setMarkers(on("markers") ? M.tradeMarkers(c, st).concat(allReg) : on("signals") ? allReg : []);
+    orders.objs = (ctx.objects || (ctx.registry && ctx.registry.objects) || []).filter((o) => o && o.kind === "order_marker");
+    orders.list = on("live") ? M.orderMarkers(c, orders.objs, st) : [];
+    orders.list.forEach((o) => {
+      const col = o.status === "rejected" ? DOWN : o.status === "closed" ? MUTED : o.side === "SELL" ? DOWN : UP;
+      line(pos(o.entry), col, `${o.side || ""} #${o.ticket == null ? "?" : o.ticket}`, { lineStyle: LWC.LineStyle.Solid, axisLabelVisible: true });
+      line(pos(o.sl), M.C.sl, "LIVE SL");
+      line(pos(o.tp), M.C.tp, "LIVE TP");
+      const txt = "LIVE " + (o.side || "") + " " + (o.lot || "") + (o.status === "closed" && o.pnl != null ? " " + (o.pnl >= 0 ? "+" : "") + Number(o.pnl).toFixed(2) : "") + " · " + o.status.toUpperCase();
+      ov.tags.push({ price: pos(o.entry), text: txt, back: col, label: "" });
+    });
+  }
+
+  // Phase 7: AI cursor card + live action feed + LIVE order markers. Display-only, one renderer each.
+  let orders = { objs: [], list: [] };
+  function drawCursor(g) {
+    const c = ctx.c;
+    const anchor = c ? M.cursorAnchor(c, { viewport: ctx.viewport, ai_cursor: ctx.ai_cursor }) : null;
+    const el = $("sc-ai");
+    const show = anchor && on("ai");
+    if (!show) { if (el) el.classList.add("hidden"); return null; }
+    const px = linearX(anchor);
+    const py = anchor.price != null ? yPrice(anchor.price) : yPrice(c.bars[anchor.idx].c);
+    const stg = String(anchor.stage || "OBSERVE").toUpperCase();
+    const conf = anchor.confidence == null ? "" : " · " + Math.round(anchor.confidence * 100) + "%";
+    if (el) {
+      const leftSide = px != null && px > (chart.timeScale().width() - 300);
+      el.classList.toggle("left", leftSide);
+      el.classList.remove("hidden");
+      el.style.left = Math.round(px == null ? 0 : px) + "px";
+      el.style.top = Math.round(py == null ? 0 : py) + "px";
+      el.innerHTML = `<span class="sc-ai-badge">AI<span class="sc-ai-stage">${esc(stg)}</span></span>` +
+        `<span class="sc-ai-card">${esc(anchor.action || "OBSERVING")} · ${esc(anchor.label || "")}${esc(conf)}${anchor.timeframe ? " · " + esc(anchor.timeframe) : ""}</span>`;
+    }
+    if (px == null || py == null || !g) return anchor;
+    g.save();
+    g.beginPath(); g.arc(px, py, 12, 0, Math.PI * 2);
+    g.fillStyle = "rgba(34,211,238,0.14)"; g.fill();
+    g.strokeStyle = "rgba(34,211,238,0.9)"; g.lineWidth = 1.5; g.stroke();
+    g.beginPath(); g.moveTo(px, py); g.lineTo(px + 14, py + 5); g.lineTo(px + 6, py + 8); g.lineTo(px + 3, py + 16); g.closePath();
+    g.fillStyle = "#22d3ee"; g.fill(); g.strokeStyle = "#06121f"; g.lineWidth = 1; g.stroke();
+    g.restore();
+    return anchor;
+  }
+  function linearX(anchor) {
+    const x = chart.timeScale().timeToCoordinate(anchor.time);
+    return x == null ? null : x;
+  }
+  function yPrice(v) {
+    const y = SERIES.candles.priceToCoordinate(v);
+    return y == null ? null : y;
+  }
+  function xOfTime(t) {
+    const c = ctx.c;
+    if (t == null) return null;
+    const x = chart.timeScale().timeToCoordinate(Number(t) + M.shift(c));
+    return x == null ? null : x;
+  }
+  function renderFeed() {
+    const el = $("sc-feed");
+    if (!el) return;
+    const items = ((ctx.activity || {}).items || (ctx.activity || {}).events || []);
+    el.innerHTML = `<div class="sc-feed-head">LUỒNG HÀNH ĐỘNG CỦA AGENT<span class="sc-feed-live" title="Tự cập nhật từ /api/chart/activity">● LIVE</span></div>` +
+      (items.length ? items.slice(-7).reverse().map((e) => {
+        const ts = String(e.created_at || "").slice(11, 19);
+        return `<div class="sc-feed-row" data-type="${esc(e.type)}"><span class="t">${esc(ts)}</span><b class="ty">${esc(e.type || "")}</b><span class="lb">${esc(e.label || "")}</span></div>`;
+      }).join("") : `<div class="sc-feed-row"><span class="lb muted">Chưa có hành động nào.</span></div>`);
   }
 
   // ------------------------------------------------------------------ legend
@@ -436,7 +494,10 @@
     const noteLeft = Math.max(r.left, $("sc-legend-0").getBoundingClientRect().right) - base.left + 12;
     note.style.left = Math.round(noteLeft) + "px";
     note.style.maxWidth = Math.round(r.right - base.left - chart.priceScale("right").width() - noteLeft - 12) + "px";
+    const ps = chart.priceScale("right").width(), feed = $("sc-feed");
+    if (feed) { feed.style.top = Math.round(r.top - base.top + 6) + "px"; feed.style.right = Math.round(ps + 8) + "px"; }
     placeActivity();
+    drawCursor(null);
   }
 
   // D7: measured geometry of the price-pane legend and the TradingView attribution logo (paid, not moved).
@@ -452,5 +513,10 @@
   window.SuperChart = { init, render, error, chart: () => chart, layout,
     stats: () => ({ draws: ov.draws, band: (ov.data.band || []).length, zones: (ov.data.boxes || []).length, marks: (ov.data.marks || []).length,
       ai: ov.data.ai ? { i: ov.data.ai.i, price: ov.data.ai.price, action: ov.data.ai.action } : null,
-      plan: trade.plan, positions: trade.poss, orders: trade.orders, closed: trade.closed, lines: lines.length, tags: ov.tags, boxes: ov.boxes, activity: (ov.data.marks || []).filter((m) => m.activity).length }) };
+      plan: trade.plan, positions: trade.poss, orders: trade.orders, closed: trade.closed, lines: lines.length, tags: ov.tags, boxes: ov.boxes,
+      activity: (ov.data.marks || []).filter((m) => m.activity).length,
+      drawables: (ctx.registry && ctx.registry.objects || []).filter((o) => o && o.kind !== "order_marker").length,
+      orderMarkers: orders.list.length,
+      cursor: (ctx.ai_cursor && ctx.ai_cursor.action) || null,
+      feed: ((ctx.activity || {}).items || (ctx.activity || {}).events || []).length }) };
 })();
