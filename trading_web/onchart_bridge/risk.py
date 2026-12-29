@@ -73,9 +73,26 @@ def calc_lot(
         return out
     out["loss_per_lot"] = round(loss_per_lot, 6)
 
+    min_target_lot = _f(rcfg.get("min_target_lot", 0.0), 0.0)
+    if min_target_lot > 0 and max_lot + 1e-9 < min_target_lot:
+        out["reason"] = "min_target_lot_exceeds_max_volume"
+        return out
+
     risk_amount = equity * risk_pct / 100.0
     raw_lot = risk_amount / loss_per_lot
     lot = _round_step_down(min(raw_lot, max_lot), lot_step)
+    if min_target_lot > 0 and lot < min_target_lot - 1e-9:
+        # Production x3 profile: never size below min_target_lot; floor up only when the
+        # exact loss of min_target_lot at this SL still fits the hard risk cap.
+        target_loss = min_target_lot * loss_per_lot
+        if equity > 0 and (target_loss / equity * 100.0) <= hard_max_risk_pct + 1e-9:
+            lot = _round_step_down(min_target_lot, lot_step)
+            if lot < min_target_lot - 1e-9:
+                lot = min_target_lot
+        else:
+            out["reason"] = "min_target_lot_exceeds_hard_risk_cap"
+            out["lot"] = 0.0
+            return out
     if lot < min_lot:
         # fall back to broker minimum, but only if it respects the hard risk cap
         min_loss = min_lot * loss_per_lot
@@ -169,6 +186,9 @@ def evaluate_risk(
         return passed
 
     # ---- global account guards (always reported; block NEW entries only) ----
+    target_equity_usc = _f(rcfg.get("target_equity_usc", 0.0), 0.0)
+    check("target_equity_reached", not (target_equity_usc > 0 and equity >= target_equity_usc),
+          f"equity={equity:.2f} target={target_equity_usc:.2f}")
     check("equity_positive", equity > 0, f"equity={equity:.2f}")
     check("daily_loss_stop", daily_loss_pct < daily_loss_stop_pct,
           f"daily_loss_pct={daily_loss_pct:.2f}% limit={daily_loss_stop_pct:.2f}%")

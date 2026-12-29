@@ -136,17 +136,23 @@ def evaluate_live_order(
 
     equity = _f(account.get("equity"), _f(account.get("balance")))
     balance = _f(account.get("balance"), equity)
+    target_equity_usc = _f(live_cfg.get("target_equity_usc"), 0.0)
+    check("target_equity_reached", not (target_equity_usc > 0 and equity >= target_equity_usc),
+          f"equity={equity:.2f} target={target_equity_usc:.2f}")
     check("equity_positive", equity > 0, f"equity={equity:.2f} balance={balance:.2f}")
 
     # --- volume cap / broker lot metadata ---
     max_volume = _f(live_cfg.get("max_volume"), _f(symbol_cfg.get("lot_max"), 1.0) or 1.0)
     lot_min = _f(quote.get("lot_min"), _f(symbol_cfg.get("lot_min"), 0.01)) or 0.01
     lot_step = _f(quote.get("lot_step"), _f(symbol_cfg.get("lot_step"), 0.01)) or 0.01
+    min_target_lot = _f(live_cfg.get("min_target_lot"), 0.0)
     vol_ok = volume > 0 and volume >= lot_min - 1e-9 and volume <= max_volume + 1e-9
+    if min_target_lot > 0 and volume < min_target_lot - 1e-9:
+        vol_ok = False
     if vol_ok and lot_step > 0:
         steps = volume / lot_step
         vol_ok = abs(steps - round(steps)) < 1e-6
-    check("volume_cap", vol_ok, f"volume={volume:g} min={lot_min:g} max={max_volume:g} step={lot_step:g}")
+    check("volume_cap", vol_ok, f"volume={volume:g} min={lot_min:g} max={max_volume:g} step={lot_step:g} min_target={min_target_lot:g}")
 
     # --- spread filter ---
     spread_points = _f(quote.get("spread_points"))
@@ -192,7 +198,11 @@ def evaluate_live_order(
         vpp = contract_size or 1.0
     risk_amount = abs(entry - sl) * volume * vpp if (entry > 0 and sl > 0 and volume > 0) else 0.0
     risk_pct = (risk_amount / equity * 100.0) if equity > 0 else 999.0
-    hard_max_risk_pct = min(1.0, _f(live_cfg.get("hard_max_risk_pct"), 1.0) or 1.0)
+    raw_hard = _f(live_cfg.get("hard_max_risk_pct"), 1.0) or 1.0
+    if _f(live_cfg.get("min_target_lot"), 0.0) > 0 and raw_hard > 1.0:
+        hard_max_risk_pct = raw_hard
+    else:
+        hard_max_risk_pct = min(1.0, raw_hard)
     max_risk_pct = min(_f(live_cfg.get("max_risk_pct"), 0.5), hard_max_risk_pct)
     check("max_risk_pct", entry > 0 and sl > 0 and volume > 0 and risk_pct <= max_risk_pct + 1e-9,
           f"risk_pct={risk_pct:.3f}% limit={max_risk_pct:.3f}% hard_cap={hard_max_risk_pct:.3f}%")

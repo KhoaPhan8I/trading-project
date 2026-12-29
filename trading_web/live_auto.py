@@ -22,6 +22,16 @@ DEFAULT_ARM_TTL_SEC = 7 * 24 * 3600
 HARD_MAX_RISK_PCT = 1.0
 
 
+def _live_hard_cap(live_cfg: Optional[Dict[str, Any]]) -> float:
+    """Per-trade risk hard cap. The legacy 1% ceiling applies unless a profile
+    explicitly opts into a higher cap with min_target_lot>0, in which case the
+    config value is honoured verbatim (x3 production profile uses 9.0%)."""
+    raw = _f((live_cfg or {}).get("hard_max_risk_pct"), HARD_MAX_RISK_PCT) or HARD_MAX_RISK_PCT
+    if _f((live_cfg or {}).get("min_target_lot"), 0.0) > 0 and raw > HARD_MAX_RISK_PCT:
+        return raw
+    return min(HARD_MAX_RISK_PCT, raw)
+
+
 def iso_utc(ts: Optional[float] = None) -> str:
     return datetime.fromtimestamp(time.time() if ts is None else ts, tz=timezone.utc).isoformat(timespec="seconds")
 
@@ -236,7 +246,7 @@ def size_live_volume(
     if equity <= 0:
         return {"ok": False, "volume": 0.0, "reason": "equity_positive: equity<=0"}
     meta = _quote_meta(quote, symbol_cfg)
-    hard_cap = min(HARD_MAX_RISK_PCT, _f(live_cfg.get("hard_max_risk_pct"), HARD_MAX_RISK_PCT) or HARD_MAX_RISK_PCT)
+    hard_cap = _live_hard_cap(live_cfg)
     live_max_risk = _f(live_cfg.get("max_risk_pct"), 0.5)
     risk_pct = min(live_max_risk, hard_cap)
     if risk_pct_cap is not None and _f(risk_pct_cap, 0.0) > 0:
@@ -247,11 +257,13 @@ def size_live_volume(
     if verdict_lot > 0:
         cap = min(cap, verdict_lot)
     # Respect broker minimum lot step before sizing; calc_lot enforces min/hard cap.
+    min_target_lot = _f(live_cfg.get("min_target_lot"), 0.0)
     rcfg = {
         "min_lot": meta["lot_min"] or 0.01,
         "lot_step": meta["lot_step"] or 0.01,
         "max_lot": cap,
         "hard_max_risk_pct": hard_cap,
+        "min_target_lot": min_target_lot,
     }
     snap = {
         "account": {
@@ -397,7 +409,11 @@ def evaluate_live_auto_entry(
               f"trades_today={trades_today} limit={max_daily_trades}")
 
     # sizing from the real broker equity
-    hard_cap = min(HARD_MAX_RISK_PCT, _f(live_cfg.get("hard_max_risk_pct"), HARD_MAX_RISK_PCT) or HARD_MAX_RISK_PCT)
+    target_equity_usc = _f(live_cfg.get("target_equity_usc"), 0.0)
+    equity = _f(account.get("equity"), _f(account.get("balance")))
+    add_check("target_equity_reached", not (target_equity_usc > 0 and equity >= target_equity_usc),
+              f"equity={equity:.2f} target={target_equity_usc:.2f}")
+    hard_cap = _live_hard_cap(live_cfg)
     risk_pct_cap = min(_f(live_cfg.get("max_risk_pct"), 0.5), _f(risk_limits.get("max_risk_pct"), 0.5), hard_cap)
     sizing = size_live_volume(verdict, account=account, quote=quote, symbol_cfg=symbol_cfg,
                               live_cfg=live_cfg, risk_pct_cap=risk_pct_cap)
@@ -407,7 +423,7 @@ def evaluate_live_auto_entry(
     order = {"symbol": symbol, "side": side, "volume": volume, "sl": sl, "tp": tp}
     # Effective live config: risk % capped by config, evolution genome and hard cap 1%.
     eff_live_cfg = dict(live_cfg or {})
-    eff_live_cfg["max_risk_pct"] = min(_f(live_cfg.get("max_risk_pct"), 0.5), risk_pct_cap, 1.0)
+    eff_live_cfg["max_risk_pct"] = min(_f(live_cfg.get("max_risk_pct"), 0.5), risk_pct_cap, hard_cap)
     eff_live_cfg["hard_max_risk_pct"] = hard_cap
     base = evaluate_live_order(
         order, account=account, positions=positions_own, quote=quote,
