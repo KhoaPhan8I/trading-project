@@ -3353,12 +3353,14 @@ class TradingWebApp:
     # -------------------------------------------------------------- shutdown
     def shutdown(self) -> None:
         self._stop.set()
+        # An in-flight council job writes decisions/activity into state_dir; wait for it before the
+        # caller deletes its temp state (wait=False left the job writing into a removed directory).
         try:
-            self._executor.shutdown(wait=False, cancel_futures=True)
+            self._executor.shutdown(wait=True, cancel_futures=True)
         except Exception:  # noqa: BLE001
             pass
         try:
-            self._ask_executor.shutdown(wait=False, cancel_futures=True)
+            self._ask_executor.shutdown(wait=True, cancel_futures=True)
         except Exception:  # noqa: BLE001
             pass
         try:
