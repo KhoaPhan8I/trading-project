@@ -37,6 +37,11 @@
     fetchingState: false,
     // phase 6b: the chart follows the Agent's workspace (chart_workspace) and its read-only views
     viewport: null,
+    ai_cursor: null,
+    chartObjects: [],
+    activity: { lastSeq: 0, items: [] },
+    fetchingActivity: false,
+    fetchingChartObjects: false,
     fetchingViewport: false,
     fetchingCandles: false,
     candlesPending: false,
@@ -212,6 +217,9 @@
     S.symbol = sym || null;
     S.timeframe = tf || null;
     S.viewport = null;
+    S.ai_cursor = null;
+    S.chartObjects = [];
+    S.activity = { lastSeq: 0, items: [] };
     return !!(S.symbol && S.timeframe);
   }
 
@@ -281,6 +289,7 @@
       if (c.symbol === S.symbol && c.timeframe === S.timeframe) {
         S.candles = c;
         renderSuper();
+        fetchChartObjects();
       }
     } catch (err) {
       SuperChart.error("Không tải được dữ liệu nến: " + (err.message || "lỗi"));
@@ -298,11 +307,32 @@
     try {
       const v = await api("/api/chart/viewport");
       S.viewport = v;
-      renderSuper();
+      S.ai_cursor = (v.viewport && v.viewport.ai_cursor) || v.ai_cursor || null;
+      fetchCandles();
     } catch (err) {
       // keep the last viewport; the state stream keeps running independently
     } finally {
       S.fetchingViewport = false;
+    }
+  }
+
+  // Phase 7 (read-only): registry objects drawn by the Agent, and the append-only action feed.
+  async function fetchChartObjects() {
+    if (!S.symbol) return;
+    if (S.fetchingChartObjects) return;
+    S.fetchingChartObjects = true;
+    try {
+      const [o, a] = await Promise.all([
+        api(`/api/chart/objects?symbol=${encodeURIComponent(S.symbol)}`),
+        api(ChartModel.activityDeltaPath(S.activity.lastSeq)),
+      ]);
+      if (o.ok && Array.isArray(o.objects)) S.chartObjects = o.objects;
+      if (a.ok) S.activity = ChartModel.activityMerge(S.activity, a);
+      renderSuper();
+    } catch (err) {
+      // keep the last feed and objects; the state stream keeps running independently
+    } finally {
+      S.fetchingChartObjects = false;
     }
   }
 
@@ -544,7 +574,8 @@
   // ------------------------------------------------------------- superchart
   function renderSuper() {
     if (!S.candles) return;
-    SuperChart.render({ c: S.candles, state: S.state, layers: S.layers, viewport: S.viewport });
+    SuperChart.render({ c: S.candles, state: S.state, layers: S.layers, viewport: S.viewport,
+      ai_cursor: S.ai_cursor, objects: S.chartObjects, activity: S.activity });
   }
 
   // ------------------------------------------------------------- brain
@@ -2017,6 +2048,8 @@
     setInterval(() => { if (!S.sseConnected) fetchState(); }, 2500);
     setInterval(fetchCandles, 6000);
     setInterval(fetchViewport, 2000);
+    setInterval(fetchChartObjects, 2000);
+    fetchChartObjects();
     setInterval(pollJob, 700);
     setInterval(tickCountdown, 500);
     setInterval(() => { if (S.view === "systems") fetchSystems(); }, 5000);

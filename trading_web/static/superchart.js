@@ -108,11 +108,14 @@
       events: on("events") ? st.events || [] : [],
     };
     renderTrades();
+    renderDrawables();
     if (ov.api) ov.api.requestUpdate();
+    renderFeed();
     renderLegend();
     renderMeta();
     renderStatus();
     place();
+    drawCursor(null);
   }
 
   function error(msg) {
@@ -145,6 +148,8 @@
       const inView = (i, pad) => i >= vr.from - pad && i <= vr.to + pad;
       this.draws++;
       target.useMediaCoordinateSpace(({ context: g, mediaSize: { width: w, height: h } }) => {
+        g.textBaseline = "middle";
+        g.save(); drawDrawables(g, w, h); g.restore();
         g.textBaseline = "middle";
         if (zOrder === "bottom") {
           if (d.band.length > 1) {
@@ -237,6 +242,7 @@
   // Entry, SL, TP and order lines are price lines on the candle series; the plan tag and the live P&L tags
   // sit on the price axis; closed trades are series markers.
   let marks, lines = [], trade = {};
+  let orders = { objs: [], list: [] };
   const sideVi = (s) => (/SELL/i.test(String(s)) ? "BÁN" : "MUA");
   const pos = (v) => { const x = Number(v); return isFinite(x) && x > 0 ? x : 0; };
 
@@ -269,6 +275,159 @@
       trade.orders.forEach((o) => line(o.price, /BUY/i.test(o.side) ? UP : DOWN, `${o.kind} ${o.lot}`));
     }
     marks.setMarkers(on("markers") ? M.tradeMarkers(c, st) : []);
+    orders.objs = (ctx.objects || []).filter((o) => o && o.kind === "order_marker");
+    orders.list = on("live") ? M.orderMarkers(c, orders.objs, st) : [];
+    orders.list.forEach((o) => {
+      const col = o.status === "rejected" ? DOWN : o.status === "closed" ? MUTED : o.side === "SELL" ? DOWN : UP;
+      line(pos(o.entry), col, `${o.side || ""} #${o.ticket == null ? "?" : o.ticket}`, { lineStyle: LWC.LineStyle.Solid, axisLabelVisible: true });
+      line(pos(o.sl), M.C.sl, "LIVE SL");
+      line(pos(o.tp), M.C.tp, "LIVE TP");
+      const txt = "LIVE " + (o.side || "") + " " + (o.lot || "") + (o.status === "closed" && o.pnl != null ? " " + (o.pnl >= 0 ? "+" : "") + Number(o.pnl).toFixed(2) : "") + " · " + o.status.toUpperCase();
+      ov.tags.push({ price: pos(o.entry), text: txt, back: col, label: "" });
+    });
+  }
+
+  // ------------------------------------------------------------ Phase 7: AI cursor, action feed, registry drawables
+  // Everything here is display-only: it reads the read-only GET endpoints and never writes anything back.
+  let drawables = [], drawableSeen = new Map();
+  function drawableColor(d) {
+    if (d.bias === "BEARISH") return "#fb7185";
+    if (d.bias === "BULLISH") return "#34d399";
+    return d.state === "active" ? M.C.entry : MUTED;
+  }
+  // Registry objects of the loaded symbol drawn as boxes (zones/FVG/OB), lines (trend/horizontal) or plan levels.
+  function renderDrawables() {
+    const c = ctx.c, dr = M.registryDrawables(c, ctx.objects || []);
+    const fresh = new Set();
+    dr.forEach((d) => {
+      if (d.kind === "bias_marker") return;
+      fresh.add(d.id);
+      const seen = drawableSeen.get(d.id);
+      if (!seen) drawableSeen.set(d.id, { at: Date.now() });
+      else seen.at = Date.now();
+    });
+    for (const id of Array.from(drawableSeen.keys())) if (!fresh.has(id)) drawableSeen.delete(id);
+    drawables = dr.filter((d) => d.kind !== "bias_marker");
+  }
+  function liveStatusRow(o) {
+    const cls = o.status === "rejected" ? "bad" : o.status === "filled" ? "ok" : o.status === "closed" ? "muted" : "warn";
+    return `<span class="sc-live-chip ${cls}" title="${esc(o.label)}">LIVE ${esc(o.side || "")} ${esc(o.ticket == null ? "?" : o.ticket)} · ${esc(String(o.status || "").toUpperCase())}${o.pnl != null ? " · " + (Number(o.pnl) >= 0 ? "+" : "") + Number(o.pnl).toFixed(2) : ""}</span>`;
+  }
+  function drawCursor(g) {
+    const c = ctx.c;
+    const anchor = M.cursorAnchor(c, { viewport: c && ctx.viewport, ai_cursor: ctx.ai_cursor });
+    const el = $("sc-ai");
+    const show = anchor && on("live");
+    if (!show) { if (el) el.classList.add("hidden"); return null; }
+    const px = linearX(anchor);
+    const py = anchor.price != null ? yPrice(anchor.price) : yPrice(c.bars[anchor.idx].c);
+    const st = String(anchor.stage || "OBSERVE").toUpperCase();
+    const conf = anchor.confidence == null ? "" : " · " + Math.round(anchor.confidence * 100) + "%";
+    if (el) {
+      el.classList.remove("hidden");
+      el.style.left = Math.round(px == null ? 0 : px) + "px";
+      el.style.top = Math.round(py == null ? 0 : py) + "px";
+      el.innerHTML = `<span class="sc-ai-badge">AI<span class="sc-ai-stage">${esc(st)}</span></span>` +
+        `<span class="sc-ai-card">${esc(anchor.action || "OBSERVING")} · ${esc(anchor.label || "")}${esc(conf)}${anchor.timeframe ? " · " + esc(anchor.timeframe) : ""}</span>`;
+    }
+    if (px == null || py == null || !g) return anchor;
+    g.save();
+    g.beginPath(); g.arc(px, py, 12, 0, Math.PI * 2);
+    g.fillStyle = "rgba(34,211,238,0.14)"; g.fill();
+    g.strokeStyle = "rgba(34,211,238,0.9)"; g.lineWidth = 1.5; g.stroke();
+    g.beginPath(); g.moveTo(px, py); g.lineTo(px + 14, py + 5); g.lineTo(px + 6, py + 8); g.lineTo(px + 3, py + 16); g.closePath();
+    g.fillStyle = "#22d3ee"; g.fill(); g.strokeStyle = "#06121f"; g.lineWidth = 1; g.stroke();
+    g.restore();
+    return anchor;
+  }
+  function linearX(anchor) {
+    const x = chart.timeScale().timeToCoordinate(anchor.time);
+    return x == null ? null : x;
+  }
+  function yPrice(v) {
+    const y = SERIES.candles.priceToCoordinate(v);
+    return y == null ? null : y;
+  }
+  // Screen x of a data epoch time (the chart converts shifted times to pixels).
+  function xOfTime(t) {
+    const c = ctx.c;
+    if (t == null) return null;
+    const x = chart.timeScale().timeToCoordinate(Number(t) + M.shift(c));
+    return x == null ? null : x;
+  }
+  function drawDrawables(g, w) {
+    drawables.forEach((d) => {
+      if (!d || d.kind === "order_marker") return;
+      const seen = drawableSeen.get(d.id) || { at: 0 };
+      const age = Date.now() - seen.at, pop = age < 420 ? 1 + 0.14 * (1 - age / 420) : 1;
+      const col = drawableColor(d), active = d.state === "active";
+      const xa = xOfTime(d.t0), xb = d.t1 != null ? xOfTime(d.t1) : xa;
+      const x0 = xa == null ? 0 : xa, x1 = xb == null ? w : Math.max(x0 + 2, xb);
+      if (x1 < -20 || x0 > w + 20) return;
+      if (d.low != null && d.high != null) {
+        const yT = yPrice(d.high), yB = yPrice(d.low);
+        if (yT == null || yB == null) return;
+        const top = yT - (yT - yB) * (pop - 1) / 2, hgt = Math.abs(yB - yT) * pop;
+        g.save();
+        g.globalAlpha = active ? 1 : 0.5;
+        g.fillStyle = d.bias === "BEARISH" ? "rgba(244,63,94,0.10)" : d.bias === "BULLISH" ? "rgba(16,185,129,0.10)" : "rgba(96,165,250,0.08)";
+        g.strokeStyle = col; g.lineWidth = 1.2; g.setLineDash(active ? [] : [4, 3]);
+        g.fillRect(x0, top, Math.max(2, x1 - x0), Math.max(1.5, hgt));
+        g.strokeRect(Math.round(x0) + 0.5, Math.round(top) + 0.5, Math.max(2, Math.round(x1 - x0)) - 1, Math.max(1, Math.round(hgt)) - 1);
+        g.setLineDash([]);
+        if (d.label) {
+          g.font = "600 9.5px " + fmt.mono; g.fillStyle = col; g.textBaseline = "bottom";
+          const tw = g.measureText(d.label).width, lx = Math.max(2, Math.min(x0 + 3, w - tw - 4));
+          g.fillText(d.label, lx, Math.max(11, top - 1));
+        }
+        g.restore();
+      } else if (d.kind === "trendline" && d.price != null && d.low != null) {
+        const y0 = yPrice(d.low), y1 = yPrice(d.high);
+        if (y0 == null || y1 == null) return;
+        g.save(); g.strokeStyle = col; g.lineWidth = 1.4; g.globalAlpha = active ? 1 : 0.5;
+        g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.restore();
+      } else if (d.price != null) {
+        const y = yPrice(d.price);
+        if (y == null) return;
+        g.save(); g.strokeStyle = col; g.lineWidth = 1.2; g.setLineDash(active ? [5, 4] : [2, 3]); g.globalAlpha = active ? 1 : 0.5;
+        g.beginPath(); g.moveTo(x0, Math.round(y) + 0.5); g.lineTo(w, Math.round(y) + 0.5); g.stroke();
+        g.setLineDash([]);
+        if (d.label) { g.font = "600 9.5px " + fmt.mono; g.fillStyle = col; g.textBaseline = "bottom"; g.fillText(d.label, Math.max(2, Math.min(x0 + 3, w - 180)), Math.max(10, y - 2)); }
+        g.restore();
+      }
+    });
+    // LIVE order markers (magic 20261224 only): entry/SL/TP lines + status label, always on top.
+    orders.list.forEach((o) => {
+      const col = o.status === "rejected" ? DOWN : o.status === "closed" ? MUTED : o.side === "SELL" ? DOWN : UP;
+      const x = xOfTime(o.t);
+      const yE = o.entry != null ? yPrice(o.entry) : null;
+      const yS = o.sl != null ? yPrice(o.sl) : null;
+      const yT = o.tp != null ? yPrice(o.tp) : null;
+      if (x != null) { g.save(); g.strokeStyle = col; g.globalAlpha = 0.35; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); g.restore(); }
+      [[yS, "rgba(251,113,133,0.55)"], [yT, "rgba(52,211,153,0.5)"]].forEach(([y, c2]) => {
+        if (y == null) return;
+        g.save(); g.strokeStyle = c2; g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(x == null ? 0 : x, y); g.lineTo(w, y); g.stroke(); g.restore();
+      });
+      if (yE == null) return;
+      const txt = `${o.status === "closed" ? "CLOSED" : o.status === "rejected" ? "REJECTED" : "LIVE"} ${o.side || ""} ${o.lot || ""}`;
+      g.font = "700 9.5px " + fmt.mono;
+      const tw = g.measureText(txt).width + 10;
+      const tx = x == null ? w - tw - 4 : Math.max(2, Math.min(x + 6, w - tw - 4));
+      const ty = Math.max(2, yE - 22);
+      g.fillStyle = "rgba(8,13,22,0.92)"; g.fillRect(tx, ty, tw, 14);
+      g.strokeStyle = col; g.lineWidth = 1; g.strokeRect(tx + 0.5, ty + 0.5, tw - 1, 13);
+      g.fillStyle = col; g.textBaseline = "middle"; g.font = "700 9.5px " + fmt.mono; g.fillText(txt, tx + 5, ty + 7.5);
+    });
+  }
+  function renderFeed() {
+    const el = $("sc-feed");
+    if (!el) return;
+    const items = (ctx.activity || { items: [] }).items || [];
+    el.innerHTML = `<div class="sc-feed-head">LUỒNG HÀNH ĐỘNG CỦA AGENT<span class="sc-feed-live" title="Tự cập nhật từ /api/chart/activity">● LIVE</span></div>` +
+      (items.length ? items.slice(-7).reverse().map((e) => {
+        const ts = String(e.created_at || "").slice(11, 19);
+        return `<div class="sc-feed-row" data-type="${esc(e.type)}"><span class="t">${esc(ts)}</span><b class="ty">${esc(e.type || "")}</b><span class="lb">${esc(e.label || "")}</span></div>`;
+      }).join("") : `<div class="sc-feed-row"><span class="lb muted">Chưa có hành động nào.</span></div>`);
   }
 
   // ------------------------------------------------------------------ legend
@@ -372,9 +531,13 @@
     const noteLeft = Math.max(r.left, $("sc-legend-0").getBoundingClientRect().right) - base.left + 12;
     note.style.left = Math.round(noteLeft) + "px";
     note.style.maxWidth = Math.round(r.right - base.left - chart.priceScale("right").width() - noteLeft - 12) + "px";
+    const ps = chart.priceScale("right").width(), feed = $("sc-feed");
+    if (feed) { feed.style.top = Math.round(r.top - base.top + 6) + "px"; feed.style.right = Math.round(ps + 8) + "px"; }
   }
 
   window.SuperChart = { init, render, error, chart: () => chart,
     stats: () => ({ draws: ov.draws, band: ov.data.band.length, zones: ov.data.zones.length, swings: ov.data.swings.length, events: ov.data.events.length,
-      plan: trade.plan, positions: trade.poss, orders: trade.orders, closed: trade.closed, lines: lines.length, tags: ov.tags, boxes: ov.boxes }) };
+      plan: trade.plan, positions: trade.poss, orders: trade.orders, closed: trade.closed, lines: lines.length, tags: ov.tags, boxes: ov.boxes,
+      drawables: drawables.length, orderMarkers: orders.list.length, cursor: (ctx.ai_cursor && ctx.ai_cursor.action) || null,
+      feed: ((ctx.activity || {}).items || []).length }) };
 })();
