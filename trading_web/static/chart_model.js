@@ -106,5 +106,83 @@
     return out.sort((a, b) => a.time - b.time);
   }
 
-  return { C, shift, time, candles, volume, line, atrBand, barIndexAt, barTimeAt, positions, pendingOrders, plan, tradeMarkers, appMagic };
+  // ---------------------------------------------------------- Phase 7: AI cursor & action stream
+  // Where the AI cursor sits on the loaded window: the bar nearest the cursor time (clamped to the
+  // window) and the price being analysed, plus the stage/action for the label. null when there is no cursor.
+  function cursorAnchor(c, viewport) {
+    const vp = viewport || {}, cur = vp.ai_cursor || (vp.viewport && vp.viewport.ai_cursor);
+    if (!cur) return null;
+    const bars = c.bars || [];
+    const t = pos(cur.t);
+    const i = t == null ? (bars.length ? bars.length - 1 : null) : barIndexAt(c, t);
+    if (i == null) return null;
+    const price = pos(cur.price);
+    return {
+      time: bars[i].t + shift(c), idx: i, price,
+      t: t != null ? t : bars[i].t,
+      action: cur.action || null, label: cur.label || "", stage: cur.stage || null,
+      confidence: cur.confidence == null ? null : Number(cur.confidence),
+      symbol: cur.symbol || null, timeframe: cur.timeframe || null,
+    };
+  }
+
+  // Append-only merge of the /api/chart/activity feed: only events with seq > lastSeq, one copy each.
+  // state = { lastSeq, items } (the caller keeps the returned object); resp = the API response.
+  const ACTIVITY_MAX = 80;
+  function activityMerge(state, resp) {
+    const prev = state || { lastSeq: 0, items: [] };
+    let lastSeq = Number(prev.lastSeq) || 0;
+    const items = (prev.items || []).slice();
+    const seen = new Set(items.map((e) => e && e.seq));
+    const incoming = ((resp && resp.events) || []).slice().sort((a, b) => (a.seq || 0) - (b.seq || 0));
+    incoming.forEach((e) => {
+      const seq = Number(e && e.seq) || 0;
+      if (seq <= lastSeq || seen.has(seq)) return;
+      seen.add(seq); items.push(e); lastSeq = seq;
+    });
+    return { lastSeq, items: items.slice(-ACTIVITY_MAX) };
+  }
+  const activityDeltaPath = (lastSeq) => "/api/chart/activity?since_seq=" + (Number(lastSeq) || 0) + "&limit=200";
+
+  // Registry objects -> drawables on this chart: only the loaded symbol's objects, prices normalised low/high,
+  // epoch times kept (the chart converts to pixels). The order_marker kind is drawn by orderMarkers().
+  function registryDrawables(c, objects) {
+    const sym = c.symbol, out = [];
+    (objects || []).forEach((o) => {
+      if (!o || o.symbol !== sym || !o.kind || o.kind === "order_marker") return;
+      const co = o.coords || {};
+      const p0 = Number(co.p0), p1 = Number(co.p1);
+      const lo = isFinite(p0) && isFinite(p1) ? Math.min(p0, p1) : null;
+      const hi = isFinite(p0) && isFinite(p1) ? Math.max(p0, p1) : null;
+      out.push({
+        id: o.id, kind: o.kind, state: o.state || "active", bias: o.bias || null, label: o.label || "",
+        t0: pos(co.t0), t1: pos(co.t1), low: lo, high: hi, price: pos(co.price),
+        probability: o.probability == null ? null : Number(o.probability),
+      });
+    });
+    return out;
+  }
+
+  // LIVE order markers (kind order_marker, the Agent's own magic): entry/SL/TP plus lifecycle status.
+  // Returns epoch-time anchors (t0) the chart turns into pixels; status: filled/active/closed/modified/rejected.
+  function orderMarkers(c, objects, st) {
+    const magic = appMagic(st || {}), out = [];
+    (objects || []).forEach((o) => {
+      if (!o || o.kind !== "order_marker" || o.symbol !== c.symbol) return;
+      const m = o.meta || {}, co = o.coords || {};
+      if (magic != null && m.magic != null && Number(m.magic) !== magic) return;
+      out.push({
+        id: o.id, kind: "order_marker", state: o.state || "active", label: o.label || "",
+        ticket: m.ticket == null ? null : m.ticket, side: m.side || null, lot: Number(m.lot || m.position_size) || 0,
+        entry: pos(m.entry != null ? m.entry : co.price), sl: pos(m.sl != null ? m.sl : co.p0), tp: pos(m.tp != null ? m.tp : co.p1),
+        status: m.status || (o.state === "consumed" ? "closed" : "filled"),
+        live: !!m.live, magic: m.magic == null ? null : Number(m.magic), t: pos(co.t0),
+        pnl: m.pnl == null ? null : Number(m.pnl),
+      });
+    });
+    return out;
+  }
+
+  return { C, shift, time, candles, volume, line, atrBand, barIndexAt, barTimeAt, positions, pendingOrders, plan, tradeMarkers, appMagic,
+    cursorAnchor, activityMerge, activityDeltaPath, registryDrawables, orderMarkers, ACTIVITY_MAX };
 });
