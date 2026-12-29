@@ -1,17 +1,21 @@
-# SuperChart AGI v3 Profiles
+# SuperChart AGI v3.1.0 Profiles
 
-Repo default `trading_web/config.json` keeps `safety.live_execution_enabled: false` and conservative defaults so all regression tests run safely.
+Repo default `trading_web/config.json` keeps `safety.live_execution_enabled: false`, `council.mode: "classic"`, and `council.quant_fallback_enabled: false` so all regression tests run safely.
 
 ## `xauusd_x10_live.json`
 
 Overlay profile for aggressive gold-only (`XAUUSDc`, `magic 20261224`) dynamic compounding:
 
-- Kilo-first model order + `fcc_max_tokens: 1600`, `fcc_request_timeout_sec: 20.0`, `model_cooldown_sec: 15.0`.
-- `council.quant_fallback_enabled: true`, `council.min_hold_sec_before_flip: 180`.
-- `min_target_lot: 0.15`, `max_volume: 3.0`, `max_risk_pct: 12.0`, `hard_max_risk_pct: 20.0`.
+- `council.mode: "quant_hybrid"`, `council.quant_fallback_enabled: true`, `council.min_hold_sec_before_flip: 180`:
+  - Returns instant non-fallback `WAIT` (`0` FCC calls) when `quant_gold` is not qualified.
+  - On qualified `BUY`/`SELL` setups, makes at most 1 fast judge call (up to 2 non-tripped models, `<= 10s`); on 503/429/timeout/offline, falls back immediately to `quant_gold_engine_v1` through deterministic risk gates without entering `SAFE_LOCK`.
+- Kilo-first model order + `fcc_max_tokens: 1600`, `fcc_request_timeout_sec: 10.0`, `council_budget_sec: 25.0`, `model_cooldown_sec: 60.0`.
+- `risk_by_symbol.XAUUSDc.max_spread_points: 350`, `risk.default_sl_atr: 1.0`.
+- `min_target_lot: 0.15`, `max_volume: 3.0`, `max_risk_pct: 12.0`, `hard_max_risk_pct: 32.0` (both `risk` and `live`).
 - `min_account_equity_usc: 100.0`, `target_equity_usc: 15250.0` (auto-disarms and sets `target_locked: true` when equity >= target with 0 open own-magic positions).
 - Trailing stop: Breakeven + buffer at `+1.0R`, ATR trailing (`1.0 * ATR`) locking `>= +1.0R` at `+1.8R`, monotonic, 15s cooldown.
 - Shared-account isolation: every position/order/deal query, modify, close, and daily loss stop calculation scopes strictly to `magic == 20261224`.
+- `POST /api/control/emergency_release` (`confirm: "EMERGENCY_RELEASE"`) clears both `EMERGENCY_STOP` and `SAFE_LOCK` back to `RUNNING` (the active unblocked state in `LOOP_STATES`) and resets FCC cooldown backoff.
 
 ### Launch with profile
 

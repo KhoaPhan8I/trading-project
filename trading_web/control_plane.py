@@ -161,13 +161,24 @@ class ControlPlane:
 
     def emergency_release(self, body: Dict[str, Any], who: str) -> Tuple[int, Dict[str, Any]]:
         app = self.app
-        if app.loop.state()["state"] != "EMERGENCY_STOP":
-            return 409, {"ok": False, "error": "emergency_stop không đang bật"}
-        app.paper.policy.clear_emergency_stop()
-        st = app.loop.set_state("RUNNING", f"emergency released by {who}")
-        app._log("warn", f"CONTROL emergency stop released by {who}")
-        self._emit(app, "emergency_released", f"EMERGENCY STOP released by {who}", {"control": "emergency_release", "who": who})
-        return 200, {"ok": True, "loop_state": st}
+        cur = app.loop.state()["state"]
+        if cur not in ("EMERGENCY_STOP", "SAFE_LOCK"):
+            return 409, {"ok": False, "error": "emergency_stop/SAFE_LOCK không đang bật"}
+        if app.paper.policy.emergency_stop_active:
+            app.paper.policy.clear_emergency_stop()
+        with app._lock:
+            app._fcc_fail_streak = 0
+            app._fcc_cooldown_until = 0.0
+            app.auto_cycle["consecutive_failures"] = 0
+            app.auto_cycle["cooldown_until"] = None
+            app.auto_cycle["last_error"] = None
+        if hasattr(app, "_save_auto_config"):
+            app._save_auto_config()
+        st = app.loop.set_state("RUNNING", f"{cur.lower()} released by {who}")
+        app._log("warn", f"CONTROL {cur} released by {who}")
+        self._emit(app, "emergency_released", f"{cur} released by {who}",
+                   {"control": "emergency_release", "who": who, "previous_state": cur})
+        return 200, {"ok": True, "loop_state": st, "previous_state": cur}
 
     def set_risk_limits(self, body: Dict[str, Any], who: str) -> Tuple[int, Dict[str, Any]]:
         app = self.app

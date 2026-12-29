@@ -53,6 +53,7 @@
   "council_budget_sec": 90.0,
   "model_cooldown_sec": 15.0,
   "council": {
+    "mode": "classic",
     "quant_fallback_enabled": false,
     "min_hold_sec_before_flip": 180
   },

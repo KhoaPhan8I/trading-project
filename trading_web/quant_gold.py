@@ -71,7 +71,7 @@ def evaluate_quant_gold(
     trend = str(feats.get("trend") or "UNCERTAIN").upper()
     ready = bool(feats.get("ready"))
 
-    # Local 10-bar breakout supplement (excluding current closed bar)
+    # Local 10-bar breakout supplement on latest bar and previous closed bar (prevents forming-bar loss)
     local_break = "NONE"
     if len(bars) >= 12 and last_close is not None:
         prev10_high = max(b["h"] for b in bars[-11:-1])
@@ -81,11 +81,37 @@ def evaluate_quant_gold(
         elif last_close < prev10_low:
             local_break = "BEAR"
 
-    # Candle impulse on last closed bar
+    prev_bar = bars[-2] if len(bars) >= 2 else None
+    prev_c = _opt_f(prev_bar.get("c")) if isinstance(prev_bar, dict) else None
+    prev_bos = "NONE"
+    if len(bars) > 22 and prev_c is not None:
+        p20_high = max(b["h"] for b in bars[-22:-2])
+        p20_low = min(b["l"] for b in bars[-22:-2])
+        if prev_c > p20_high:
+            prev_bos = "BULL"
+        elif prev_c < p20_low:
+            prev_bos = "BEAR"
+
+    prev_local_break = "NONE"
+    if len(bars) >= 13 and prev_c is not None:
+        p10_high = max(b["h"] for b in bars[-12:-2])
+        p10_low = min(b["l"] for b in bars[-12:-2])
+        if prev_c > p10_high:
+            prev_local_break = "BULL"
+        elif prev_c < p10_low:
+            prev_local_break = "BEAR"
+
+    eff_bos = bos if bos != "NONE" else prev_bos
+    eff_local_break = local_break if local_break != "NONE" else prev_local_break
+
+    # Candle impulse on latest bar and previous closed bar
     last_bar = feats.get("last_bar") or (bars[-1] if bars else None)
     body_ratio = 0.0
     if isinstance(last_bar, dict) and atr14 is not None and atr14 > 0:
         body_ratio = (_f(last_bar.get("c")) - _f(last_bar.get("o"))) / atr14
+    prev_body_ratio = 0.0
+    if isinstance(prev_bar, dict) and atr14 is not None and atr14 > 0:
+        prev_body_ratio = (_f(prev_bar.get("c")) - _f(prev_bar.get("o"))) / atr14
 
     ema_align = "NEUTRAL"
     if ema20 is not None and ema50 is not None:
@@ -107,9 +133,12 @@ def evaluate_quant_gold(
         "adx14": round(adx14, 3) if adx14 is not None else None,
         "rsi14": round(rsi14, 3) if rsi14 is not None else None,
         "atr14": round(atr14, 6) if atr14 is not None else None,
-        "bos": bos,
-        "local_break": local_break,
+        "bos": eff_bos,
+        "prev_bos": prev_bos,
+        "local_break": eff_local_break,
+        "prev_local_break": prev_local_break,
         "body_ratio": round(body_ratio, 3),
+        "prev_body_ratio": round(prev_body_ratio, 3),
         "spread_points": round(spread_points, 2),
         "max_spread_points": round(max_spread, 2),
         "spread_ok": spread_ok,
@@ -141,7 +170,7 @@ def evaluate_quant_gold(
 
     min_sl_atr = max(0.5, _f(rcfg.get("min_sl_atr"), 0.85))
     max_sl_atr = max(min_sl_atr, _f(rcfg.get("max_sl_atr"), 2.5))
-    default_sl_atr = _f(rcfg.get("default_sl_atr"), 1.15)
+    default_sl_atr = _f(rcfg.get("default_sl_atr"), 1.0)
     sl_atr = max(min_sl_atr, min(max_sl_atr, default_sl_atr))
     min_rr = _f(rcfg.get("min_rr"), 2.0)
     default_rr = _f(rcfg.get("default_rr"), 2.5)
@@ -222,12 +251,12 @@ def evaluate_quant_gold(
     if bear_ema and e50_s <= 0:
         bear_factors.append("ema50_falling")
 
-    bull_struct = bos == "BULL" or local_break == "BULL"
-    bear_struct = bos == "BEAR" or local_break == "BEAR"
+    bull_struct = (eff_bos == "BULL") or (eff_local_break == "BULL")
+    bear_struct = (eff_bos == "BEAR") or (eff_local_break == "BEAR")
     if bull_struct:
-        bull_factors.append(f"break={'BOS' if bos == 'BULL' else 'SWING10'}_BULL")
+        bull_factors.append(f"break={'BOS' if eff_bos == 'BULL' else 'SWING10'}_BULL")
     if bear_struct:
-        bear_factors.append(f"break={'BOS' if bos == 'BEAR' else 'SWING10'}_BEAR")
+        bear_factors.append(f"break={'BOS' if eff_bos == 'BEAR' else 'SWING10'}_BEAR")
 
     bull_mom = (m_hist > 0) or (m5 > 0.03)
     bear_mom = (m_hist < 0) or (m5 < -0.03)
@@ -236,30 +265,46 @@ def evaluate_quant_gold(
     if bear_mom:
         bear_factors.append("momentum_bear")
 
-    bull_rsi = 40.0 <= rsi14 <= 75.0
-    bear_rsi = 25.0 <= rsi14 <= 60.0
+    bull_rsi = 38.0 <= rsi14 <= 80.0
+    bear_rsi = 20.0 <= rsi14 <= 62.0
     if bull_rsi:
         bull_factors.append(f"rsi14={rsi14:.1f}")
     if bear_rsi:
         bear_factors.append(f"rsi14={rsi14:.1f}")
 
-    bull_impulse = body_ratio >= 0.15
-    bear_impulse = body_ratio <= -0.15
-    if bull_impulse:
-        bull_factors.append(f"impulse={body_ratio:+.2f}ATR")
-    if bear_impulse:
-        bear_factors.append(f"impulse={body_ratio:+.2f}ATR")
-
     # Avoid chasing absurdly overextended candles (> 3.0 ATR away from EMA20)
     dist_ema20_atr = abs(last_close - ema20) / atr14 if atr14 > 0 else 0.0
     not_overextended = dist_ema20_atr <= 3.0
 
+    bull_pullback = adx14 >= 28.0 and dist_ema20_atr <= 2.0 and bull_mom
+    bear_pullback = adx14 >= 28.0 and dist_ema20_atr <= 2.0 and bear_mom
+
+    bull_impulse = body_ratio >= 0.15
+    bear_impulse = body_ratio <= -0.15
+    bull_prev_impulse = prev_body_ratio >= 0.25
+    bear_prev_impulse = prev_body_ratio <= -0.25
+    if bull_impulse:
+        bull_factors.append(f"impulse={body_ratio:+.2f}ATR")
+    if bull_prev_impulse:
+        bull_factors.append(f"prev_impulse={prev_body_ratio:+.2f}ATR")
+    if bull_pullback:
+        bull_factors.append("strong_trend_pullback")
+    if bear_impulse:
+        bear_factors.append(f"impulse={body_ratio:+.2f}ATR")
+    if bear_prev_impulse:
+        bear_factors.append(f"prev_impulse={prev_body_ratio:+.2f}ATR")
+    if bear_pullback:
+        bear_factors.append("strong_trend_pullback")
+
+    bull_trigger = bull_impulse or bull_prev_impulse or bull_pullback
+    bear_trigger = bear_impulse or bear_prev_impulse or bear_pullback
+
     chosen_action = "WAIT"
     chosen_factors: List[str] = []
-    if bull_ema and (bull_struct or bull_mom) and bull_rsi and bull_impulse and not_overextended:
+    if bull_ema and (bull_struct or bull_mom) and bull_rsi and bull_trigger and not_overextended:
         chosen_action = "BUY"
         chosen_factors = bull_factors
-    elif bear_ema and (bear_struct or bear_mom) and bear_rsi and bear_impulse and not_overextended:
+    elif bear_ema and (bear_struct or bear_mom) and bear_rsi and bear_trigger and not_overextended:
         chosen_action = "SELL"
         chosen_factors = bear_factors
 
@@ -268,21 +313,22 @@ def evaluate_quant_gold(
         out["reason"] = "no_strong_confluence"
         out["rationale"] = (
             f"Chưa đủ đồng thuận định lượng (EMA={ema_align}, ADX={adx14:.1f}, "
-            f"BOS={bos}, RSI={rsi14:.1f}, body={body_ratio:+.2f}ATR)."
+            f"BOS={eff_bos}, RSI={rsi14:.1f}, body={body_ratio:+.2f}ATR, prev={prev_body_ratio:+.2f}ATR)."
         )
         return out
 
     # Score confidence deterministically in [0.65, 0.88] when trending strongly (ADX >= 22)
     adx_bonus = min(0.10, max(0.0, (adx14 - 22.0) * 0.006))
-    struct_bonus = 0.07 if (bos == ("BULL" if chosen_action == "BUY" else "BEAR")) else (
-        0.04 if local_break == ("BULL" if chosen_action == "BUY" else "BEAR") else 0.0
+    struct_bonus = 0.07 if (eff_bos == ("BULL" if chosen_action == "BUY" else "BEAR")) else (
+        0.04 if eff_local_break == ("BULL" if chosen_action == "BUY" else "BEAR") else 0.0
     )
     mom_bonus = 0.05 if (chosen_action == "BUY" and bull_mom) or (chosen_action == "SELL" and bear_mom) else 0.0
-    imp_bonus = min(0.05, max(0.0, (abs(body_ratio) - 0.15) * 0.05))
+    eff_imp = max(abs(body_ratio), abs(prev_body_ratio))
+    imp_bonus = min(0.05, max(0.0, (eff_imp - 0.15) * 0.05))
     conf = round(min(0.88, 0.60 + adx_bonus + struct_bonus + mom_bonus + imp_bonus), 4)
     unc = round(max(0.12, min(0.45, 1.0 - conf)), 4)
 
-    # Ensure strong trending setups with alignment + BOS/momentum + impulse clear the 0.65/0.35 bar
+    # Ensure strong trending setups with alignment + BOS/momentum + trigger clear the 0.65/0.35 bar
     strong_trend = adx14 >= 22.0
     if strong_trend and conf < 0.65:
         conf = 0.66
@@ -303,7 +349,7 @@ def evaluate_quant_gold(
         "reason": "strong_trend_confluence" if qualified else "moderate_trend_confluence",
         "rationale": (
             f"Quant {chosen_action} ({regime}): ADX={adx14:.1f}, EMA={ema_align}, "
-            f"BOS={bos}, RSI={rsi14:.1f}, body={body_ratio:+.2f}ATR, RR={lv['rr']:.2f}"
+            f"BOS={eff_bos}, RSI={rsi14:.1f}, body={body_ratio:+.2f}ATR, prev={prev_body_ratio:+.2f}ATR, RR={lv['rr']:.2f}"
         )[:480],
         **lv,
     })
@@ -319,7 +365,7 @@ def format_quant_context(q: Optional[Dict[str, Any]]) -> str:
     return (
         f"QUANT_GOLD_CONFLUENCE: regime={q.get('regime')} adx14={adx} "
         f"ema_align={q.get('ema_align')} bos={q.get('bos')} local_break={q.get('local_break')} "
-        f"rsi14={rsi} impulse_atr={q.get('body_ratio')} spread_ok={q.get('spread_ok')} "
-        f"chop_blocked={q.get('chop_blocked')} bias={q.get('action')} "
+        f"rsi14={rsi} impulse_atr={q.get('body_ratio')} prev_impulse_atr={q.get('prev_body_ratio')} "
+        f"spread_ok={q.get('spread_ok')} chop_blocked={q.get('chop_blocked')} bias={q.get('action')} "
         f"conf={q.get('confidence')} qualified={q.get('qualified')} reason={q.get('reason')}"
     )

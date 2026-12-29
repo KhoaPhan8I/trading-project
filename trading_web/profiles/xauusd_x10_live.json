@@ -8,12 +8,14 @@
     "auto_execute": true
   },
   "council": {
+    "mode": "quant_hybrid",
     "quant_fallback_enabled": true,
     "min_hold_sec_before_flip": 180
   },
-  "fcc_request_timeout_sec": 20.0,
+  "fcc_request_timeout_sec": 10.0,
+  "council_budget_sec": 25.0,
   "fcc_max_tokens": 1600,
-  "model_cooldown_sec": 15.0,
+  "model_cooldown_sec": 60.0,
   "models": {
     "analyst": [
       "anthropic/kilo/kilo-auto/free",
@@ -39,7 +41,7 @@
   },
   "risk": {
     "max_risk_pct": 12.0,
-    "hard_max_risk_pct": 20.0,
+    "hard_max_risk_pct": 32.0,
     "daily_loss_stop_pct": 35.0,
     "max_positions": 2,
     "max_spread_points": 350,
@@ -55,7 +57,12 @@
     "lot_step": 0.01,
     "fallback_lot": 0.15,
     "default_rr": 2.5,
-    "default_sl_atr": 1.15
+    "default_sl_atr": 1.0
+  },
+  "risk_by_symbol": {
+    "XAUUSDc": {
+      "max_spread_points": 350
+    }
   },
   "live": {
     "symbol_whitelist": ["XAUUSDc"],
@@ -63,7 +70,7 @@
     "min_target_lot": 0.15,
     "max_volume": 3.0,
     "max_risk_pct": 12.0,
-    "hard_max_risk_pct": 20.0,
+    "hard_max_risk_pct": 32.0,
     "daily_loss_stop_pct": 35.0,
     "min_account_equity_usc": 100.0,
     "target_equity_usc": 15250.0,

@@ -12,6 +12,7 @@ import os
 import shutil
 import sys
 import tempfile
+import time
 import unittest
 from types import SimpleNamespace
 from unittest import mock
@@ -308,7 +309,14 @@ class QuantGoldConfluenceTests(unittest.TestCase):
         snap_wide = self._snapshot(bars, spread=999.0)
         v_veto = council.run_council(snap_wide, cfg_on, _AllFailFCC(), _SkillStub(), mem)
         self.assertEqual(v_veto["action"], "WAIT")
-        self.assertTrue(v_veto["risk"]["veto"])
+        self.assertFalse(v_veto.get("fallback", False))
+
+        # Deterministic risk gate (max_daily_trades) MUST still veto quant fallback
+        snap_capped = self._snapshot(bars, spread=200.0)
+        snap_capped["risk"]["trades_today"] = 25
+        v_cap = council.run_council(snap_capped, cfg_on, _AllFailFCC(), _SkillStub(), mem)
+        self.assertEqual(v_cap["action"], "WAIT")
+        self.assertTrue(v_cap["risk"]["veto"])
 
 
 class StrategyLeakAndTrailingTests(LiveAutoBase):
@@ -524,8 +532,15 @@ class CompoundingTargetAndIsolationTests(LiveAutoBase):
         self.assertTrue(s20k["ok"], s20k)
         self.assertAlmostEqual(s20k["volume"], 3.0, places=4)
 
-        # Wide SL (10.0) on 604 USC -> risk at 0.15 = 150/604 = 24.8% > 20% -> REJECT min_target_lot_exceeds_hard_risk
-        v_wide = {**verdict, "sl": 3590.2}
+        # Compressed shared-account equity 224 USC, sl_dist=3.7 -> 0.15 lot risks 55.5/224 = 24.78% <= 32% -> PROMOTE
+        v_comp = {**verdict, "sl": 3596.5, "tp": 3609.45}
+        s224 = live_auto.size_live_volume(v_comp, account={"equity": 224.0}, quote=quote, symbol_cfg=scfg, live_cfg=lcfg)
+        self.assertTrue(s224["ok"], s224)
+        self.assertAlmostEqual(s224["volume"], 0.15, places=4)
+        self.assertTrue(s224["promoted_to_min_target"])
+
+        # Wide SL (15.0) on 604 USC -> risk at 0.15 = 225/604 = 37.25% > 32% -> REJECT min_target_lot_exceeds_hard_risk
+        v_wide = {**verdict, "sl": 3585.2}
         s_skip = live_auto.size_live_volume(v_wide, account={"equity": 604.0}, quote=quote, symbol_cfg=scfg, live_cfg=lcfg)
         self.assertFalse(s_skip["ok"])
         self.assertEqual(s_skip["reason"], "min_target_lot_exceeds_hard_risk")
@@ -616,6 +631,7 @@ class CompoundingTargetAndIsolationTests(LiveAutoBase):
     def test_profile_and_default_config_contract(self):
         default_cfg = load_config()
         self.assertFalse(default_cfg["safety"]["live_execution_enabled"])
+        self.assertEqual(default_cfg["council"]["mode"], "classic")
         self.assertFalse(default_cfg["council"]["quant_fallback_enabled"])
         self.assertEqual(default_cfg["models"]["analyst"][0], "anthropic/kilo/kilo-auto/free")
         self.assertEqual(default_cfg["fcc_max_tokens"], 1600)
@@ -627,12 +643,17 @@ class CompoundingTargetAndIsolationTests(LiveAutoBase):
         self.assertEqual(x10_cfg["default_symbol"], "XAUUSDc")
         self.assertEqual(x10_cfg["watchlist"], ["XAUUSDc"])
         self.assertEqual(x10_cfg["auto_cycle"]["symbols"], ["XAUUSDc"])
+        self.assertEqual(x10_cfg["council"]["mode"], "quant_hybrid")
         self.assertTrue(x10_cfg["council"]["quant_fallback_enabled"])
         self.assertEqual(x10_cfg["council"]["min_hold_sec_before_flip"], 180)
+        self.assertEqual(x10_cfg["fcc_request_timeout_sec"], 10.0)
+        self.assertEqual(x10_cfg["council_budget_sec"], 25.0)
+        self.assertEqual(x10_cfg["model_cooldown_sec"], 60.0)
+        self.assertEqual(x10_cfg["risk_by_symbol"]["XAUUSDc"]["max_spread_points"], 350)
         self.assertEqual(x10_cfg["live"]["min_target_lot"], 0.15)
         self.assertEqual(x10_cfg["live"]["max_volume"], 3.0)
         self.assertEqual(x10_cfg["live"]["max_risk_pct"], 12.0)
-        self.assertEqual(x10_cfg["live"]["hard_max_risk_pct"], 20.0)
+        self.assertEqual(x10_cfg["live"]["hard_max_risk_pct"], 32.0)
         self.assertEqual(x10_cfg["live"]["target_equity_usc"], 15250.0)
         self.assertEqual(x10_cfg["live"]["min_account_equity_usc"], 100.0)
         self.assertEqual(x10_cfg["live"]["magic"], 20261224)
@@ -641,14 +662,16 @@ class CompoundingTargetAndIsolationTests(LiveAutoBase):
         self.assertEqual(x10_cfg["live"]["trailing_atr_mult"], 1.0)
         self.assertEqual(x10_cfg["risk"]["min_rr"], 2.0)
         self.assertEqual(x10_cfg["risk"]["default_rr"], 2.5)
-        self.assertEqual(x10_cfg["risk"]["default_sl_atr"], 1.15)
+        self.assertEqual(x10_cfg["risk"]["default_sl_atr"], 1.0)
+        self.assertEqual(x10_cfg["risk"]["hard_max_risk_pct"], 32.0)
 
         # Ensure risk_limits doesn't crush x10 max_risk_pct via EvolutionEngine's 1.0% ceiling
         app = self.make_app(cfg=x10_cfg)
         try:
             lim = app.risk_limits("XAUUSDc")
             self.assertEqual(lim["max_risk_pct"], 12.0)
-            self.assertEqual(lim["hard_max_risk_pct"], 20.0)
+            self.assertEqual(lim["hard_max_risk_pct"], 32.0)
+            self.assertEqual(lim["max_spread_points"], 350)
         finally:
             app.shutdown()
 
@@ -684,6 +707,206 @@ class CompoundingTargetAndIsolationTests(LiveAutoBase):
         self.assertEqual(st["unscored"], 0)
         for key in ("confidence", "uncertainty", "rr", "vote_alignment", "regime", "sl_atr"):
             self.assertIsNotNone(closed_p.get(key), f"paper closed_view missing {key}")
+
+
+class _CountingFailFCC:
+    def __init__(self, healthy: bool = True, error: str = "HTTP 503: Provider kilo is unhealthy"):
+        self.healthy = healthy
+        self.error = error
+        self.health_calls = 0
+        self.complete_calls = []
+
+    def health(self):
+        self.health_calls += 1
+        return {"healthy": self.healthy, "latency_ms": 2, "error": None if self.healthy else self.error, "model": ""}
+
+    def complete_json(self, models, system, user, max_tokens=1600, timeout=None, temperature=0.2):
+        self.complete_calls.append({"models": list(models or []), "max_tokens": max_tokens, "timeout": timeout})
+        return {
+            "ok": False, "data": None, "model_used": "", "latency_ms": 5,
+            "attempts": [{"model": m, "ok": False, "error": self.error, "error_type": "HTTPError", "http_status": 503}
+                         for m in (models or [])],
+            "error": self.error,
+        }
+
+
+class HotfixV310QuantHybridTests(LiveAutoBase):
+    enable_live = True
+    scenario = "buy_approve"
+
+    def _market_from_bars(self, bars, symbol="XAUUSDc", timeframe="M5", spread=200.0):
+        last_c = bars[-1]["c"]
+        return {
+            "symbol": symbol, "timeframe": timeframe, "source": "demo", "source_label": "DEMO",
+            "is_demo": True, "is_live": False, "point": 0.001, "digits": 3,
+            "bid": last_c, "ask": round(last_c + spread * 0.001, 3), "mid": round(last_c + spread * 0.0005, 3),
+            "spread_points": spread, "last_bar_time": int(bars[-1]["t"]), "bars": bars,
+        }
+
+    def _patch_market_bars(self, app, bars, spread=200.0, broker=None):
+        md = self._market_from_bars(bars, spread=spread)
+        app.market.get_market = lambda symbol="XAUUSDc", timeframe="M5", limit=300, source="auto", force=False: {
+            **copy.deepcopy(md), "symbol": symbol, "timeframe": timeframe,
+        }
+        target_broker = broker if broker is not None else getattr(app, "live_broker", self.broker)
+        target_broker.quotes["XAUUSDc"] = {
+            "symbol": "XAUUSDc", "bid": md["bid"], "ask": md["ask"], "point": 0.001, "digits": 3,
+            "spread_points": spread, "tick_size": 0.001, "tick_value": 0.1, "contract_size": 1.0,
+            "lot_min": 0.01, "lot_step": 0.01, "lot_max": 50.0,
+        }
+
+    def test_forming_bar_pullback_after_bos_bear_qualifies_sell(self):
+        cfg = load_config(profile="xauusd_x10_live")
+        bars = _trend_bars("DOWN", n=120, start_price=3650.0, t0=int(self.now[0]) - 119 * 300)
+        # Replace bar[-2] with strong -1.2+ ATR BOS BEAR bar and bar[-1] with tiny +0.12 ATR forming bar
+        prev_open = bars[-3]["c"]
+        prev_close = round(prev_open - 4.2, 3)
+        bars[-2] = {
+            "t": bars[-2]["t"], "o": prev_open, "h": round(prev_open + 0.3, 3),
+            "l": round(prev_close - 0.3, 3), "c": prev_close, "v": 2500.0,
+        }
+        form_close = round(prev_close + 0.32, 3)
+        bars[-1] = {
+            "t": bars[-1]["t"], "o": prev_close, "h": round(form_close + 0.12, 3),
+            "l": round(prev_close - 0.12, 3), "c": form_close, "v": 120.0,
+        }
+        snap = {
+            "symbol": "XAUUSDc", "timeframe": "M5", "point": 0.001, "digits": 3,
+            "market": {"bid": form_close, "ask": round(form_close + 0.2, 3), "spread_points": 200.0,
+                       "point": 0.001, "digits": 3},
+            "bars": bars, "risk": {"spread_points": 200.0},
+        }
+        q = quant_gold.evaluate_quant_gold(snap, None, cfg["risk"])
+        self.assertEqual(q["action"], "SELL", q)
+        self.assertTrue(q["qualified"], q)
+        self.assertLessEqual(q["prev_body_ratio"], -0.25, q)
+        self.assertEqual(q["bos"], "BEAR", q)
+        self.assertGreaterEqual(q["adx14"], 28.0, q)
+        self.assertGreater(q["body_ratio"], 0.0, q)
+
+    def test_quant_hybrid_wait_zero_fcc_calls_fast_no_safe_lock(self):
+        cfg = load_config(profile="xauusd_x10_live")
+        fcc = _CountingFailFCC(healthy=False, error="HTTP 503: Provider kilo is unhealthy")
+        app = self.make_app(client=fcc, cfg=cfg)
+        try:
+            self._patch_market_bars(app, _range_bars(n=120, center=3600.0, t0=int(self.now[0]) - 119 * 300))
+            t0 = time.perf_counter()
+            res = app.loop.run_cycle("XAUUSDc", "M5", "demo", auto_run=True)
+            elapsed = time.perf_counter() - t0
+            self.assertLess(elapsed, 1.0)
+            self.assertEqual(fcc.health_calls, 0)
+            self.assertEqual(len(fcc.complete_calls), 0)
+            v = res["verdict"]
+            self.assertEqual(v["action"], "WAIT")
+            self.assertFalse(v.get("fallback", False))
+            self.assertEqual(v["source"], "quant_hybrid")
+            self.assertEqual(v["fcc"]["model_used"], "quant_gold_engine_v1")
+            self.assertEqual(app.loop.state()["state"], "RUNNING")
+        finally:
+            app.shutdown()
+
+    def test_quant_hybrid_qualified_sell_falls_back_on_503_and_executes_live_015(self):
+        # Case 1: FCC reports healthy but judge returns HTTP 503 -> max 1 complete_json call (<= 2 models),
+        # falls back to quant_gold_engine_v1, NO SAFE_LOCK, executes mock live 0.15 lot SELL (magic 20261224).
+        cfg = load_config(profile="xauusd_x10_live")
+        broker = _TrailingMockBroker(equity=224.0, balance=550.0)
+        fcc_503 = _CountingFailFCC(healthy=True, error="HTTP 503: Provider kilo is unhealthy")
+        app = self.make_app(client=fcc_503, broker=broker, cfg=cfg)
+        try:
+            bars = _trend_bars("DOWN", n=120, start_price=3650.0, t0=int(self.now[0]) - 119 * 300)
+            self._patch_market_bars(app, bars, spread=200.0, broker=broker)
+            self.arm_auto(app)
+            app.set_auto({"enabled": True, "interval_sec": 45, "symbols": ["XAUUSDc"]})
+            res = app.loop.run_cycle("XAUUSDc", "M5", "demo", auto_run=True)
+            v = res["verdict"]
+            self.assertEqual(len(fcc_503.complete_calls), 1)
+            self.assertLessEqual(len(fcc_503.complete_calls[0]["models"]), 2)
+            self.assertEqual(v["action"], "SELL", v)
+            self.assertEqual(v["source"], "quant_fallback")
+            self.assertFalse(v.get("fallback", False))
+            self.assertEqual(v["fcc"]["model_used"], "quant_gold_engine_v1")
+            self.assertTrue(v["risk"]["approved"], v["risk"])
+            self.assertEqual(app.loop.state()["state"], "RUNNING")
+            placed = [c for c in broker.calls if c["method"] == "place_order"]
+            self.assertEqual(len(placed), 1, res["execution"])
+            self.assertEqual(placed[0]["side"], "SELL")
+            self.assertAlmostEqual(placed[0]["volume"], 0.15, places=4)
+            self.assertEqual(placed[0]["magic"], MAGIC)
+        finally:
+            app.shutdown()
+
+        # Case 2: FCC health offline -> _auto_tick does NOT enter SAFE_LOCK, 0 complete_json calls, executes 0.15 SELL
+        broker2 = _TrailingMockBroker(equity=224.0, balance=550.0)
+        fcc_off = _CountingFailFCC(healthy=False, error="HTTP 503: offline")
+        app2 = self.make_app(client=fcc_off, broker=broker2, cfg=cfg)
+        try:
+            bars = _trend_bars("DOWN", n=120, start_price=3650.0, t0=int(self.now[0]) - 119 * 300)
+            self._patch_market_bars(app2, bars, spread=200.0, broker=broker2)
+            self.arm_auto(app2)
+            app2.set_auto({"enabled": True, "interval_sec": 45, "symbols": ["XAUUSDc"]})
+            self.now[0] += 46
+            tick = app2._auto_tick(self.now[0])
+            self.assertTrue(tick["ran"], tick)
+            job = self.wait_all_jobs(app2)
+            self.assertIsNotNone(job)
+            self.assertEqual(job["status"], "done", job.get("error"))
+            self.assertEqual(len(fcc_off.complete_calls), 0)
+            self.assertEqual(app2.loop.state()["state"], "RUNNING")
+            placed2 = [c for c in broker2.calls if c["method"] == "place_order"]
+            self.assertEqual(len(placed2), 1, job["result"]["execution"])
+            self.assertAlmostEqual(placed2[0]["volume"], 0.15, places=4)
+            self.assertEqual(placed2[0]["magic"], MAGIC)
+        finally:
+            app2.shutdown()
+
+    def test_classic_mode_fallback_flag_off_vs_on_safe_lock(self):
+        range_bars = _range_bars(n=120, center=3600.0, t0=int(self.now[0]) - 119 * 300)
+
+        # classic + quant_fallback_enabled=False -> fallback=True & SAFE_LOCK
+        cfg_off = load_config()
+        fcc_off = _CountingFailFCC(healthy=True)
+        app_off = self.make_app(client=fcc_off, cfg=cfg_off)
+        try:
+            self._patch_market_bars(app_off, range_bars)
+            res_off = app_off.loop.run_cycle("XAUUSDc", "M5", "demo", auto_run=True)
+            self.assertTrue(res_off["verdict"].get("fallback"))
+            self.assertEqual(app_off.loop.state()["state"], "SAFE_LOCK")
+        finally:
+            app_off.shutdown()
+
+        # classic + quant_fallback_enabled=True + quant.ready=True -> non-fallback WAIT, NO SAFE_LOCK
+        cfg_on = load_config()
+        cfg_on["council"] = {**(cfg_on.get("council") or {}), "mode": "classic", "quant_fallback_enabled": True}
+        fcc_on = _CountingFailFCC(healthy=True)
+        app_on = self.make_app(client=fcc_on, cfg=cfg_on)
+        try:
+            self._patch_market_bars(app_on, range_bars)
+            res_on = app_on.loop.run_cycle("XAUUSDc", "M5", "demo", auto_run=True)
+            v_on = res_on["verdict"]
+            self.assertEqual(v_on["action"], "WAIT")
+            self.assertFalse(v_on.get("fallback", False))
+            self.assertEqual(v_on["source"], "quant_fallback")
+            self.assertEqual(v_on["fcc"]["model_used"], "quant_gold_engine_v1")
+            self.assertEqual(app_on.loop.state()["state"], "RUNNING")
+        finally:
+            app_on.shutdown()
+
+    def test_control_emergency_release_clears_safe_lock_to_running(self):
+        app = self.app
+        app.loop.set_state("SAFE_LOCK", "agent_error: HTTP 503")
+        app._note_fcc_result(ok=False, error="HTTP 503", now=self.now[0])
+        self.assertGreater(app._fcc_cooldown_until, self.now[0])
+        code, res = app.control.handle("emergency_release", {"confirm": "EMERGENCY_RELEASE"}, who="operator")
+        self.assertEqual(code, 200, res)
+        self.assertTrue(res["ok"])
+        self.assertEqual(res["loop_state"]["state"], "RUNNING")
+        self.assertEqual(res["previous_state"], "SAFE_LOCK")
+        self.assertEqual(app._fcc_cooldown_until, 0.0)
+        self.assertEqual(app.auto_cycle["consecutive_failures"], 0)
+        # Releasing again when RUNNING returns 409
+        code2, res2 = app.control.handle("emergency_release", {"confirm": "EMERGENCY_RELEASE"}, who="operator")
+        self.assertEqual(code2, 409, res2)
+        self.assertFalse(res2["ok"])
 
 
 if __name__ == "__main__":

@@ -31,7 +31,7 @@ from .onchart_bridge.skills_loader import SkillLoader
 from .paper import PaperBroker
 
 APP_NAME = "AGI Trading Terminal"
-APP_VERSION = "3.0.0"
+APP_VERSION = "3.1.0"
 _MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
 AUTO_MIN_INTERVAL = 30
 AUTO_MAX_INTERVAL = 600
@@ -560,6 +560,11 @@ class TradingWebApp:
     @staticmethod
     def _key(symbol: str, tf: str) -> str:
         return f"{symbol}|{tf}"
+
+    def _quant_autonomous_enabled(self) -> bool:
+        cc = self.cfg.get("council") or {}
+        return (str(cc.get("mode") or "classic").strip().lower() == "quant_hybrid"
+                and bool(cc.get("quant_fallback_enabled", False)))
 
     def risk_limits(self, symbol: str) -> Dict[str, Any]:
         out = dict(self.cfg.get("risk") or {})
@@ -1140,7 +1145,8 @@ class TradingWebApp:
                         self._note_fcc_result(ok=False, error=err)
                     elif not stale_paused:
                         # A fallback verdict has no model answer behind it: it counts as a failure for the backoff.
-                        fcc_ok = bool((verdict.get("fcc") or {}).get("healthy")) and not verdict.get("fallback")
+                        quant_ok = (str(verdict.get("source") or "") in ("quant_hybrid", "quant_fallback")) and not verdict.get("fallback")
+                        fcc_ok = quant_ok or (bool((verdict.get("fcc") or {}).get("healthy")) and not verdict.get("fallback"))
                         self._note_fcc_result(ok=fcc_ok, error=None if fcc_ok else str(
                             (verdict.get("fcc") or {}).get("error") or "FCC OFFLINE"))
                 except OSError as exc:
@@ -2182,15 +2188,23 @@ class TradingWebApp:
                 "symbol": symbol, "action": action, "equity": equity_now, "floor": min_eq_floor})
             out["note"] = f"LIVE AUTO BỊ CHẶN: account_equity_below_floor ({equity_now:.2f} < {min_eq_floor:.2f})"
             return out
-        fcc = self._refresh_fcc_health(force=False)
-        v_fcc = verdict.get("fcc") if isinstance(verdict.get("fcc"), dict) else {}
-        fcc_ok = bool(fcc.get("healthy")) and bool(v_fcc.get("healthy", True))
-        if not fcc_ok:
-            self._live_auto_block("fcc_offline", {
-                "symbol": symbol, "action": action,
-                "fcc_error": fcc.get("error") or v_fcc.get("error") or "FCC offline"})
-            out["note"] = "FCC OFFLINE — LIVE AUTO không gửi lệnh thật"
-            return out
+        quant_allowed = (
+            self._quant_autonomous_enabled()
+            and str(verdict.get("source") or "") in ("quant_hybrid", "quant_fallback")
+            and not verdict.get("fallback")
+        )
+        if quant_allowed:
+            fcc_ok = True
+        else:
+            fcc = self._refresh_fcc_health(force=False)
+            v_fcc = verdict.get("fcc") if isinstance(verdict.get("fcc"), dict) else {}
+            fcc_ok = bool(fcc.get("healthy")) and bool(v_fcc.get("healthy", True))
+            if not fcc_ok:
+                self._live_auto_block("fcc_offline", {
+                    "symbol": symbol, "action": action,
+                    "fcc_error": fcc.get("error") or v_fcc.get("error") or "FCC offline"})
+                out["note"] = "FCC OFFLINE — LIVE AUTO không gửi lệnh thật"
+                return out
         day = self._live_perf_ensure_day(now)
         out["live_auto"] = {"armed": True, "expires_at": self._live_auto_state.get("expires_at"),
                             "magic": magic, "action": action}
@@ -2927,23 +2941,24 @@ class TradingWebApp:
             result["stale_symbols"] = [x.get("symbol") for x in stale_skipped]
             result["stale"] = stale_skipped
         symbols = fresh_symbols or symbols
-        fcc = self._refresh_fcc_health(force=False)
-        if not fcc.get("healthy"):
-            self._note_fcc_result(ok=False, error=f"FCC OFFLINE: {fcc.get('error')}", now=now)
-            wait = max(10, int(self._fcc_cooldown_until - now))
-            with self._lock:
-                self.auto_cycle["next_cycle_at"] = self._fcc_cooldown_until
-            result["skipped"] = f"FCC offline — backoff {wait}s"
-            self.memory.record_event("warn", f"Auto-cycle: FCC OFFLINE — bỏ qua chu kỳ, backoff {wait}s", symbols[0] if symbols else "")
-            self._log("warn", f"auto tick skipped: FCC offline, backoff={wait}s")
-            self._save_auto_config()
-            symbol = symbols[0] if symbols else self.watched["symbol"]
-            self.loop.set_state("SAFE_LOCK", f"agent_error: FCC OFFLINE: {str(fcc.get('error') or '')[:160]}")
-            self.loop.emit_hold("VALIDATE", "agent_error", symbol, watcher_tf, {
-                "reason": "fcc_offline", "error": fcc.get("error"),
-                "consecutive_failures": int(self.auto_cycle["consecutive_failures"]),
-                "cooldown_until": self._fcc_cooldown_until, "backoff_sec": wait})
-            return result
+        if not self._quant_autonomous_enabled():
+            fcc = self._refresh_fcc_health(force=False)
+            if not fcc.get("healthy"):
+                self._note_fcc_result(ok=False, error=f"FCC OFFLINE: {fcc.get('error')}", now=now)
+                wait = max(10, int(self._fcc_cooldown_until - now))
+                with self._lock:
+                    self.auto_cycle["next_cycle_at"] = self._fcc_cooldown_until
+                result["skipped"] = f"FCC offline — backoff {wait}s"
+                self.memory.record_event("warn", f"Auto-cycle: FCC OFFLINE — bỏ qua chu kỳ, backoff {wait}s", symbols[0] if symbols else "")
+                self._log("warn", f"auto tick skipped: FCC offline, backoff={wait}s")
+                self._save_auto_config()
+                symbol = symbols[0] if symbols else self.watched["symbol"]
+                self.loop.set_state("SAFE_LOCK", f"agent_error: FCC OFFLINE: {str(fcc.get('error') or '')[:160]}")
+                self.loop.emit_hold("VALIDATE", "agent_error", symbol, watcher_tf, {
+                    "reason": "fcc_offline", "error": fcc.get("error"),
+                    "consecutive_failures": int(self.auto_cycle["consecutive_failures"]),
+                    "cooldown_until": self._fcc_cooldown_until, "backoff_sec": wait})
+                return result
         launched: List[str] = []
         for sym in symbols:
             if sym not in self.symbols:
