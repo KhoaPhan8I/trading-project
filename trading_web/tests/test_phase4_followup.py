@@ -567,7 +567,8 @@ class LiveWordingAndViewOnlyTests(unittest.TestCase):
         used = set(re.findall(r'data-action="([^"]+)"', self.html + self.js + self.sc))
         self.assertEqual(used - view_only, set())
         viewer_get = {"/api/state", "/api/candles", "/api/stream", "/api/council/status", "/api/systems", "/api/journal",
-                      "/api/journal.csv", "/api/evolution", "/api/live/auto", "/api/chart/viewport"}
+                      "/api/journal.csv", "/api/evolution", "/api/live/auto", "/api/chart/viewport",
+                      "/api/chart/objects", "/api/chart/activity"}
         calls = (set(re.findall(r'api\([`"](/api/[a-z_/]+)', self.js))
                  | set(re.findall(r'EventSource\([`"](/api/[a-z_/]+)', self.js))
                  | set(re.findall(r'href="(/api/[a-z_./]+)"', self.html)))

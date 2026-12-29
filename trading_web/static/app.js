@@ -322,9 +322,10 @@
     if (S.fetchingChartObjects) return;
     S.fetchingChartObjects = true;
     try {
+      // Both Phase 7 reads are GETs on the viewer route table (same list as /api/chart/viewport).
       const [o, a] = await Promise.all([
-        api(`/api/chart/objects?symbol=${encodeURIComponent(S.symbol)}`),
-        api(ChartModel.activityDeltaPath(S.activity.lastSeq)),
+        api("/api/chart/objects?symbol=" + encodeURIComponent(S.symbol)),
+        api("/api/chart/activity?since_seq=" + (Number(S.activity.lastSeq) || 0) + "&limit=200"),
       ]);
       if (o.ok && Array.isArray(o.objects)) S.chartObjects = o.objects;
       if (a.ok) S.activity = ChartModel.activityMerge(S.activity, a);
