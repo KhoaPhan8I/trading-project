@@ -49,6 +49,7 @@ ACTIVITY_TYPES: Tuple[str, ...] = (
     # Broker-side LIVE AUTO order lifecycle (real MT5 orders of the Agent's own magic).
     "LIVE_REJECTED",
     "ORDER_CLOSED",
+    "ANALYSIS_FOCUS",
 )
 
 # Object kinds the SMC/MTF detectors re-derive on every analysis pass; anything active of these
@@ -435,19 +436,44 @@ class AgentChartController:
             )
 
     # ------------------------------------------------- viewport & navigation
-    @staticmethod
-    def _stamp_object_event(ev: Optional[Dict[str, Any]], meta: Optional[Dict[str, Any]] = None) -> None:
-        """Tag an already-emitted activity event as the pen.dev-style object event (same frame, no extra seq)."""
+    def _stamp_object_event(self, ev: Optional[Dict[str, Any]], meta: Optional[Dict[str, Any]] = None) -> None:
+        """Promote an already-emitted event to its pen.dev-style object event (same frame, no extra seq).
+
+        ``emit`` returns a copy, so the feed's stored frame is located by seq and stamped in place
+        (and re-persisted). The original action type is kept in ``meta.action_type`` so replay can
+        still tell a drawn object apart from a focus move; the stored + served event carries
+        OBJECT_DRAWN / OBJECT_UPDATED / OBJECT_REMOVED as its ``type``.
+        """
         if not isinstance(ev, dict):
             return
-        m = ev.get("meta")
-        if not isinstance(m, dict):
-            m = {}
-            ev["meta"] = m
-        m["object_event"] = ev.get("type")
-        if isinstance(meta, dict):
-            for k, v in meta.items():
-                m.setdefault(k, v)
+        with self.activity._lock:
+            seq = ev.get("seq")
+            target = next((e for e in reversed(self.activity._events) if e.get("seq") == seq), None) or ev
+            m = target.get("meta")
+            if not isinstance(m, dict):
+                m = {}
+                target["meta"] = m
+            wanted = ""
+            if isinstance(meta, dict):
+                wanted = str(meta.get("object_event") or "").strip().upper()
+                for k, v in meta.items():
+                    m.setdefault(k, v)
+            original = str(target.get("type") or "")
+            promoted = (wanted in ("OBJECT_DRAWN", "OBJECT_UPDATED", "OBJECT_REMOVED")
+                        and original not in ("MODIFYING_SL_TP", "CLOSING_POSITION", "ORDER_FILLED",
+                                             "ORDER_REJECTED", "SUBMITTING_ORDER", "CALCULATING_ENTRY"))
+            if promoted:
+                m.setdefault("action_type", original)
+                m["object_event"] = wanted
+                target["type"] = wanted
+            else:
+                m["object_event"] = original
+            try:
+                self.activity._save_locked()
+            except Exception:  # noqa: BLE001
+                pass
+            ev.clear()
+            ev.update(copy.deepcopy(target))
 
     def _emit_object_event(self, event_type: str, obj: Dict[str, Any], *,
                            meta: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
@@ -1006,7 +1032,8 @@ class AgentChartController:
                                      cursor_stage="MANAGE")
                 self.activity.emit("OBJECT_REMOVED", existing["symbol"], existing["timeframe"], lbl,
                                    price=px, t=ct, object_id=object_id, bias=existing.get("bias"),
-                                   meta={"event": "object_removed", "kind": existing["kind"], "soft": bool(soft)})
+                                   meta={"event": "object_removed", "object_event": "OBJECT_REMOVED",
+                                         "kind": existing["kind"], "soft": bool(soft)})
             return removed
 
     def notify_order_submitted(self, side: str, price: float, position_size: float, *,
@@ -1418,6 +1445,7 @@ class AgentChartController:
                     "LIQUIDITY_SWEEP_DETECTED", sym, swp_obj["timeframe"], swp_obj["label"],
                     price=swp_obj["coords"].get("price"), t=swp_obj["coords"].get("t1"),
                     object_id=swp_obj["id"], bias=swp_obj["bias"],
+                    meta={"object_event": "OBJECT_DRAWN", "kind": swp_obj["kind"]},
                 )
             if "order_block" in new_active_by_kind:
                 ob_obj = new_active_by_kind["order_block"]
@@ -1425,6 +1453,7 @@ class AgentChartController:
                     "MARKING_ORDER_BLOCK", sym, ob_obj["timeframe"], ob_obj["label"],
                     price=ob_obj["coords"].get("price"), t=ob_obj["coords"].get("t1"),
                     object_id=ob_obj["id"], bias=ob_obj["bias"],
+                    meta={"object_event": "OBJECT_DRAWN", "kind": ob_obj["kind"]},
                 )
             if "fvg" in new_active_by_kind:
                 fvg_obj = new_active_by_kind["fvg"]
@@ -1432,6 +1461,7 @@ class AgentChartController:
                     "MARKING_FVG", sym, fvg_obj["timeframe"], fvg_obj["label"],
                     price=fvg_obj["coords"].get("price"), t=fvg_obj["coords"].get("t1"),
                     object_id=fvg_obj["id"], bias=fvg_obj["bias"],
+                    meta={"object_event": "OBJECT_DRAWN", "kind": fvg_obj["kind"]},
                 )
 
             # 4b. Current bias: one object per symbol/timeframe, updated in place every pass
@@ -1522,6 +1552,7 @@ class AgentChartController:
                     f_lbl = f"Observing {sym} {tf} @ {last_close:g}"
                     f_stage = "OBSERVE"
                     f_conf = float(analysis.get("confluence_score") or 0.0) or None
+                prev_cursor = self.viewport.to_dict().get("ai_cursor") or {}
                 self.viewport.update(
                     symbol=sym, timeframe=tf, bias=new_bias,
                     visible_from_t=vis_from, visible_to_t=vis_to,
@@ -1530,6 +1561,15 @@ class AgentChartController:
                     cursor_action="OBSERVING_ZONE", cursor_label=f_lbl,
                     cursor_stage=f_stage, cursor_confidence=f_conf,
                 )
+                focus_key = (prev_cursor.get("t"), prev_cursor.get("price"), prev_cursor.get("label"))
+                if focus_key != (vis_to, f_mid, _compact_label(f_lbl)):
+                    self.activity.emit(
+                        "ANALYSIS_FOCUS", sym, tf, f_lbl,
+                        price=f_mid, t=vis_to,
+                        object_id=focus_obj["id"] if focus_obj is not None else None,
+                        bias=focus_obj["bias"] if focus_obj is not None else new_bias,
+                        meta={"stage": f_stage, "confidence": f_conf},
+                    )
                 if created_ids and focus_obj is not None:
                     self.activity.emit("OBSERVING_ZONE", sym, tf, f_lbl,
                                        price=f_mid, t=vis_to,
