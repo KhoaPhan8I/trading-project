@@ -39,10 +39,17 @@
     viewport: null,
     ai_cursor: null,
     chartObjects: [],
-    activity: { lastSeq: 0, items: [] },
-    fetchingActivity: false,
+    registry: { objects: [], events: [], latest_seq: 0 },
+    fetchingRegistry: false,
     fetchingChartObjects: false,
     fetchingViewport: false,
+    activity: { events: [], latest_seq: 0, lastSeq: 0, items: [] },
+    activityRendered: {},
+    activityDrill: null,
+    activityPick: null,
+    fetchingActivity: false,
+    control: null,
+    fetchingControl: false,
     fetchingCandles: false,
     candlesPending: false,
     sse: null,
@@ -219,7 +226,10 @@
     S.viewport = null;
     S.ai_cursor = null;
     S.chartObjects = [];
-    S.activity = { lastSeq: 0, items: [] };
+    S.registry = { objects: [], events: [], latest_seq: 0 };
+    S.activity = { events: [], latest_seq: 0, lastSeq: 0, items: [] };
+    S.activityRendered = {};
+    S.activityDrill = null;
     return !!(S.symbol && S.timeframe);
   }
 
@@ -316,25 +326,63 @@
     }
   }
 
-  // Phase 7 (read-only): registry objects drawn by the Agent, and the append-only action feed.
-  async function fetchChartObjects() {
-    if (!S.symbol) return;
-    if (S.fetchingChartObjects) return;
-    S.fetchingChartObjects = true;
+  // Phase 6b D4: GET /api/chart/objects, the registry the Agent draws on (one request at a time, 2 s).
+  // The full list is replaced each poll (registry objects are updated in place); ids keep the DOM stable.
+  async function fetchRegistry() {
+    if (S.fetchingRegistry) return;
+    S.fetchingRegistry = true;
     try {
-      // Both Phase 7 reads are GETs on the viewer route table (same list as /api/chart/viewport).
-      const [o, a] = await Promise.all([
-        api("/api/chart/objects?symbol=" + encodeURIComponent(S.symbol)),
-        api("/api/chart/activity?since_seq=" + (Number(S.activity.lastSeq) || 0) + "&limit=200"),
-      ]);
-      if (o.ok && Array.isArray(o.objects)) S.chartObjects = o.objects;
-      if (a.ok) S.activity = ChartModel.activityMerge(S.activity, a);
-      renderSuper();
-    } catch (err) {
-      // keep the last feed and objects; the state stream keeps running independently
-    } finally {
-      S.fetchingChartObjects = false;
-    }
+      const r = await api("/api/chart/objects");
+      if (r && r.ok) {
+        S.registry = { objects: r.objects || [], events: S.activity.events || [], latest_seq: S.activity.latest_seq || 0 };
+        renderSuper();
+        renderRegistryFeed();
+      }
+    } catch (err) { /* keep the last drawn registry; the state stream keeps running */ }
+    finally { S.fetchingRegistry = false; }
+  }
+
+  // Phase 6b D4/D5: GET /api/chart/activity?since_seq=, append-only. Only newer events are merged; the
+  // existing feed nodes are never rebuilt, so a poll only appends rows (see ChartModel.activityMerge).
+  async function fetchActivity() {
+    if (S.fetchingActivity) return;
+    S.fetchingActivity = true;
+    try {
+      const r = await api(`/api/chart/activity?since_seq=${S.activitySeq}`);
+      if (r && r.ok) {
+        const merged = ChartModel.activityMerge(S.activity, r);
+        const grew = merged.added > 0;
+        S.activity = Object.assign({}, S.activity, merged);
+        if (S.activity.events.length > 400) {
+          S.activity.events = S.activity.events.slice(-400);
+          S.activity.items = S.activity.items.slice(-400);
+        }
+        // Keep the Phase 7 objects slice in step with the same registry poll (one render per tick).
+        const reg = await api("/api/chart/objects?symbol=" + encodeURIComponent(S.symbol || ""));
+        if (reg && reg.ok && Array.isArray(reg.objects)) {
+          S.chartObjects = reg.objects;
+          S.registry = { objects: reg.objects, events: S.activity.events, latest_seq: S.activity.latest_seq || 0 };
+        }
+        if (grew) {
+          S.registry.events = S.activity.events;
+          renderRegistryFeed();
+          renderSuper();
+        }
+      }
+    } catch (err) { /* keep the last feed; the next poll retries from the same since_seq */ }
+    finally { S.fetchingActivity = false; }
+  }
+
+  // Phase 6b D5: GET /api/control/status, read-only loop state (RUNNING / PAUSED / EMERGENCY_STOP / SAFE_LOCK).
+  async function fetchControl() {
+    if (S.fetchingControl) return;
+    S.fetchingControl = true;
+    try {
+      const c = await api("/api/control/status");
+      S.control = c && c.ok ? c : null;
+      renderLoopState();
+    } catch (err) { /* keep the last loop state */ }
+    finally { S.fetchingControl = false; }
   }
 
   async function pollJob() {
@@ -576,7 +624,101 @@
   function renderSuper() {
     if (!S.candles) return;
     SuperChart.render({ c: S.candles, state: S.state, layers: S.layers, viewport: S.viewport,
-      ai_cursor: S.ai_cursor, objects: S.chartObjects, activity: S.activity });
+      registry: S.registry, activity: S.activity, control: S.control, ai_cursor: S.ai_cursor, objects: S.chartObjects,
+      registryDrill: S.activityDrill, loop: S.control && S.control.loop_state });
+  }
+
+  // Phase 6b D4/D5: the Agent activity feed. Append-only: only events that pass
+  // ChartModel.activityMerge are rendered and each one becomes one new <li>. Older nodes are never
+  // rebuilt, so their scroll position and animation are kept. A click on a GOAL event with a price
+  // drills into the registry object it names (or the nearest priced event) and the next render
+  // outlines that object on the chart.
+  function renderRegistryFeed() {
+    const list = document.getElementById("sc-activity-list");
+    const cnt = document.getElementById("sc-activity-count");
+    if (!list) return;
+    const events = S.activity.events || [];
+    events.forEach((e) => {
+      if (e._rendered || e.seq in S.activityRendered) return;
+      S.activityRendered[e.seq] = 1;
+      const li = document.createElement("li");
+      li.setAttribute("data-seq", String(e.seq));
+      if (e.type === "LOOP_STAGE") {
+        const stage = String(e.stage || "").toUpperCase();
+        const outcome = String(e.outcome || "").toLowerCase();
+        li.innerHTML = `<span class="sc-act-tag">${esc(stage)}</span><span class="sc-act-label">${esc(e.label || "")}</span>`;
+        if (outcome === "error" || outcome === "blocked") li.title = "stage " + outcome;
+      } else {
+        const tag = e.type === "OBSERVING_ZONE" ? "ZONE"
+          : e.type === "LIQUIDITY_SWEEP_DETECTED" ? "SWEEP"
+          : e.type === "MARKING_FVG" || e.type === "MARKING_ORDER_BLOCK" ? "DRAW"
+          : e.type === "CALCULATING_ENTRY" ? "PLAN"
+          : e.type === "SUBMITTING_ORDER" ? "ORDER"
+          : e.type === "ORDER_FILLED" ? "FILLED"
+          : e.type === "ORDER_REJECTED" ? "REJECTED"
+          : e.type === "MODIFYING_SL_TP" ? "SL/TP"
+          : e.type === "CLOSING_POSITION" ? "CLOSE"
+          : e.type === "BIAS_CHANGED" ? "BIAS"
+          : e.type === "SWITCHING_TIMEFRAME" ? "TF"
+          : e.type;
+        li.innerHTML = `<span class="sc-act-tag">${esc(tag)}</span><span class="sc-act-label">${esc(e.label || "")}</span>`;
+        if (e.object_id) li.setAttribute("data-object", String(e.object_id));
+        if (e.price != null) li.setAttribute("data-price", String(e.price));
+      }
+      if (e.symbol) li.setAttribute("data-symbol", String(e.symbol));
+      li.addEventListener("click", () => pickActivity(e));
+      list.appendChild(li);
+    });
+    if (cnt) cnt.textContent = String(events.length);
+    while (list.children.length > 60) list.removeChild(list.firstChild);
+  }
+
+  function pickActivity(e) {
+    S.activityPick = e && e.seq;
+    const wantSymbol = e && e.symbol;
+    const wantPrice = e && e.price != null ? Number(e.price) : null;
+    const id = e && e.object_id;
+    let pick = id ? (S.registry.objects || []).find((o) => o.id === id) : null;
+    if (!pick && wantPrice != null) {
+      let best = null;
+      (S.registry.objects || []).forEach((o) => {
+        if (wantSymbol && o.symbol !== wantSymbol) return;
+        const q = o.coords || {}, mid = q.price != null ? q.price : (q.p0 != null && q.p1 != null ? (q.p0 + q.p1) / 2 : null);
+        if (mid == null) return;
+        const d = Math.abs(mid - wantPrice);
+        if (!best || d < best.d) best = { d, o };
+      });
+      pick = best && best.o;
+    }
+    S.activityDrill = pick ? drillOf(pick) : null;
+    renderSuper();
+  }
+
+  function drillOf(o) {
+    const q = o.coords || {};
+    let top = q.p1, bottom = q.p0;
+    if (top == null && bottom == null && q.price != null) { top = q.price; bottom = q.price; }
+    if (top != null && bottom != null && top < bottom) { const x = top; top = bottom; bottom = x; }
+    if (top == null || bottom == null) return null;
+    let i0 = 0, i1 = null;
+    if (q.t0 != null && S.candles) {
+      const i = ChartModel.barIndexAt(S.candles, q.t0); if (i != null) i0 = i;
+    }
+    if (q.t1 != null && S.candles) {
+      const i = ChartModel.barIndexAt(S.candles, q.t1); if (i != null) i1 = i;
+    }
+    return { id: o.id, kind: o.kind, label: o.label || "", bias: o.bias || "NEUTRAL", i0, i1, top, bottom, drill: true };
+  }
+
+  // Loop state (read-only) from GET /api/control/status.
+  function renderLoopState() {
+    const el = document.getElementById("sc-loop");
+    if (!el) return;
+    const c = S.control || {}, ls = c.loop_state || {}, state = String(ls.state || "—").toUpperCase();
+    const extra = state === "PAUSED" && ls.reason ? " · " + ls.reason : state === "EMERGENCY_STOP" && ls.reason ? " · " + ls.reason : "";
+    el.textContent = "VÒNG LẶP " + state + extra;
+    el.className = "chip sc-loop-chip " + state.toLowerCase();
+    el.title = "Vòng lặp Agent: " + state + " · live_trading_armed=" + String(c.live_trading_armed);
   }
 
   // ------------------------------------------------------------- brain
@@ -2049,8 +2191,9 @@
     setInterval(() => { if (!S.sseConnected) fetchState(); }, 2500);
     setInterval(fetchCandles, 6000);
     setInterval(fetchViewport, 2000);
-    setInterval(fetchChartObjects, 2000);
-    fetchChartObjects();
+    setInterval(fetchRegistry, 2000);
+    setInterval(fetchActivity, 2000);
+    setInterval(fetchControl, 2000);
     setInterval(pollJob, 700);
     setInterval(tickCountdown, 500);
     setInterval(() => { if (S.view === "systems") fetchSystems(); }, 5000);

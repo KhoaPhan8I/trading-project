@@ -10,13 +10,16 @@
   const EYE_OFF = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12z"/><path d="M4 4l16 16"/></svg>';
   const esc = (s) => String(s).replace(/[&<>"]/g, (ch) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[ch]);
 
-  let chart, SERIES, fmt = {}, ctx = { c: null, state: null, layers: {} }, hover = null, cur = null, keepRange = null, pending = false;
+  let chart, SERIES, fmt = {}, ctx = { c: null, state: null, layers: {}, registry: null, registryDrill: null, loop: null, viewport: null, ai_cursor: null, objects: [], activity: null }, hover = null, cur = null, keepRange = null, pending = false;
 
   function init(f) {
     fmt = f;
     chart = LWC.createChart($("sc-chart"), {
       layout: { background: { type: "solid", color: "#070b14" }, textColor: MUTED, fontSize: 11,
         fontFamily: "Inter, 'Segoe UI', system-ui, sans-serif",
+        // D7: the licence logo stays visible; CSS (styles.css, a#tv-attr-logo) keeps it in the bottom-right
+        // corner, clear of the compacted price-pane legend and the pane text.
+        attributionLogo: true,
         panes: { separatorColor: "rgba(148,163,184,0.18)", separatorHoverColor: "rgba(148,163,184,0.10)" } },
       grid: { vertLines: { color: "rgba(148,163,184,0.06)" }, horzLines: { color: "rgba(148,163,184,0.06)" } },
       rightPriceScale: { borderColor: LINE, scaleMargins: { top: 0.1, bottom: 0.2 } },
@@ -47,7 +50,15 @@
       hover = d ? { time: d.time, o: d.open, h: d.high, l: d.low, c: d.close, v: v ? v.value : null } : null;
       renderOhlc();
     });
-    new ResizeObserver(() => requestAnimationFrame(place)).observe($("sc-chart"));
+    // D7: the chart only follows its container when told; without this the canvas keeps its old
+    // width after a viewport change and runs under the price axis and the overlays.
+    const fitChart = () => {
+      const host = $("sc-chart");
+      if (!host || host.clientWidth <= 0 || host.clientHeight <= 0) return;
+      const w = Math.floor(host.getBoundingClientRect().width), h = Math.floor(host.getBoundingClientRect().height);
+      if (w > 0 && h > 0) { try { chart.applyOptions({ width: w, height: h }); } catch (e) { /* chart not laid out yet */ } }
+    };
+    new ResizeObserver(() => requestAnimationFrame(() => { fitChart(); place(); })).observe($("sc-chart"));
   }
 
   // Re-applies the range after the frame in which Lightweight Charts consumed the new data.
@@ -100,15 +111,16 @@
     SERIES.ema50.applyOptions({ visible: on("ema50") });
     SERIES.vol.applyOptions({ visible: on("volume") });
     SERIES.rsi.applyOptions({ visible: on("rsi") });
-    const st = c.structure || {};
-    ov.data = {
-      band: on("atrb") ? M.atrBand(c, 2) : [],
-      zones: on("zones") ? st.zones || [] : [],
-      swings: on("swings") ? st.swings || [] : [],
-      events: on("events") ? st.events || [] : [],
-    };
-    renderTrades();
-    renderDrawables();
+    // Phase 6b: the registry (source of truth for what the Agent drew) replaces the legacy structure layers
+    // (zones, swings, events) so one concept is drawn once. Swings are no longer drawn (the registry has none).
+    const reg = ctx.registry || { objects: [], events: [], latest_seq: 0 };
+    const drawables = M.registryDrawables(c, reg.objects || []);
+    const marks = M.registryMarkers(c, drawables);
+    const drill = ctx.registryDrill || null;
+    const ai = on("ai") ? M.aiCursor(c, { viewport: ctx.viewport, ai_cursor: ctx.ai_cursor }) : null;
+    if (ai) { ai.text = M.aiCursorText(ai); }
+    ov.data = { band: on("atrb") ? M.atrBand(c, 2) : [], boxes: (drill ? [drill] : []).concat(M.registryBoxes(c, drawables, ctx.layers)), marks, drill, ai };
+    renderTrades(drawables, marks);
     if (ov.api) ov.api.requestUpdate();
     renderFeed();
     renderLegend();
@@ -116,6 +128,11 @@
     renderStatus();
     place();
     drawCursor(null);
+  }
+
+  function barIndexAtTime(t) {
+    const c = ctx.c; if (!c || !c.bars) return null;
+    return M.barIndexAt(c, t - M.shift(c));
   }
 
   function error(msg) {
@@ -129,7 +146,7 @@
   // risk/reward boxes under the candles, structure labels above them, and the tags on the price axis.
   // render() fills data; an eye toggle empties its layer.
   const ov = {
-    api: null, draws: 0, data: { band: [], zones: [], swings: [], events: [] }, boxes: [], tags: [],
+    api: null, draws: 0, data: { band: [], boxes: [], marks: [], drill: null, ai: null }, registry: [], boxes: [], tags: [],
     attached(param) { this.api = param; },
     detached() { this.api = null; },
     updateAllViews() {},
@@ -149,8 +166,6 @@
       this.draws++;
       target.useMediaCoordinateSpace(({ context: g, mediaSize: { width: w, height: h } }) => {
         g.textBaseline = "middle";
-        g.save(); drawDrawables(g, w, h); g.restore();
-        g.textBaseline = "middle";
         if (zOrder === "bottom") {
           if (d.band.length > 1) {
             const edge = (key) => { g.beginPath(); d.band.forEach((pt, i) => { if (i) g.lineTo(x(pt.i), y(pt[key])); else g.moveTo(x(pt.i), y(pt[key])); }); };
@@ -161,26 +176,30 @@
             edge("upper"); g.stroke();
             edge("lower"); g.stroke();
           }
-          const caps = [];
           g.font = "700 10px " + fmt.mono;
-          d.zones.forEach((z) => {
+          d.boxes.forEach((z) => {
             if (!(z.top > z.bottom)) return;
-            const x0 = x(z.start_idx), yT = y(z.top), yB = y(z.bottom);
-            if (x0 > w || yB < 0 || yT > h) return;
-            const sup = z.kind === "SUPPLY";
-            g.fillStyle = sup ? "rgba(244,63,94,0.085)" : "rgba(16,185,129,0.085)";
-            g.strokeStyle = sup ? "rgba(251,113,133,0.35)" : "rgba(52,211,153,0.35)";
-            g.lineWidth = 1; g.setLineDash(sup ? [4, 3] : []);
-            g.fillRect(x0, yT, w - x0, yB - yT);
-            g.strokeRect(Math.round(x0) + 0.5, Math.round(yT) + 0.5, Math.round(w - x0) - 1, Math.round(yB - yT) - 1);
+            const x0 = x(z.i0), x1 = z.i1 == null ? w : x(z.i1);
+            if (x0 > w || x1 < 0 || x0 === x1) return;
+            const yT = y(z.top), yB = y(z.bottom);
+            if (yB < 0 || yT > h) return;
+            const sup = z.bias === "BEARISH", neu = z.bias === "NEUTRAL";
+            if (z.drill) {
+              g.fillStyle = "rgba(34,211,238,0.06)";
+            } else {
+              g.fillStyle = neu ? "rgba(148,163,184,0.07)" : sup ? "rgba(244,63,94,0.085)" : "rgba(16,185,129,0.085)";
+            }
+            g.strokeStyle = z.drill ? "rgba(34,211,238,0.95)" : neu ? "rgba(148,163,184,0.35)" : sup ? "rgba(251,113,133,0.35)" : "rgba(52,211,153,0.35)";
+            g.lineWidth = z.drill ? 1.5 : 1; g.setLineDash(z.drill ? [6, 4] : z.bias === "BULLISH" ? [] : [4, 3]);
+            const rx = Math.max(-2, x0), rw = Math.max(0, Math.min(w, x1) - rx);
+            g.fillRect(rx, yT, rw, yB - yT);
+            g.strokeRect(Math.round(rx) + 0.5, Math.round(yT) + 0.5, Math.round(rw) - 1, Math.round(yB - yT) - 1);
             g.setLineDash([]);
-            g.fillStyle = sup ? "rgba(253,164,175,0.9)" : "rgba(110,231,183,0.9)";
-            const lbl = `${sup ? "SUPPLY" : "DEMAND"} ${fmt.price(z.top, ctx.c.digits)}–${fmt.price(z.bottom, ctx.c.digits)}${z.touches > 1 ? " ×" + z.touches : ""}`;
-            const tw = g.measureText(lbl).width, tx = Math.max(4, Math.min(x0 + 4, w - tw - 4));
-            let ly = sup ? yT + 9 : yB - 9;
-            for (let k = 0; k < 4 && caps.some((r) => tx < r[0] + r[2] && tx + tw > r[0] && Math.abs(ly - r[1]) < 11); k++) ly += sup ? 11 : -11;
-            caps.push([tx, ly, tw]);
-            g.fillText(lbl, tx, ly);
+            const kind = z.drill ? "VÙNG ĐANG QUAN SÁT" : String(z.kind || "").replace(/_/g, " ").toUpperCase();
+            const lbl = `${kind} ${z.label || ""} ${fmt.price(z.top, ctx.c.digits)}–${fmt.price(z.bottom, ctx.c.digits)}`.replace(/\s+/g, " ").trim();
+            const tw = g.measureText(lbl).width, tx = Math.max(4, Math.min(Math.max(x0, 0) + 4, w - tw - 4));
+            g.fillStyle = neu ? "rgba(203,213,225,0.9)" : sup ? "rgba(253,164,175,0.9)" : "rgba(110,231,183,0.9)";
+            g.fillText(lbl, tx, Math.max(9, yT + 9));
           });
           this.boxes.forEach((b) => {
             const x0 = x(b.x0); if (x0 > w) return;
@@ -195,34 +214,17 @@
           });
           return;
         }
-        g.textAlign = "center"; g.font = "700 9.5px " + fmt.mono;
-        d.swings.forEach((sw) => {
-          if (!inView(sw.idx, 1)) return;
-          const px = x(sw.idx), py = y(sw.price);
-          if (py < 12 || py > h - 12) return;
-          const hi = sw.kind === "HIGH";
-          g.fillStyle = hi ? M.C.swingHigh : M.C.swingLow;
-          g.beginPath();
-          if (hi) { g.moveTo(px, py - 3); g.lineTo(px - 4, py - 10); g.lineTo(px + 4, py - 10); }
-          else { g.moveTo(px, py + 3); g.lineTo(px - 4, py + 10); g.lineTo(px + 4, py + 10); }
-          g.closePath(); g.fill();
-          g.fillText(sw.label || "", px, hi ? py - 17 : py + 17);
-        });
-        g.textAlign = "left"; g.font = "800 10px " + fmt.mono;
-        d.events.forEach((ev) => {
-          const x1 = x(ev.idx), x0 = x(ev.swing_idx);
-          if (x1 < -60 || x0 > w) return;
-          const py = y(ev.price);
-          if (py < -4 || py > h + 4) return;
-          const bull = ev.dir === "BULL", col = bull ? (ev.kind === "CHoCH" ? M.C.chochBull : M.C.bosBull) : (ev.kind === "CHoCH" ? M.C.chochBear : M.C.bosBear);
-          g.strokeStyle = col; g.lineWidth = 1.3; g.setLineDash([3, 3]);
-          g.beginPath(); g.moveTo(Math.min(x0, x1), Math.round(py) + 0.5); g.lineTo(Math.max(x0, x1), Math.round(py) + 0.5); g.stroke();
-          g.setLineDash([]);
-          const txt = `${ev.kind} ${bull ? "↑" : "↓"}`, tw = g.measureText(txt).width + 8, tx = Math.max(0, Math.min(x1 + 3, w - tw - 2)), ty = Math.max(1, Math.min(py - 16, h - 14));
-          g.fillStyle = "rgba(8,13,22,0.88)"; g.fillRect(tx, ty, tw, 13);
-          g.strokeStyle = col; g.lineWidth = 1; g.strokeRect(tx + 0.5, ty + 0.5, tw - 1, 12);
-          g.fillStyle = col; g.fillText(txt, tx + 4, ty + 7);
-        });
+        // Phase 7: the AI cursor reticle is drawn by drawCursor() once per frame; the legacy canvas label
+        // stays behind __legacyAiLabel so nothing double-draws by default.
+        if (d.ai && on("ai") && window.__superchartCanvasAi) {
+          const ax = x(d.ai.i), ay = y(d.ai.price);
+          if (ax != null && ay != null) {
+            const lbl = M.aiCursorText(d.ai), tw = g.measureText(lbl).width + 10;
+            g.fillStyle = "rgba(34,211,238,0.92)"; g.fillRect(ax - 4, ay - 26, tw, 16);
+            g.fillStyle = "#06121f"; g.fillText(lbl, ax + 1, ay - 18);
+          }
+        }
+        drawCursor(g);
         g.font = "700 10px " + fmt.mono;
         this.tags.forEach((t) => {
           if (!t.label) return;
@@ -242,13 +244,16 @@
   // Entry, SL, TP and order lines are price lines on the candle series; the plan tag and the live P&L tags
   // sit on the price axis; closed trades are series markers.
   let marks, lines = [], trade = {};
-  let orders = { objs: [], list: [] };
   const sideVi = (s) => (/SELL/i.test(String(s)) ? "BÁN" : "MUA");
   const pos = (v) => { const x = Number(v); return isFinite(x) && x > 0 ? x : 0; };
 
-  function renderTrades() {
+  function renderTrades(drawables, regMarks) {
     const c = ctx.c, st = ctx.state || {};
-    trade = { plan: M.plan(c, st), poss: M.positions(c, st), orders: M.pendingOrders(c, st) };
+    drawables = drawables || [];
+    const regsr = (st.chart_registry || {}).entry_plan || null;
+    const planFromRegistry = regsr ? M.registryPlans(c, drawables, ctx.layers)[0] || null : null;
+    trade = { plan: planFromRegistry || M.plan(c, st), poss: M.positions(c, st), orders: M.pendingOrders(c, st) };
+    trade.tags = M.registryTags(c, drawables, ctx.layers);
     trade.closed = (st.closed_trades || []).filter((t) => t.symbol === c.symbol).length;
     lines.forEach((l) => SERIES.candles.removePriceLine(l)); lines = [];
     ov.boxes = []; ov.tags = [];
@@ -274,8 +279,22 @@
       });
       trade.orders.forEach((o) => line(o.price, /BUY/i.test(o.side) ? UP : DOWN, `${o.kind} ${o.lot}`));
     }
-    marks.setMarkers(on("markers") ? M.tradeMarkers(c, st) : []);
-    orders.objs = (ctx.objects || []).filter((o) => o && o.kind === "order_marker");
+    const seen = {};
+    trade.tags.forEach((t) => {
+      const key = t.price + "|" + t.text;
+      if (seen[key]) return; seen[key] = 1;
+      ov.tags.push(Object.assign({ label: t.text }, t));
+    });
+    // regMarks come from registryMarkers() (Phase 6b). Phase 7 activity events draw as separate markers.
+    regMarks = regMarks || [];
+    const acts = ((ctx.activity || {}).events || (ctx.activity || {}).items || []).map((e) => {
+      if (e.price == null || e.t == null) return null;
+      const up = e.bias === "BULLISH", tone = e.type === "ORDER_REJECTED" ? M.C.sl : e.type === "ORDER_FILLED" ? M.C.win : e.type === "LIQUIDITY_SWEEP_DETECTED" ? M.C.band : up ? M.C.tp : M.C.sl;
+      return { time: e.t + M.shift(c), position: up ? "belowBar" : "aboveBar", shape: "circle", color: tone, text: e.label || e.type, size: 0.6, activity: true };
+    }).filter(Boolean).slice(-30);
+    const allReg = regMarks.concat(acts);
+    marks.setMarkers(on("markers") ? M.tradeMarkers(c, st).concat(allReg) : on("signals") ? allReg : []);
+    orders.objs = (ctx.objects || (ctx.registry && ctx.registry.objects) || []).filter((o) => o && o.kind === "order_marker");
     orders.list = on("live") ? M.orderMarkers(c, orders.objs, st) : [];
     orders.list.forEach((o) => {
       const col = o.status === "rejected" ? DOWN : o.status === "closed" ? MUTED : o.side === "SELL" ? DOWN : UP;
@@ -287,50 +306,25 @@
     });
   }
 
-  // ------------------------------------------------------------ Phase 7: AI cursor, action feed, registry drawables
-  // Everything here is display-only: it reads the read-only GET endpoints and never writes anything back.
-  let drawables = [], drawableSeen = new Map();
-  function drawableColor(d) {
-    if (d.bias === "BEARISH") return "#fb7185";
-    if (d.bias === "BULLISH") return "#34d399";
-    return d.state === "active" ? M.C.entry : MUTED;
-  }
-  // Registry objects of the loaded symbol drawn as boxes (zones/FVG/OB), lines (trend/horizontal) or plan levels.
-  function renderDrawables() {
-    const c = ctx.c, dr = M.registryDrawables(c, ctx.objects || []);
-    const fresh = new Set();
-    dr.forEach((d) => {
-      if (d.kind === "bias_marker") return;
-      fresh.add(d.id);
-      const seen = drawableSeen.get(d.id);
-      if (!seen) drawableSeen.set(d.id, { at: Date.now() });
-      else seen.at = Date.now();
-    });
-    for (const id of Array.from(drawableSeen.keys())) if (!fresh.has(id)) drawableSeen.delete(id);
-    drawables = dr.filter((d) => d.kind !== "bias_marker");
-  }
-  function liveStatusRow(o) {
-    const cls = o.status === "rejected" ? "bad" : o.status === "filled" ? "ok" : o.status === "closed" ? "muted" : "warn";
-    return `<span class="sc-live-chip ${cls}" title="${esc(o.label)}">LIVE ${esc(o.side || "")} ${esc(o.ticket == null ? "?" : o.ticket)} · ${esc(String(o.status || "").toUpperCase())}${o.pnl != null ? " · " + (Number(o.pnl) >= 0 ? "+" : "") + Number(o.pnl).toFixed(2) : ""}</span>`;
-  }
+  // Phase 7: AI cursor card + live action feed + LIVE order markers. Display-only, one renderer each.
+  let orders = { objs: [], list: [] };
   function drawCursor(g) {
     const c = ctx.c;
-    const anchor = M.cursorAnchor(c, { viewport: c && ctx.viewport, ai_cursor: ctx.ai_cursor });
+    const anchor = c ? M.cursorAnchor(c, { viewport: ctx.viewport, ai_cursor: ctx.ai_cursor }) : null;
     const el = $("sc-ai");
-    const show = anchor && on("live");
+    const show = anchor && on("ai");
     if (!show) { if (el) el.classList.add("hidden"); return null; }
     const px = linearX(anchor);
     const py = anchor.price != null ? yPrice(anchor.price) : yPrice(c.bars[anchor.idx].c);
-    const st = String(anchor.stage || "OBSERVE").toUpperCase();
+    const stg = String(anchor.stage || "OBSERVE").toUpperCase();
     const conf = anchor.confidence == null ? "" : " · " + Math.round(anchor.confidence * 100) + "%";
     if (el) {
-      // The card opens on whichever side keeps it inside the chart (never under the feed or the price axis).
       const leftSide = px != null && px > (chart.timeScale().width() - 300);
       el.classList.toggle("left", leftSide);
       el.classList.remove("hidden");
       el.style.left = Math.round(px == null ? 0 : px) + "px";
       el.style.top = Math.round(py == null ? 0 : py) + "px";
-      el.innerHTML = `<span class="sc-ai-badge">AI<span class="sc-ai-stage">${esc(st)}</span></span>` +
+      el.innerHTML = `<span class="sc-ai-badge">AI<span class="sc-ai-stage">${esc(stg)}</span></span>` +
         `<span class="sc-ai-card">${esc(anchor.action || "OBSERVING")} · ${esc(anchor.label || "")}${esc(conf)}${anchor.timeframe ? " · " + esc(anchor.timeframe) : ""}</span>`;
     }
     if (px == null || py == null || !g) return anchor;
@@ -351,81 +345,16 @@
     const y = SERIES.candles.priceToCoordinate(v);
     return y == null ? null : y;
   }
-  // Screen x of a data epoch time (the chart converts shifted times to pixels).
   function xOfTime(t) {
     const c = ctx.c;
     if (t == null) return null;
     const x = chart.timeScale().timeToCoordinate(Number(t) + M.shift(c));
     return x == null ? null : x;
   }
-  function drawDrawables(g, w) {
-    drawables.forEach((d) => {
-      if (!d || d.kind === "order_marker") return;
-      const seen = drawableSeen.get(d.id) || { at: 0 };
-      const age = Date.now() - seen.at, pop = age < 420 ? 1 + 0.14 * (1 - age / 420) : 1;
-      const col = drawableColor(d), active = d.state === "active";
-      const xa = xOfTime(d.t0), xb = d.t1 != null ? xOfTime(d.t1) : xa;
-      const x0 = xa == null ? 0 : xa, x1 = xb == null ? w : Math.max(x0 + 2, xb);
-      if (x1 < -20 || x0 > w + 20) return;
-      if (d.low != null && d.high != null) {
-        const yT = yPrice(d.high), yB = yPrice(d.low);
-        if (yT == null || yB == null) return;
-        const top = yT - (yT - yB) * (pop - 1) / 2, hgt = Math.abs(yB - yT) * pop;
-        g.save();
-        g.globalAlpha = active ? 1 : 0.5;
-        g.fillStyle = d.bias === "BEARISH" ? "rgba(244,63,94,0.10)" : d.bias === "BULLISH" ? "rgba(16,185,129,0.10)" : "rgba(96,165,250,0.08)";
-        g.strokeStyle = col; g.lineWidth = 1.2; g.setLineDash(active ? [] : [4, 3]);
-        g.fillRect(x0, top, Math.max(2, x1 - x0), Math.max(1.5, hgt));
-        g.strokeRect(Math.round(x0) + 0.5, Math.round(top) + 0.5, Math.max(2, Math.round(x1 - x0)) - 1, Math.max(1, Math.round(hgt)) - 1);
-        g.setLineDash([]);
-        if (d.label) {
-          g.font = "600 9.5px " + fmt.mono; g.fillStyle = col; g.textBaseline = "bottom";
-          const tw = g.measureText(d.label).width, lx = Math.max(2, Math.min(x0 + 3, w - tw - 4));
-          g.fillText(d.label, lx, Math.max(11, top - 1));
-        }
-        g.restore();
-      } else if (d.kind === "trendline" && d.price != null && d.low != null) {
-        const y0 = yPrice(d.low), y1 = yPrice(d.high);
-        if (y0 == null || y1 == null) return;
-        g.save(); g.strokeStyle = col; g.lineWidth = 1.4; g.globalAlpha = active ? 1 : 0.5;
-        g.beginPath(); g.moveTo(x0, y0); g.lineTo(x1, y1); g.stroke(); g.restore();
-      } else if (d.price != null) {
-        const y = yPrice(d.price);
-        if (y == null) return;
-        g.save(); g.strokeStyle = col; g.lineWidth = 1.2; g.setLineDash(active ? [5, 4] : [2, 3]); g.globalAlpha = active ? 1 : 0.5;
-        g.beginPath(); g.moveTo(x0, Math.round(y) + 0.5); g.lineTo(w, Math.round(y) + 0.5); g.stroke();
-        g.setLineDash([]);
-        if (d.label) { g.font = "600 9.5px " + fmt.mono; g.fillStyle = col; g.textBaseline = "bottom"; g.fillText(d.label, Math.max(2, Math.min(x0 + 3, w - 180)), Math.max(10, y - 2)); }
-        g.restore();
-      }
-    });
-    // LIVE order markers (magic 20261224 only): entry/SL/TP lines + status label, always on top.
-    orders.list.forEach((o) => {
-      const col = o.status === "rejected" ? DOWN : o.status === "closed" ? MUTED : o.side === "SELL" ? DOWN : UP;
-      const x = xOfTime(o.t);
-      const yE = o.entry != null ? yPrice(o.entry) : null;
-      const yS = o.sl != null ? yPrice(o.sl) : null;
-      const yT = o.tp != null ? yPrice(o.tp) : null;
-      if (x != null) { g.save(); g.strokeStyle = col; g.globalAlpha = 0.35; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(x, 0); g.lineTo(x, h); g.stroke(); g.restore(); }
-      [[yS, "rgba(251,113,133,0.55)"], [yT, "rgba(52,211,153,0.5)"]].forEach(([y, c2]) => {
-        if (y == null) return;
-        g.save(); g.strokeStyle = c2; g.lineWidth = 1; g.setLineDash([2, 3]); g.beginPath(); g.moveTo(x == null ? 0 : x, y); g.lineTo(w, y); g.stroke(); g.restore();
-      });
-      if (yE == null) return;
-      const txt = `${o.status === "closed" ? "CLOSED" : o.status === "rejected" ? "REJECTED" : "LIVE"} ${o.side || ""} ${o.lot || ""}`;
-      g.font = "700 9.5px " + fmt.mono;
-      const tw = g.measureText(txt).width + 10;
-      const tx = x == null ? w - tw - 4 : Math.max(2, Math.min(x + 6, w - tw - 4));
-      const ty = Math.max(2, yE - 22);
-      g.fillStyle = "rgba(8,13,22,0.92)"; g.fillRect(tx, ty, tw, 14);
-      g.strokeStyle = col; g.lineWidth = 1; g.strokeRect(tx + 0.5, ty + 0.5, tw - 1, 13);
-      g.fillStyle = col; g.textBaseline = "middle"; g.font = "700 9.5px " + fmt.mono; g.fillText(txt, tx + 5, ty + 7.5);
-    });
-  }
   function renderFeed() {
     const el = $("sc-feed");
     if (!el) return;
-    const items = (ctx.activity || { items: [] }).items || [];
+    const items = ((ctx.activity || {}).items || (ctx.activity || {}).events || []);
     el.innerHTML = `<div class="sc-feed-head">LUỒNG HÀNH ĐỘNG CỦA AGENT<span class="sc-feed-live" title="Tự cập nhật từ /api/chart/activity">● LIVE</span></div>` +
       (items.length ? items.slice(-7).reverse().map((e) => {
         const ts = String(e.created_at || "").slice(11, 19);
@@ -454,22 +383,30 @@
 
   function renderLegend() {
     const c = ctx.c, ind = c.indicators || {}, st = c.structure || {};
-    const ev = st.last_event || {};
-    const structure = [st.trend, ev.kind ? ev.kind + " " + (ev.dir || "") : (st.bos && st.bos !== "NONE" ? "BOS " + st.bos : ""), (st.zones || []).length ? (st.zones || []).length + " zone" : ""].filter(Boolean).join(" · ") || "—";
+    const reg = ctx.registry || { objects: [] };
+    const aiCur = M.aiCursor(c, ctx.viewport || null);
+    const draws = M.registryDrawables(c, reg.objects || []);
+    const live = (layer) => draws.filter((d) => d.layer === layer && !d.terminal);
+    const zoneN = live("zones").length, levelN = live("levels").length, signalN = live("signals").length;
+    const evs = draws.filter((d) => d.layer === "events" && !d.terminal)
+      .slice().sort((a, b) => ((b.times && (b.times.t1 || b.times.t0)) || 0) - ((a.times && (a.times.t1 || a.times.t0)) || 0));
+    const evLast = evs[0];
+    const structure = [st.trend, evLast ? (evLast.label || evLast.kind) : "", zoneN ? zoneN + " vùng" : ""].filter(Boolean).join(" · ") || "—";
     const vol = st.volatility || "—", atrp = st.atr_pct === null || st.atr_pct === undefined ? "—" : Number(st.atr_pct).toFixed(3) + "%";
     const pl = trade.plan || {}, risk = pl.entry > 0 && pl.sl > 0 && pl.tp > 0 ? (Math.abs(pl.tp - pl.entry) / Math.abs(pl.entry - pl.sl)).toFixed(1) : "—";
     $("sc-legend-0").innerHTML =
       `<div class="sc-title"><b>${esc(c.symbol)}</b><span class="sc-tf">${esc(c.timeframe)}</span><span id="sc-ohlc" class="sc-ohlc">${ohlcHtml()}</span></div>` +
       `<div class="sc-rows">${row("ema20", M.C.ema20, "EMA20", p(ind.ema20_last))}${row("ema50", M.C.ema50, "EMA50", p(ind.ema50_last))}` +
       `${row("atrb", M.C.band, "ATR14", p(ind.atr14))}${row("adx", null, "ADX14", n2(ind.adx14))}` +
-      `${row("zones", null, "ZONE", (st.zones || []).length)}${row("swings", null, "SWING", (st.swings || []).length)}${row("events", null, "BOS/CHoCH", (st.events || []).length)}` +
-      `${row("levels", M.C.entry, "KẾ HOẠCH", pl.entry > 0 ? `${sideVi(pl.side)} ${pl.lot} · RR ${risk}` : "—")}` +
-      `${row("live", M.C.paper, "VỊ THẾ", trade.poss ? trade.poss.length + ((trade.orders || []).length ? " +" + trade.orders.length + " chờ" : "") : "—")}${row("markers", M.C.win, "GIAO DỊCH", trade.closed || 0)}</div>` +
+      `${row("zones", null, "VÙNG", zoneN)}${row("events", null, "CẤU TRÚC", live("events").length)}` +
+      `${row("levels", M.C.entry, "KẾ HOẠCH", pl.entry > 0 ? `${sideVi(pl.side)} ${pl.lot || ""} · RR ${risk}` : levelN ? levelN + " kế hoạch" : "—")}` +
+      `${row("live", M.C.paper, "VỊ THẾ", trade.poss ? trade.poss.length + ((trade.orders || []).length ? " +" + trade.orders.length + " chờ" : "") : "—")}${row("markers", M.C.win, "GIAO DỊCH", trade.closed || 0)}` +
+      `${row("ai", "#22d3ee", "AI", aiCur ? (String(aiCur.action || "OBSERVING_ZONE").replace(/_/g, " ")) : "—")}</div>` +
       `<div class="sc-regime"><span class="sc-badge" style="color:${ind.trend === "TREND_UP" ? "#34d399" : ind.trend === "TREND_DOWN" ? "#fb7185" : "#cbd5e1"}">${esc(ind.trend || "—")}</span>` +
       `<span class="sc-badge">${esc(structure)}</span><span class="sc-badge" style="color:${vol === "HIGH" ? "#fbbf24" : vol === "LOW" ? "#94a3b8" : "#cbd5e1"}">VOL ${esc(vol)} · ATR ${esc(atrp)}</span></div>`;
     const bars = c.bars, last = bars[bars.length - 1];
     $("sc-legend-1").innerHTML = `<div class="sc-rows">${row("volume", null, "Volume", last ? fmtVol(last.v) : "—")}</div>`;
-    $("sc-legend-2").innerHTML = `<div class="sc-rows">${row("rsi", M.C.rsi, "RSI14", n2(ind.rsi14))}</div>`;
+    $("sc-legend-2").innerHTML = `<div class="sc-rows">${row("rsi", M.C.rsi, "RSI14", n2(ind.rsi14))}${row("signals", M.C.sl, "TÍN HIỆU", signalN)}</div>`;
     const demo = $("sc-demo"); demo.classList.toggle("hidden", !(c.is_demo || (ctx.state && ctx.state.market && ctx.state.market.is_demo)));
     // One thin line for everything that applies: stale market, LIVE read-only, data note.
     const S1 = ctx.state || {}, liveNote = S1.mode === "LIVE" ? (S1.safety || {}).live_note || "" : "";
@@ -514,6 +451,29 @@
 
   const fmtVol = (v) => { const x = fmt.num(v); return x === null ? "—" : x >= 1e6 ? (x / 1e6).toFixed(2) + "M" : x >= 1e3 ? (x / 1e3).toFixed(2) + "K" : String(Math.round(x)); };
 
+  // D7: the activity panel floats inside the price pane, right of the status text and left of the price axis,
+  // so it never covers the RSI pane, the right axis labels or the TradingView logo lane.
+  function placeActivity() {
+    const act = $("sc-activity"), ui = $("sc-ui");
+    if (!act || !ui || !chart) return;
+    const panes = chart.panes();
+    const p0 = panes[0] && panes[0].getHTMLElement();
+    if (!p0) return;
+    const r = p0.getBoundingClientRect(), base = ui.getBoundingClientRect();
+    const axW = Math.round(chart.priceScale("right").width() || 0);
+    const right = Math.round(window.innerWidth - r.right + axW + 10);
+    act.style.left = "auto";
+    act.style.right = right + "px";
+    act.style.top = "auto";
+    act.style.width = Math.min(320, Math.max(220, Math.round(window.innerWidth * 0.24))) + "px";
+    const status = $("sc-status"), st = status ? status.getBoundingClientRect() : null;
+    const actLeft = window.innerWidth - right - act.offsetWidth;
+    const aboveStatus = st && st.width > 0 && actLeft < st.right + 6;
+    act.style.bottom = aboveStatus ? Math.round(window.innerHeight - st.top + 4) + "px" : Math.round(window.innerHeight - r.bottom + 8) + "px";
+    const maxByPane = Math.round((aboveStatus ? st.top - 4 : r.bottom - 8) - (r.top + 8));
+    act.style.maxHeight = Math.max(96, Math.min(Math.round(window.innerHeight * 0.34), maxByPane)) + "px";
+  }
+
   // Legends and boxes are positioned from the measured pane rectangles (pane elements cannot anchor children).
   function place() {
     if (!chart) return;
@@ -536,11 +496,27 @@
     note.style.maxWidth = Math.round(r.right - base.left - chart.priceScale("right").width() - noteLeft - 12) + "px";
     const ps = chart.priceScale("right").width(), feed = $("sc-feed");
     if (feed) { feed.style.top = Math.round(r.top - base.top + 6) + "px"; feed.style.right = Math.round(ps + 8) + "px"; }
+    placeActivity();
+    drawCursor(null);
   }
 
-  window.SuperChart = { init, render, error, chart: () => chart,
-    stats: () => ({ draws: ov.draws, band: ov.data.band.length, zones: ov.data.zones.length, swings: ov.data.swings.length, events: ov.data.events.length,
+  // D7: measured geometry of the price-pane legend and the TradingView attribution logo (paid, not moved).
+  function layout() {
+    const r = (el) => { if (!el) return null; const b = el.getBoundingClientRect(); return { l: Math.round(b.left), t: Math.round(b.top), r: Math.round(b.right), b: Math.round(b.bottom), w: Math.round(b.width), h: Math.round(b.height) }; };
+    const lg = $("sc-legend-0"), logo = $("tv-attr-logo");
+    const rows = lg ? [...lg.querySelectorAll(".sc-row")].map(r) : [];
+    const lr = r(lg), lo = r(logo);
+    const overlap = (a, b) => !!a && !!b && a.l < b.r && a.r > b.l && a.t < b.b && a.b > b.t;
+    return { vw: window.innerWidth, vh: window.innerHeight, legend: lr, rows, logo: lo, wrapped: rows.length > 4, overlap: overlap(lr, lo) || rows.some((x) => overlap(x, lo)) };
+  }
+
+  window.SuperChart = { init, render, error, chart: () => chart, layout,
+    stats: () => ({ draws: ov.draws, band: (ov.data.band || []).length, zones: (ov.data.boxes || []).length, marks: (ov.data.marks || []).length,
+      ai: ov.data.ai ? { i: ov.data.ai.i, price: ov.data.ai.price, action: ov.data.ai.action } : null,
       plan: trade.plan, positions: trade.poss, orders: trade.orders, closed: trade.closed, lines: lines.length, tags: ov.tags, boxes: ov.boxes,
-      drawables: drawables.length, orderMarkers: orders.list.length, cursor: (ctx.ai_cursor && ctx.ai_cursor.action) || null,
-      feed: ((ctx.activity || {}).items || []).length }) };
+      activity: (ov.data.marks || []).filter((m) => m.activity).length,
+      drawables: (ctx.registry && ctx.registry.objects || []).filter((o) => o && o.kind !== "order_marker").length,
+      orderMarkers: orders.list.length,
+      cursor: (ctx.ai_cursor && ctx.ai_cursor.action) || null,
+      feed: ((ctx.activity || {}).items || (ctx.activity || {}).events || []).length }) };
 })();

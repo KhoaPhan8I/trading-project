@@ -106,19 +106,31 @@
     return out.sort((a, b) => a.time - b.time);
   }
 
-  // ---------------------------------------------------------- Phase 7: AI cursor & action stream
-  // Where the AI cursor sits on the loaded window: the bar nearest the cursor time (clamped to the
-  // window) and the price being analysed, plus the stage/action for the label. null when there is no cursor.
+  // Registry object kinds -> eye-toggle layer. The registry is the source of truth for the objects the
+  // Agent drew; the legacy structure layers (zones, swings, events) are no longer drawn (one concept, one layer).
+  const REGISTRY_LAYER = {
+    order_block: "zones", fvg: "zones", liquidity_zone: "zones", price_zone: "zones", support_resistance: "zones", focus_region: "zones",
+    bos_choch: "events", trendline: "events", horizontal_line: "events",
+    entry_plan: "levels", signal_marker: "signals", liquidity_sweep: "signals", bias_marker: "signals",
+  };
+  const ZONE_KINDS = { order_block: 1, fvg: 1, liquidity_zone: 1, price_zone: 1, support_resistance: 1, focus_region: 1 };
+  const TERMINAL = ["mitigated", "expired", "cancelled", "consumed"];
+  const num = (v) => (v === null || v === undefined || v === "" || !isFinite(Number(v)) ? null : Number(v));
+
+  // Phase 7: where the AI cursor sits on the loaded window. Returns the bar index/price the Agent's
+  // current look refers to; null when there is no cursor, no price, or no bar in the window.
   function cursorAnchor(c, viewport) {
     const vp = viewport || {}, cur = vp.ai_cursor || (vp.viewport && vp.viewport.ai_cursor);
-    if (!cur) return null;
-    const bars = c.bars || [];
+    if (!cur || !c || !c.bars || !c.bars.length) return null;
+    const bars = c.bars;
     const t = pos(cur.t);
-    const i = t == null ? (bars.length ? bars.length - 1 : null) : barIndexAt(c, t);
+    if (t != null && t < bars[0].t) return null;
+    const i = t == null ? bars.length - 1 : barIndexAt(c, t);
     if (i == null) return null;
     const price = pos(cur.price);
+    if (price == null) return null;
     return {
-      time: bars[i].t + shift(c), idx: i, price,
+      time: bars[i].t + shift(c), idx: i, i, price,
       t: t != null ? t : bars[i].t,
       action: cur.action || null, label: cur.label || "", stage: cur.stage || null,
       confidence: cur.confidence == null ? null : Number(cur.confidence),
@@ -126,45 +138,152 @@
     };
   }
 
-  // Append-only merge of the /api/chart/activity feed: only events with seq > lastSeq, one copy each.
-  // state = { lastSeq, items } (the caller keeps the returned object); resp = the API response.
-  const ACTIVITY_MAX = 80;
-  function activityMerge(state, resp) {
-    const prev = state || { lastSeq: 0, items: [] };
-    let lastSeq = Number(prev.lastSeq) || 0;
-    const items = (prev.items || []).slice();
-    const seen = new Set(items.map((e) => e && e.seq));
-    const incoming = ((resp && resp.events) || []).slice().sort((a, b) => (a.seq || 0) - (b.seq || 0));
-    incoming.forEach((e) => {
-      const seq = Number(e && e.seq) || 0;
-      if (seq <= lastSeq || seen.has(seq)) return;
-      seen.add(seq); items.push(e); lastSeq = seq;
-    });
-    return { lastSeq, items: items.slice(-ACTIVITY_MAX) };
+  // Phase 6b D5: the AI cursor from GET /api/chart/viewport (same anchor, legacy field shape).
+  function aiCursor(c, payload) {
+    const outer = (payload && payload.viewport) || payload || {};
+    const cur = (payload && payload.ai_cursor) || outer.ai_cursor || null;
+    if (!cur || !c || !c.bars || !c.bars.length) return null;
+    const a = cursorAnchor(c, { viewport: outer, ai_cursor: cur });
+    if (!a) return null;
+    return { i: a.i, time: a.time, price: a.price, action: cur.action || "OBSERVING_ZONE", label: cur.label || "",
+      updated_at: cur.updated_at || null, symbol: outer.symbol || null, timeframe: outer.timeframe || null };
   }
-  const activityDeltaPath = (lastSeq) => "/api/chart/activity?since_seq=" + (Number(lastSeq) || 0) + "&limit=200";
+  // Short tag printed on the chart at the cursor: "AI · <action> · <label>", trimmed to 48 characters.
+  const aiCursorText = (cur) => cur ? ("AI · " + String(cur.action || "OBSERVING_ZONE") + (cur.label ? " · " + cur.label : "")).slice(0, 48) : "";
 
-  // Registry objects -> drawables on this chart: only the loaded symbol's objects, prices normalised low/high,
-  // epoch times kept (the chart converts to pixels). The order_marker kind is drawn by orderMarkers().
+  // One drawable per registry object of the shown symbol: {id, kind, symbol, timeframe, layer, label, bias,
+  // state, terminal, coords, times} plus Phase 7 flattened fields {t0, t1, low, high, price}. Every registry
+  // kind is drawn exactly once (order_marker by orderMarkers(), the rest by the primitive/markers below).
   function registryDrawables(c, objects) {
-    const sym = c.symbol, out = [];
+    const sym = c && c.symbol, out = [];
     (objects || []).forEach((o) => {
-      if (!o || o.symbol !== sym || !o.kind || o.kind === "order_marker") return;
-      const co = o.coords || {};
-      const p0 = Number(co.p0), p1 = Number(co.p1);
-      const lo = isFinite(p0) && isFinite(p1) ? Math.min(p0, p1) : null;
-      const hi = isFinite(p0) && isFinite(p1) ? Math.max(p0, p1) : null;
+      if (!o || o.symbol !== sym || !REGISTRY_LAYER[o.kind]) return;
+      const q = o.coords || {};
+      const t0 = num(q.t0), t1 = num(q.t1);
+      const p0 = num(q.p0), p1 = num(q.p1);
+      const lo = p0 != null && p1 != null ? Math.min(p0, p1) : null;
+      const hi = p0 != null && p1 != null ? Math.max(p0, p1) : null;
+      const times = t0 != null || t1 != null ? { t0: t0 == null ? null : t0 + shift(c), t1: t1 == null ? null : t1 + shift(c) } : null;
       out.push({
-        id: o.id, kind: o.kind, state: o.state || "active", bias: o.bias || null, label: o.label || "",
-        t0: pos(co.t0), t1: pos(co.t1), low: lo, high: hi, price: pos(co.price),
+        id: o.id, kind: o.kind, symbol: o.symbol, timeframe: o.timeframe, layer: REGISTRY_LAYER[o.kind],
+        label: o.label || "", bias: o.bias || "NEUTRAL", state: o.state || "active", terminal: TERMINAL.indexOf(o.state) >= 0,
+        coords: { t0, t1, p0, p1, price: num(q.price) }, times,
+        t0, t1, low: lo, high: hi, price: num(q.price),
         probability: o.probability == null ? null : Number(o.probability),
       });
     });
     return out;
   }
 
+  // Append-only merge of the /api/chart/activity feed: only events with seq > lastSeq, one copy each.
+  // Supports both the Phase 6b shape activityMerge(haveMap, events, lastSeq) -> new events array and the
+  // Phase 7 shape activityMerge(state, resp) -> {lastSeq, items, events, fresh, ...}.
+  const ACTIVITY_MAX = 80;
+  function activityMerge(a, b, c3) {
+    if (arguments.length >= 3 && c3 != null) {
+      const have = a || {}, floor = c3 == null ? 0 : Number(c3), out = [];
+      (b || []).forEach((e) => {
+        if (!e || e.seq == null || e.seq <= floor || have[e.seq]) return;
+        have[e.seq] = e;
+        out.push(e);
+      });
+      out.sort((x, y) => x.seq - y.seq);
+      return out;
+    }
+    const prev = a || { lastSeq: 0, items: [] };
+    let lastSeq = Number(prev.lastSeq) || 0;
+    const items = Array.isArray(prev.items) ? prev.items.slice() : [];
+    const seen = new Set(items.map((e) => e && e.seq));
+    const incoming = ((b && b.events) || []).slice().sort((x, y) => (x.seq || 0) - (y.seq || 0));
+    let fresh = [];
+    incoming.forEach((e) => {
+      const seq = Number(e && e.seq) || 0;
+      if (seq <= lastSeq || seen.has(seq)) return;
+      seen.add(seq); items.push(e); fresh.push(e); lastSeq = seq;
+    });
+    return { lastSeq, items: items.slice(-ACTIVITY_MAX), events: items.slice(-ACTIVITY_MAX), fresh, latest_seq: lastSeq,
+      added: fresh.length, latest_added: fresh.length ? fresh[fresh.length - 1].seq : null };
+  }
+  const activityDeltaPath = (lastSeq) => "/api/chart/activity?since_seq=" + (Number(lastSeq) || 0) + "&limit=200";
+
+  // Zone geometry in bar-index space, for the overlay primitive: {i0, i1, top, bottom}.
+  function registryBoxes(c, drawables, layers) {
+    const on = (k) => !layers || layers[k] !== false, out = [];
+    (drawables || []).forEach((d) => {
+      if (d.terminal || !ZONE_KINDS[d.kind] || !on(d.layer)) return;
+      const q = d.coords, top = q.p1, bottom = q.p0;
+      if (top == null || bottom == null || !(top > bottom)) return;
+      let i0 = 0, i1 = null;
+      if (d.times && d.times.t0 != null) {
+        const i = barIndexAt(c, d.times.t0 - shift(c));
+        if (i == null) return;
+        i0 = i;
+      }
+      if (d.times && d.times.t1 != null) {
+        const i = barIndexAt(c, d.times.t1 - shift(c));
+        if (i != null) i1 = i;
+      }
+      out.push({ id: d.id, kind: d.kind, bias: d.bias, label: d.label, i0, i1, top, bottom });
+    });
+    return out;
+  }
+
+  // Price-axis tags for registry horizontal lines and entry plans: [{id, price, color, text}].
+  function registryTags(c, drawables, layers) {
+    const on = (k) => !layers || layers[k] !== false, out = [];
+    (drawables || []).forEach((d) => {
+      if (d.terminal || !on(d.layer)) return;
+      const q = d.coords;
+      if (d.kind === "horizontal_line") {
+        const px = q.price != null ? q.price : q.p0;
+        if (px != null) out.push({ id: d.id, price: px, color: d.bias === "BULLISH" ? C.tp : d.bias === "BEARISH" ? C.sl : C.flat, text: d.label || "MỨC" });
+      } else if (d.kind === "entry_plan") {
+        const e = q.price != null ? q.price : q.p1;
+        if (e == null) return;
+        const side = /SELL/i.test(d.label || "") || d.bias === "BEARISH" ? "BÁN" : "MUA";
+        out.push({ id: d.id, price: e, color: d.bias === "BEARISH" ? C.sl : C.tp, text: d.label || `KẾ HOẠCH ${side}` });
+      }
+    });
+    return out;
+  }
+
+  // Series markers for the analysis marks (one per non-zone registry object with a time and a price).
+  function registryMarkers(c, drawables) {
+    const out = [];
+    (drawables || []).forEach((d) => {
+      if (ZONE_KINDS[d.kind]) return;
+      const p = d.coords.price != null ? d.coords.price : d.coords.p1 != null ? d.coords.p1 : d.coords.p0;
+      const t = d.times && (d.times.t1 != null ? d.times.t1 : d.times.t0);
+      if (t == null || p == null) return;
+      const bull = d.bias === "BULLISH", bear = d.bias === "BEARISH";
+      const kindColor = d.kind === "signal_marker" ? (bear ? C.sl : C.tp)
+        : d.kind === "entry_plan" ? C.entry
+        : d.kind === "liquidity_sweep" ? C.band
+        : d.kind === "bias_marker" ? (bull ? C.tp : bear ? C.sl : C.flat)
+        : bull ? C.tp : bear ? C.sl : C.flat;
+      let shape = "circle", position = "aboveBar";
+      if (d.kind === "signal_marker") { shape = /SELL/i.test(d.label || "") || bear ? "arrowDown" : "arrowUp"; position = shape === "arrowUp" ? "belowBar" : "aboveBar"; }
+      else if (d.kind === "entry_plan") { shape = "square"; position = "belowBar"; }
+      else if (d.kind === "bos_choch" && d.times && d.times.t0 != null && d.times.t1 != null) { shape = "square"; position = "aboveBar"; }
+      out.push({ time: t, position, shape, color: kindColor, text: d.label || d.kind, size: 0.8, terminal: d.terminal, id: d.id });
+    });
+    return out.sort((a, b) => a.time - b.time);
+  }
+
+  // Registry entry plans drawn as trade boxes.
+  function registryPlans(c, drawables, layers) {
+    const on = (k) => !layers || layers[k] !== false, out = [];
+    (drawables || []).forEach((d) => {
+      if (d.terminal || d.kind !== "entry_plan" || !on(d.layer)) return;
+      const q = d.coords, entry = q.price != null ? q.price : q.p1;
+      if (entry == null) return;
+      out.push({ id: d.id, side: /SELL/i.test(d.label || "") || d.bias === "BEARISH" ? "SELL" : "BUY",
+        entry: Number(entry), sl: q.p0, tp: q.p1, label: d.label || "" });
+    });
+    return out;
+  }
+
   // LIVE order markers (kind order_marker, the Agent's own magic): entry/SL/TP plus lifecycle status.
-  // Returns epoch-time anchors (t0) the chart turns into pixels; status: filled/active/closed/modified/rejected.
   function orderMarkers(c, objects, st) {
     const magic = appMagic(st || {}), out = [];
     (objects || []).forEach((o) => {
@@ -184,5 +303,7 @@
   }
 
   return { C, shift, time, candles, volume, line, atrBand, barIndexAt, barTimeAt, positions, pendingOrders, plan, tradeMarkers, appMagic,
-    cursorAnchor, activityMerge, activityDeltaPath, registryDrawables, orderMarkers, ACTIVITY_MAX };
+    REGISTRY_LAYER, registryDrawables, registryMarkers, registryBoxes, registryTags, registryPlans,
+    activityMerge, activityDeltaPath, ACTIVITY_MAX, aiCursor, aiCursorText, cursorAnchor, orderMarkers };
+
 });

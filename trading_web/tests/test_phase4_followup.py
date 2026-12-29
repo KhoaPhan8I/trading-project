@@ -568,7 +568,7 @@ class LiveWordingAndViewOnlyTests(unittest.TestCase):
         self.assertEqual(used - view_only, set())
         viewer_get = {"/api/state", "/api/candles", "/api/stream", "/api/council/status", "/api/systems", "/api/journal",
                       "/api/journal.csv", "/api/evolution", "/api/live/auto", "/api/chart/viewport",
-                      "/api/chart/objects", "/api/chart/activity"}
+                      "/api/chart/objects", "/api/chart/activity", "/api/control/status"}
         calls = (set(re.findall(r'api\([`"](/api/[a-z_/]+)', self.js))
                  | set(re.findall(r'EventSource\([`"](/api/[a-z_/]+)', self.js))
                  | set(re.findall(r'href="(/api/[a-z_./]+)"', self.html)))
@@ -580,8 +580,43 @@ class LiveWordingAndViewOnlyTests(unittest.TestCase):
             self.assertNotIn(gone, self.js)
         self.assertIn('id="ws-symbol"', self.html)
         self.assertIn('id="ws-timeframe"', self.html)
+        self.assertNotIn("BTCUSDc", self.html)   # gold-only SuperChart: no other instrument in the page
+        self.assertNotIn("method:", self.js)
         self.assertNotIn("XMLHttpRequest", self.js)
         self.assertNotIn("sendBeacon", self.js)
+
+    def test_phase6b_d7_legend_and_attribution_lane(self):
+        """D7: the price-pane legend is compact (two rows of five, tight rows) and stays clear of the attribution
+        logo, which is kept visible in the bottom-right corner (free of the legend and the pane text)."""
+        css, html, sc = (open(os.path.join(ROOT, "trading_web", "static", n), encoding="utf-8").read()
+                         for n in ("styles.css", "index.html", "superchart.js"))
+        self.assertNotIn("attributionLogo: false", sc)   # the licence logo stays visible (vendor inserts it)
+        self.assertIn("attributionLogo: true", sc)
+        self.assertIn("a#tv-attr-logo { left: auto !important; right: 12px !important; bottom: 4px !important; }", css)
+        self.assertIn(".sc-rows { display: grid; grid-template-columns: repeat(5, max-content); column-gap: 16px; row-gap: 0; }", css)
+        self.assertIn(".sc-title { height: 20px; }", css)
+        self.assertIn(".sc-row, .sc-regime { height: 14px; line-height: 14px; font-size: 11px; gap: 4px; }", css)
+        self.assertIn(".sc-activity { position: fixed; right: 22px; bottom: 8px;", css)
+        self.assertIn("function placeActivity()", sc)
+        self.assertIn("placeActivity();", sc)
+        self.assertIn("sc-rows", css + html + sc)       # the legend rows are unchanged, only tightened by CSS
+        self.assertEqual(sc.count("function layout()"), 1)
+
+    def test_phase6b_activity_feed_and_ai_cursor_are_wired(self):
+        """D4/D5: the page polls activity/control read-only and draws the AI cursor itself (not only the API)."""
+        js, sc = self.js, self.sc
+        self.assertIn("/api/chart/activity?since_seq=", js)
+        self.assertIn("ChartModel.activityMerge(", js)
+        self.assertIn("LOOP_STAGE", js)
+        self.assertIn("setInterval(fetchActivity, 2000)", js)
+        self.assertIn("setInterval(fetchControl, 2000)", js)
+        self.assertIn('id="sc-activity-list"', self.html)
+        self.assertIn('id="sc-loop"', self.html)
+        # the cursor is drawn in the chart and toggleable, on the same viewport object the poll fills
+        self.assertIn("M.aiCursor(c, ctx.viewport", sc)
+        self.assertIn("aiCursorText(", sc)
+        self.assertIn('row("ai"', sc)
+        self.assertIn('if (d.ai && on("ai"))', sc)
 
     def test_evolution_polish_score_sentinel_and_processed_wording(self):
         js = self.js

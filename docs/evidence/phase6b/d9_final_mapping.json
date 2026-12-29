@@ -1,0 +1,55 @@
+{
+ "captured_at": "2026-12-29T13:01:35+0700",
+ "port": 31647,
+ "mode": "PAPER",
+ "api_last_bar": {
+  "t": 1798524000,
+  "o": 3599.193,
+  "h": 3601.028,
+  "l": 3598.919,
+  "c": 3600.0,
+  "v": 670.53
+ },
+ "api_source": "DEMO",
+ "api_as_of": "2026-12-29T06:01:35+00:00",
+ "page": {
+  "vp": [
+   1600,
+   900,
+   1
+  ],
+  "ohlc": "O3599.193 H3601.028 L3598.919 C3600.000 +0.02% KL671",
+  "ws": "XAUUSDc",
+  "tf": "M5",
+  "loop": "VÒNG LẶP RUNNING",
+  "asOf": "DEMODỮ LIỆU MÔ PHỎNG — KHÔNG PHẢI GIÁ THẬT",
+  "legend": [
+   "EMA203623.731",
+   "EMA503635.651",
+   "ATR148.174",
+   "ADX1432.95",
+   "VÙNG44",
+   "CẤU TRÚC12",
+   "KẾ HOẠCH—",
+   "VỊ THẾ0",
+   "GIAO DỊCH0",
+   "AIOBSERVING ZONE"
+  ],
+  "draws": 220,
+  "zones": 10,
+  "marks": 37,
+  "ai": {
+   "i": 130,
+   "price": 3601.284,
+   "action": "OBSERVING_ZONE"
+  },
+  "activity": 0,
+  "feed": 20
+ },
+ "match": {
+  "o": true,
+  "h": true,
+  "l": true,
+  "c": true
+ }
+}
