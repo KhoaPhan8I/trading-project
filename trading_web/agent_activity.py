@@ -1360,7 +1360,7 @@ class AgentChartController:
         closed_bars = structure._norm_bars(bars)
         decision_id = str(verdict["id"]) if (isinstance(verdict, dict) and verdict.get("id")) else None
 
-        with self._lock:
+        with self._lock, self.registry.batch():
             prev_sym = self.viewport.symbol
             prev_tf = self.viewport.timeframe
             prev_bias = self.viewport.bias

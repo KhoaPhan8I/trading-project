@@ -1,0 +1,86 @@
+{
+  "default_symbol": "XAUUSDc",
+  "watchlist": ["XAUUSDc"],
+  "auto_cycle": {
+    "enabled": true,
+    "interval_sec": 45,
+    "symbols": ["XAUUSDc"],
+    "auto_execute": true
+  },
+  "council": {
+    "quant_fallback_enabled": true,
+    "min_hold_sec_before_flip": 180
+  },
+  "fcc_request_timeout_sec": 20.0,
+  "fcc_max_tokens": 1600,
+  "model_cooldown_sec": 15.0,
+  "models": {
+    "analyst": [
+      "anthropic/kilo/kilo-auto/free",
+      "anthropic/kilo/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+      "anthropic/kilo/nvidia/nemotron-3.5-super-vl:free",
+      "anthropic/kilo/nvidia/nemotron-3.5-lightning:free",
+      "anthropic/opencode_zen/deepseek-v4.1-flash-free"
+    ],
+    "judge": [
+      "anthropic/kilo/kilo-auto/free",
+      "anthropic/kilo/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+      "anthropic/kilo/nvidia/nemotron-3.5-super-vl:free",
+      "anthropic/kilo/nvidia/nemotron-3.5-lightning:free",
+      "anthropic/opencode_zen/deepseek-v4.1-flash-free"
+    ],
+    "risk": [
+      "anthropic/kilo/kilo-auto/free",
+      "anthropic/kilo/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+      "anthropic/kilo/nvidia/nemotron-3.5-super-vl:free",
+      "anthropic/kilo/nvidia/nemotron-3.5-lightning:free",
+      "anthropic/opencode_zen/deepseek-v4.1-flash-free"
+    ]
+  },
+  "risk": {
+    "max_risk_pct": 12.0,
+    "hard_max_risk_pct": 20.0,
+    "daily_loss_stop_pct": 35.0,
+    "max_positions": 2,
+    "max_spread_points": 350,
+    "max_daily_trades": 25,
+    "min_confidence": 0.58,
+    "max_uncertainty": 0.55,
+    "min_rr": 2.0,
+    "min_sl_atr": 0.85,
+    "max_sl_atr": 2.5,
+    "max_entry_atr": 1.5,
+    "max_lot": 3.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "fallback_lot": 0.15,
+    "default_rr": 2.5,
+    "default_sl_atr": 1.15
+  },
+  "live": {
+    "symbol_whitelist": ["XAUUSDc"],
+    "magic": 20261224,
+    "min_target_lot": 0.15,
+    "max_volume": 3.0,
+    "max_risk_pct": 12.0,
+    "hard_max_risk_pct": 20.0,
+    "daily_loss_stop_pct": 35.0,
+    "min_account_equity_usc": 100.0,
+    "target_equity_usc": 15250.0,
+    "max_positions": 2,
+    "max_positions_per_symbol": 2,
+    "max_spread_points": 350,
+    "max_spread_points_by_symbol": { "XAUUSDc": 350 },
+    "max_daily_trades": 25,
+    "max_consecutive_losses": 4,
+    "max_errors": 5,
+    "order_retry_cooldown_sec": 30.0,
+    "trailing_be_r": 1.0,
+    "trailing_start_r": 1.8,
+    "trailing_atr_mult": 1.0,
+    "auto_arm_ttl_sec": 604800
+  },
+  "safety": {
+    "live_execution_enabled": true
+  }
+}

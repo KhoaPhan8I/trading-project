@@ -15,6 +15,7 @@ import threading
 import time
 import uuid
 from datetime import datetime, timezone
+from contextlib import contextmanager
 from typing import Any, Callable, Dict, Iterable, List, Optional, Sequence, Tuple
 
 from . import structure
@@ -54,7 +55,7 @@ _EPOCH_CUTOFF = 100_000_000.0  # distinguishes real Unix epochs (>=1973) from sm
 
 
 def _iso(ts: float) -> str:
-    return datetime.fromtimestamp(float(ts), tz=timezone.utc).isoformat(timespec="seconds")
+    return datetime.fromtimestamp(float(ts), tz=timezone.utc).isoformat(timespec="microseconds")
 
 
 def _parse_ts(value: Any) -> Optional[float]:
@@ -197,6 +198,8 @@ class ChartObjectRegistry:
         self._objects: Dict[str, Dict[str, Any]] = {}
         self._order: List[str] = []
         self._dedup_index: Dict[Tuple[str, str, str, str], str] = {}
+        self._batch_depth = 0
+        self._dirty = False
         os.makedirs(self.state_dir, exist_ok=True)
         self.reload()
 
@@ -238,7 +241,23 @@ class ChartObjectRegistry:
                 self._dedup_index[dkey] = oid
             self._prune_locked()
 
+    @contextmanager
+    def batch(self):
+        with self._lock:
+            self._batch_depth += 1
+        try:
+            yield self
+        finally:
+            with self._lock:
+                self._batch_depth = max(0, self._batch_depth - 1)
+                if self._batch_depth == 0 and self._dirty:
+                    self._dirty = False
+                    self._save_locked()
+
     def _save_locked(self) -> None:
+        if self._batch_depth > 0:
+            self._dirty = True
+            return
         payload = {
             "schema_version": 1,
             "updated_at": _iso(self.clock()),

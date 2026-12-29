@@ -15,7 +15,7 @@ import uuid
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Set, Tuple
 
-from . import structure
+from . import live_auto, structure
 from .chart_registry import _parse_ts
 from .onchart_bridge import council, schema
 from .trade_ledger import DEFAULT_MAGIC, TradeStatus
@@ -550,6 +550,29 @@ class AgentLoop:
             return self._close(ctx, [t for t in trades if t], origin="strategy", reason=STRUCTURE_EXIT_REASON,
                                note="cấu trúc đảo chiều — giả thuyết vô hiệu, đã đóng vị thế PAPER",
                                meta={"rule": "structure_invalidation", "invalidated_by": invalid})
+        if action in ("BUY", "SELL") and not (verdict.get("risk") or {}).get("veto"):
+            symbol = str(verdict.get("symbol") or "")
+            opposite = [p for p in positions if str(p.get("symbol") or "") == symbol
+                        and str(p.get("side") or "").upper() in ("BUY", "SELL")
+                        and str(p.get("side") or "").upper() != action]
+            flippable = []
+            for p in opposite:
+                ok_flip, _why = live_auto.can_flip_opposite_position(p, verdict, app.clock(), app.cfg)
+                if ok_flip:
+                    flippable.append(p)
+            if flippable:
+                closed_trades = []
+                for p in flippable:
+                    t, _err = app.paper.close_position(p["id"], ctx["quotes"], reason="COUNCIL_FLIP")
+                    if t:
+                        closed_trades.append(t)
+                if closed_trades:
+                    return self._close(
+                        ctx, closed_trades, origin="council", reason="COUNCIL_FLIP",
+                        meta={"rule": "confirmed_opposite_flip", "new_action": action,
+                              "confidence": verdict.get("confidence"), "uncertainty": verdict.get("uncertainty")},
+                        note=f"hội đồng đảo chiều {action} có xác nhận — đã đóng {len(closed_trades)} vị thế PAPER",
+                    )
         if action == "HOLD":
             # A council HOLD keeps the position; only the broker's SL/TP or a rule above ends it.
             ex["note"] = "hội đồng HOLD — giữ vị thế PAPER"

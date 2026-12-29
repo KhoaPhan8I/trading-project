@@ -499,6 +499,7 @@ def main(argv: Optional[list] = None) -> int:
     parser.add_argument("--host", default=None)
     parser.add_argument("--port", type=int, default=None)
     parser.add_argument("--config", default=None)
+    parser.add_argument("--profile", default=None, help="profile overlay (e.g. xauusd_x10_live or path to JSON)")
     parser.add_argument("--state-dir", default=None)
     parser.add_argument("--source", choices=["auto", "demo"], default=None,
                         help="auto = MT5 nếu có, fallback feed snapshot/DEMO; demo = luôn DEMO")
@@ -506,7 +507,7 @@ def main(argv: Optional[list] = None) -> int:
     parser.add_argument("--open", action="store_true", help="mở trình duyệt sau khi server khởi động")
     args = parser.parse_args(argv)
 
-    cfg = load_config(args.config)
+    cfg = load_config(args.config, profile=args.profile)
     if args.host:
         cfg["host"] = args.host
     if args.port:

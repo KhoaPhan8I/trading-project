@@ -63,7 +63,8 @@ OPEN_STATES = (TradeStatus.POSITION_OPEN, TradeStatus.POSITION_MODIFIED, TradeSt
 FEATURE_KEYS = ("confidence", "uncertainty", "rr", "vote_alignment", "regime", "sl_atr", "symbol")
 EXIT_REASON_VI = {
     "SL_HIT": "Chạm Stop Loss", "TP_HIT": "Chạm Take Profit", "MANUAL_CLOSE": "Đóng thủ công",
-    "COUNCIL_CLOSE": "Hội đồng ra lệnh CLOSE", "COUNCIL_HOLD": "Hội đồng khuyến nghị HOLD — đóng an toàn",
+    "COUNCIL_CLOSE": "Hội đồng ra lệnh CLOSE", "COUNCIL_FLIP": "Hội đồng đảo chiều có xác nhận",
+    "COUNCIL_HOLD": "Hội đồng khuyến nghị HOLD — đóng an toàn",
     "STRUCTURE_INVALIDATION": "Cấu trúc đảo chiều — giả thuyết vô hiệu",
     "RISK_DAILY_LOSS_STOP": "Risk gate — chạm giới hạn lỗ trong ngày",
     "RISK_MAX_DRAWDOWN": "Risk gate — chạm giới hạn drawdown",
@@ -377,10 +378,26 @@ class PaperBroker:
                     return None, "SELL requires tp < entry"
             did = payload.get("decision_id") or (decision or {}).get("id")
             risk = (decision or {}).get("risk") or {}
+            votes = (decision or {}).get("votes") if isinstance((decision or {}).get("votes"), dict) else {}
+            rr_val = risk.get("rr")
+            if decision and (rr_val is None or _f(rr_val, 0.0) <= 0) and entry > 0 and sl > 0 and tp > 0 and abs(entry - sl) > 0:
+                rr_val = round(abs(tp - entry) / abs(entry - sl), 4)
+            align_val = votes.get("agent_alignment")
+            if align_val is None and votes:
+                bull = _f(votes.get("bull"), 0.0)
+                bear = _f(votes.get("bear"), 0.0)
+                align_val = round((bull - bear) if side == "BUY" else (bear - bull), 4)
+            sl_atr_val = risk.get("sl_atr")
+            if sl_atr_val is None:
+                atr_v = _f(risk.get("atr"), 0.0)
+                sl_dist_v = _f(risk.get("sl_distance"), 0.0)
+                if atr_v > 0 and sl_dist_v > 0:
+                    sl_atr_val = round(sl_dist_v / atr_v, 4)
             feats = {
                 "confidence": (decision or {}).get("confidence"), "uncertainty": (decision or {}).get("uncertainty"),
-                "rr": risk.get("rr"), "risk_pct": risk.get("risk_pct", (decision or {}).get("risk_pct")),
-                "regime": (decision or {}).get("regime"),
+                "rr": rr_val, "vote_alignment": align_val, "sl_atr": sl_atr_val,
+                "risk_pct": risk.get("risk_pct", (decision or {}).get("risk_pct")),
+                "regime": (decision or {}).get("regime"), "symbol": symbol,
                 "source": str(payload.get("source") or "MANUAL"), "decision_id": did,
                 "note": str(payload.get("note") or "")[:160],
                 **{k: v for k, v in (payload.get("features") or {}).items() if v is not None},
@@ -556,7 +573,9 @@ class PaperBroker:
             "opened_at": _iso(opened_ts), "opened_ts": opened_ts,
             "closed_at": _iso(rec.updated_ts), "closed_ts": rec.updated_ts,
             "decision_id": rec.decision_id, "source": feats.get("source") or "PAPER",
-            "confidence": feats.get("confidence"), "regime": feats.get("regime"),
+            "confidence": feats.get("confidence"), "uncertainty": feats.get("uncertainty"),
+            "rr": feats.get("rr"), "vote_alignment": feats.get("vote_alignment"),
+            "regime": feats.get("regime"), "sl_atr": feats.get("sl_atr"),
             "features": _feature_block(feats), "risk_amount": risk,
             "source_mode": rec.source_mode, "is_simulated": rec.is_simulated,
         }

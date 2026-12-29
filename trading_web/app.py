@@ -31,7 +31,7 @@ from .onchart_bridge.skills_loader import SkillLoader
 from .paper import PaperBroker
 
 APP_NAME = "AGI Trading Terminal"
-APP_VERSION = "2.1.0"
+APP_VERSION = "3.0.0"
 _MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
 AUTO_MIN_INTERVAL = 30
 AUTO_MAX_INTERVAL = 600
@@ -69,10 +69,35 @@ def _deep_merge(base: Dict[str, Any], override: Dict[str, Any]) -> Dict[str, Any
     return out
 
 
-def load_config(path: Optional[str] = None, overrides: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+def load_profile(profile: str) -> Dict[str, Any]:
+    """Load a named profile overlay from ``trading_web/profiles/<name>.json`` or a file path."""
+    raw = str(profile or "").strip()
+    if not raw:
+        return {}
+    candidates = [raw]
+    if not raw.lower().endswith(".json"):
+        candidates.append(os.path.join(_MODULE_DIR, "profiles", raw + ".json"))
+    else:
+        candidates.append(os.path.join(_MODULE_DIR, "profiles", os.path.basename(raw)))
+    for path in candidates:
+        if os.path.isfile(path):
+            with open(path, "r", encoding="utf-8") as fh:
+                data = json.load(fh)
+            if not isinstance(data, dict):
+                raise ValueError(f"profile must be a JSON object: {path}")
+            return data
+    raise FileNotFoundError(f"trading_web profile not found: {raw}")
+
+
+def load_config(path: Optional[str] = None, overrides: Optional[Dict[str, Any]] = None,
+                profile: Optional[str] = None) -> Dict[str, Any]:
     cfg_path = path or os.environ.get("TRADING_WEB_CONFIG") or os.path.join(_MODULE_DIR, "config.json")
     with open(cfg_path, "r", encoding="utf-8") as fh:
         cfg = json.load(fh)
+    prof_name = profile if profile is not None else os.environ.get("TRADING_WEB_PROFILE")
+    if prof_name:
+        cfg = _deep_merge(cfg, load_profile(prof_name))
+        cfg["_profile"] = str(prof_name)
     env_map = {
         "TRADING_WEB_HOST": ("host", str),
         "TRADING_WEB_PORT": ("port", int),
@@ -136,8 +161,8 @@ class TradingWebApp:
             base_url=cfg.get("fcc_base_url", "http://127.0.0.1:8082"),
             api_key=cfg.get("fcc_api_key", "test"),
             health_timeout=float(cfg.get("fcc_health_timeout_sec", 2.0)),
-            request_timeout=float(cfg.get("fcc_request_timeout_sec", 25.0)),
-            cooldown_sec=float(cfg.get("model_cooldown_sec", 60.0)),
+            request_timeout=float(cfg.get("fcc_request_timeout_sec", 20.0)),
+            cooldown_sec=float(cfg.get("model_cooldown_sec", 15.0)),
         )
         self.paper = PaperBroker(os.path.join(self.state_dir, "paper.json"), cfg, clock=clock)
 
@@ -146,6 +171,9 @@ class TradingWebApp:
         self.live_confirm_phrase = str(safety.get("live_confirm_phrase", "LIVE READ-ONLY"))
         self.live_execution_phrase = str(safety.get("live_execution_confirm_phrase", "XAC NHAN LIVE"))
         self.live_cfg = dict(cfg.get("live") or {})
+        if "symbol_whitelist" not in self.live_cfg or self.live_cfg.get("symbol_whitelist") is None:
+            self.live_cfg["symbol_whitelist"] = [self.watched["symbol"]]
+        self._sl_modify_ts: Dict[str, float] = {}
         self.mode = "PAPER"  # PAPER is always the default; LIVE requires double confirm.
         self.live_broker = broker if broker is not None else LiveBroker(
             cfg, python_finder=(self.market.find_mt5_python if hasattr(self.market, "find_mt5_python") else None),
@@ -172,10 +200,13 @@ class TradingWebApp:
             pass
 
         acfg = cfg.get("auto_cycle") or {}
+        raw_ac_syms = acfg.get("symbols")
+        ac_syms = ([self.watched["symbol"]] if raw_ac_syms is None
+                   else [str(s) for s in raw_ac_syms if str(s) in self.symbols])
         self.auto_cycle = {
             "enabled": bool(acfg.get("enabled", False)),
             "interval_sec": max(AUTO_MIN_INTERVAL, min(AUTO_MAX_INTERVAL, int(acfg.get("interval_sec", 60) or 60))),
-            "symbols": [str(s) for s in (acfg.get("symbols") or []) if str(s) in self.symbols],
+            "symbols": ac_syms,
             "auto_execute": bool(acfg.get("auto_execute", True)),
             "next_cycle_at": None,
             "last_cycle_at": None,
@@ -535,11 +566,16 @@ class TradingWebApp:
         overrides = (self.cfg.get("risk_by_symbol") or {}).get(symbol) or {}
         out.update(overrides)
         # Phase 4: active evolution genome overrides the risk/council thresholds
-        # for BOTH PAPER and LIVE (bounded 0.25..1.0% risk, hard cap ≤ 1%).
+        # for BOTH PAPER and LIVE (bounded 0.25..1.0% risk unless profile sets hard_max_risk_pct > 1.0).
         evo = getattr(self, "evolution", None)
         if evo is not None:
             try:
-                out.update(evo.risk_overrides())
+                evo_ov = dict(evo.risk_overrides())
+                base_hard = float((self.cfg.get("risk") or {}).get("hard_max_risk_pct", 1.0) or 1.0)
+                if base_hard > 1.0 + 1e-9:
+                    evo_ov.pop("max_risk_pct", None)
+                    evo_ov.pop("risk_pct", None)
+                out.update(evo_ov)
             except Exception:  # noqa: BLE001
                 pass
         return out
@@ -721,8 +757,22 @@ class TradingWebApp:
             except Exception:  # noqa: BLE001
                 feats = {}
         if not feats:
-            feats = {k: trade.get(k) for k in ("confidence", "regime") if trade.get(k) is not None}
+            feats = {k: trade.get(k) for k in ("confidence", "uncertainty", "rr", "vote_alignment", "regime", "sl_atr")
+                     if trade.get(k) is not None}
         feats = {**feats}
+        for k in ("confidence", "uncertainty", "rr", "vote_alignment", "regime", "sl_atr"):
+            if feats.get(k) is None and trade.get(k) is not None:
+                feats[k] = trade.get(k)
+        if (any(feats.get(k) is not None for k in ("confidence", "uncertainty"))
+                and (feats.get("rr") is None or float(feats.get("rr") or 0.0) <= 0)):
+            try:
+                entry = float(trade.get("entry") or 0.0)
+                sl = float(trade.get("sl") or 0.0)
+                tp = float(trade.get("tp") or 0.0)
+                if entry > 0 and sl > 0 and tp > 0 and abs(entry - sl) > 0:
+                    feats["rr"] = round(abs(tp - entry) / abs(entry - sl), 4)
+            except (TypeError, ValueError):
+                pass
         if feats and feats.get("symbol") is None:
             feats["symbol"] = trade.get("symbol")
         if feats and feats.get("regime") is None:
@@ -838,6 +888,11 @@ class TradingWebApp:
         quotes = self._paper_quotes()
         quotes.setdefault(symbol, md)
         self._deliver_paper_closes(self.paper.mark(quotes), timeframe)
+        if self.live_execution_enabled and self.mode == "LIVE" and self._live_perf.get("open"):
+            try:
+                self.manage_open_positions(md_by_symbol={symbol: md}, now=self.clock())
+            except Exception:  # noqa: BLE001
+                pass
         pv = self.paper.view(quotes)
         latest = self._latest.get(self._key(symbol, timeframe))
         levels, markers = self._levels_and_markers(symbol, timeframe, md, pv, latest)
@@ -1236,6 +1291,215 @@ class TradingWebApp:
         with self._live_auto_lock:
             return copy.deepcopy(self._live_auto_state)
 
+    def _should_isolate_magic_pnl(self, all_positions: Optional[List[Dict[str, Any]]] = None) -> bool:
+        """True when daily loss stop must isolate AGI's own magic P&L from shared-account EAs."""
+        if bool(self.live_cfg.get("isolate_magic_pnl", False)):
+            return True
+        if float(self.live_cfg.get("min_target_lot") or 0.0) > 0:
+            return True
+        if float(self.live_cfg.get("target_equity_usc") or 0.0) > 0:
+            return True
+        magic = self._live_auto_magic()
+        for p in all_positions or []:
+            if not isinstance(p, dict):
+                continue
+            try:
+                if int(float(p.get("magic") or 0)) != magic:
+                    return True
+            except (TypeError, ValueError):
+                return True
+        return False
+
+    def _own_positions_from_list(self, positions: Optional[List[Dict[str, Any]]]) -> List[Dict[str, Any]]:
+        magic = self._live_auto_magic()
+        out: List[Dict[str, Any]] = []
+        for p in positions or []:
+            if not isinstance(p, dict):
+                continue
+            try:
+                if int(float(p.get("magic") or 0)) == magic:
+                    out.append(p)
+            except (TypeError, ValueError):
+                continue
+        return out
+
+    def _check_live_target_lock(self, account: Dict[str, Any], own_positions: List[Dict[str, Any]],
+                                now: Optional[float] = None) -> bool:
+        """Auto-disarm and persist target_locked when equity >= target_equity_usc and no own position is open."""
+        now = self.clock() if now is None else float(now)
+        try:
+            target_eq = float(self.live_cfg.get("target_equity_usc") or 0.0)
+        except (TypeError, ValueError):
+            target_eq = 0.0
+        with self._live_auto_lock:
+            st = self._live_auto_state
+            if st.get("target_locked"):
+                return True
+        if target_eq <= 0:
+            return False
+        equity = float((account or {}).get("equity") or (account or {}).get("balance") or 0.0)
+        if equity < target_eq or len(own_positions or []) > 0:
+            return False
+        with self._live_auto_lock:
+            st = self._live_auto_state
+            if st.get("target_locked"):
+                return True
+            st.update({
+                "armed": False,
+                "target_locked": True,
+                "target_reached_at": live_auto.iso_utc(now),
+                "target_reached_equity": round(equity, 4),
+                "updated_at": live_auto.iso_utc(now),
+            })
+            self._persist_live_auto_state()
+        self.live_audit.append("live_auto_target_reached", {
+            "target_equity_usc": target_eq, "equity": round(equity, 4),
+            "magic": self._live_auto_magic(), "auto_disarmed": True,
+        })
+        try:
+            self.memory.record_event(
+                "warn",
+                f"ĐẠT MỤC TIÊU x10: equity={equity:.2f} >= {target_eq:.2f} USC — tự động disarm & khoá LIVE AUTO",
+                self.watched["symbol"],
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            self.chart_controller.emit_stage(
+                "tgt_" + uuid.uuid4().hex[:8], "MONITOR", "target_reached",
+                symbol=self.watched["symbol"], timeframe=self.watched["timeframe"],
+                label=f"Target reached {equity:.2f} >= {target_eq:.2f} USC — LIVE AUTO locked",
+                meta={"equity": round(equity, 4), "target_equity_usc": target_eq, "target_locked": True},
+            )
+        except Exception:  # noqa: BLE001
+            pass
+        self._log("warn", f"LIVE AUTO TARGET REACHED equity={equity:.2f} >= {target_eq:.2f} — target_locked=True")
+        return True
+
+    def manage_open_positions(self, snap: Optional[Dict[str, Any]] = None,
+                              md_by_symbol: Optional[Dict[str, Dict[str, Any]]] = None,
+                              now: Optional[float] = None) -> List[Dict[str, Any]]:
+        """Broker-side Breakeven (+1.0R) & ATR trailing stop (+1.8R), strictly own magic on XAUUSDc."""
+        now = self.clock() if now is None else float(now)
+        if not (self.live_execution_enabled and self.mode == "LIVE"):
+            return []
+        if not hasattr(self.live_broker, "modify_position_sltp"):
+            return []
+        if snap is None:
+            try:
+                snap = self.live_broker.snapshot(force=False)
+            except Exception:  # noqa: BLE001
+                return []
+        if not isinstance(snap, dict) or not snap.get("ok"):
+            return []
+        magic = self._live_auto_magic()
+        quotes = snap.get("quotes") or {}
+        own_positions = self._own_positions_from_list(snap.get("positions") or [])
+        if not own_positions:
+            return []
+        cooldown = max(15.0, float(self.live_cfg.get("modify_cooldown_sec", 15.0) or 15.0))
+        be_r = float(self.live_cfg.get("trailing_be_r", 1.0) or 1.0)
+        start_r = float(self.live_cfg.get("trailing_start_r", 1.8) or 1.8)
+        atr_mult = float(self.live_cfg.get("trailing_atr_mult", 1.0) or 1.0)
+        be_buf = float(self.live_cfg.get("trailing_be_atr_buffer", 0.15) or 0.15)
+        actions: List[Dict[str, Any]] = []
+        for pos in own_positions:
+            sym = str(pos.get("symbol") or "").strip()
+            if sym != "XAUUSDc":
+                continue
+            try:
+                pos_magic = int(float(pos.get("magic") or 0))
+                ticket = int(pos.get("ticket") or 0)
+            except (TypeError, ValueError):
+                continue
+            if pos_magic != magic or ticket <= 0:
+                continue
+            last_mod = float(self._sl_modify_ts.get(str(ticket), 0.0) or 0.0)
+            if last_mod and (now - last_mod) < cooldown:
+                continue
+            side = str(pos.get("side") or "").strip().upper()
+            entry = float(pos.get("entry") or pos.get("price_open") or 0.0)
+            cur_sl = float(pos.get("sl") or 0.0)
+            cur_tp = float(pos.get("tp") or 0.0)
+            q = quotes.get(sym) or {}
+            scfg = self.symbols.get(sym) or {}
+            point = float(q.get("point") or scfg.get("point") or 0.001)
+            digits = int(q.get("digits") or scfg.get("digits") or 3)
+            stops_level = int(q.get("stops_level") or 0)
+            spread_points = float(q.get("spread_points") or 0.0)
+            bid = float(q.get("bid") or 0.0)
+            ask = float(q.get("ask") or 0.0)
+            cur_px = (bid if side == "BUY" else ask) or float(pos.get("price") or pos.get("price_current") or 0.0)
+            if entry <= 0 or cur_px <= 0:
+                continue
+            md = (md_by_symbol or {}).get(sym)
+            if md is None:
+                try:
+                    md = self.market.get_market(sym, self.watched["timeframe"], 120, source="auto")
+                except Exception:  # noqa: BLE001
+                    md = None
+            atr = float(((md or {}).get("indicators") or {}).get("atr14") or 0.0)
+            if atr <= 0:
+                continue
+            tracked = None
+            with self._live_auto_lock:
+                for tr in self._live_perf.get("open") or []:
+                    try:
+                        if int(tr.get("ticket")) == ticket:
+                            tracked = tr
+                            break
+                    except (TypeError, ValueError):
+                        continue
+            init_dist = 0.0
+            if tracked is not None:
+                init_dist = float(tracked.get("initial_risk_dist") or 0.0)
+                if init_dist <= 0 and float(tracked.get("initial_sl") or 0.0) > 0:
+                    init_dist = abs(entry - float(tracked.get("initial_sl") or 0.0))
+            if init_dist <= 0 and cur_sl > 0:
+                if (side == "BUY" and cur_sl < entry) or (side == "SELL" and cur_sl > entry):
+                    init_dist = abs(entry - cur_sl)
+            if init_dist <= 0:
+                init_dist = atr * float((self.cfg.get("risk") or {}).get("default_sl_atr", 1.15) or 1.15)
+            plan = live_auto.compute_trailing_sl(
+                side=side, entry=entry, current_sl=cur_sl, current_tp=cur_tp,
+                current_price=cur_px, initial_risk_dist=init_dist, atr=atr,
+                point=point, digits=digits, stops_level=stops_level, spread_points=spread_points,
+                trailing_be_r=be_r, trailing_start_r=start_r, trailing_atr_mult=atr_mult, be_atr_buffer=be_buf,
+            )
+            if not plan.get("should_modify"):
+                continue
+            new_sl = float(plan["new_sl"])
+            res = self.live_broker.modify_position_sltp(ticket, sl=new_sl, tp=cur_tp, symbol=sym, magic=magic)
+            if res.get("ok"):
+                self._sl_modify_ts[str(ticket)] = now
+                if tracked is not None:
+                    with self._live_auto_lock:
+                        if not tracked.get("initial_sl") and cur_sl > 0:
+                            tracked["initial_sl"] = cur_sl
+                        if not tracked.get("initial_risk_dist"):
+                            tracked["initial_risk_dist"] = round(init_dist, 6)
+                        tracked["sl"] = new_sl
+                        self._persist_live_perf(now)
+                audit_data = {
+                    "ticket": ticket, "symbol": sym, "side": side, "magic": magic,
+                    "stage": plan.get("stage"), "unrealized_r": plan.get("unrealized_r"),
+                    "old_sl": cur_sl, "new_sl": new_sl, "tp": cur_tp, "atr": round(atr, 6),
+                    "entry": entry, "current_price": cur_px,
+                }
+                self.live_audit.append("live_sl_trailed", audit_data)
+                try:
+                    marker = self.chart_controller.live_marker_for_ticket(ticket)
+                    oid = marker["id"] if isinstance(marker, dict) else None
+                    self.chart_controller.notify_sl_tp_modified(
+                        sl=new_sl, tp=cur_tp, symbol=sym, timeframe=self.watched["timeframe"],
+                        object_id=oid, ticket=ticket, t=now,
+                    )
+                except Exception:  # noqa: BLE001
+                    pass
+                self._log("trade", f"LIVE SL TRAILED ticket={ticket} {plan.get('stage')} {cur_sl}->{new_sl} ({plan.get('unrealized_r')}R)")
+                actions.append(audit_data)
+        return actions
+
     def _live_auto_armed(self, now: Optional[float] = None) -> bool:
         st = self._refresh_live_auto_state(now=now, audit=True)
         try:
@@ -1243,30 +1507,43 @@ class TradingWebApp:
         except (TypeError, ValueError):
             exp = 0.0
         now = self.clock() if now is None else float(now)
-        return bool(st.get("armed") and not st.get("circuit_open") and exp > now)
+        return bool(st.get("armed") and not st.get("circuit_open") and not st.get("target_locked") and exp > now)
 
-    def _check_live_circuit_breakers(self, account: Dict[str, Any], now: Optional[float] = None) -> bool:
+    def _check_live_circuit_breakers(self, account: Dict[str, Any], now: Optional[float] = None,
+                                     positions: Optional[List[Dict[str, Any]]] = None) -> bool:
         """Trip (and persist) circuit breaker on daily loss stop / streak / errors.
-        Returns True when the live auto lock is active."""
+        Returns True when the live auto lock is active.
+
+        On shared accounts (or when x10 isolation is active), ``daily_loss_stop_pct``
+        is computed strictly from AGI's own closed + floating P&L (``magic == self.magic``).
+        """
         now = self.clock() if now is None else float(now)
         st = self._refresh_live_auto_state(now=now, audit=True)
         today = live_auto.day_str(now)
         if st.get("circuit_open") and st.get("circuit_date") == today:
             return True
         day_state = self._live_day_state(account)
+        day = self._live_perf_ensure_day(now)
         start_eq = float(day_state.get("start_equity") or 0.0)
         equity = float(account.get("equity") or account.get("balance") or 0.0)
         limit = float(self.live_cfg.get("daily_loss_stop_pct", 3.0) or 3.0)
-        daily_loss_pct = max(0.0, (start_eq - equity) / start_eq * 100.0) if start_eq > 0 else 0.0
+        isolated = self._should_isolate_magic_pnl(positions)
+        own_detail: Dict[str, Any] = {}
+        if isolated:
+            own_positions = self._own_positions_from_list(positions)
+            own_info = live_auto.compute_own_daily_loss_pct(account, own_positions, day, day_state)
+            daily_loss_pct = own_info["daily_loss_pct"]
+            own_detail = {"isolated_magic_pnl": True, **own_info}
+        else:
+            daily_loss_pct = max(0.0, (start_eq - equity) / start_eq * 100.0) if start_eq > 0 else 0.0
         if daily_loss_pct >= limit:
             self._trip_live_auto_circuit("daily_loss_stop", {
                 "daily_loss_pct": round(daily_loss_pct, 3), "limit": limit,
-                "start_equity": start_eq, "equity": equity,
+                "start_equity": start_eq, "equity": equity, **own_detail,
             }, now=now)
             return True
         max_losses = int(float(self.live_cfg.get("max_consecutive_losses", 2) or 2))
         max_errors = int(float(self.live_cfg.get("max_errors", 5) or 5))
-        day = self._live_perf_ensure_day(now)
         if int(day.get("consecutive_losses") or 0) >= max_losses:
             self._trip_live_auto_circuit("max_consecutive_losses", {
                 "consecutive_losses": day.get("consecutive_losses"), "limit": max_losses}, now=now)
@@ -1478,6 +1755,16 @@ class TradingWebApp:
                 else:
                     outcome = "BE"
                 pnl_r = round(pnl / risk_amount, 4) if risk_amount > 0 else 0.0
+                tr_feats = tr.get("features") if isinstance(tr.get("features"), dict) else {}
+                tr_feats = dict(tr_feats)
+                if tr_feats.get("rr") is None or float(tr_feats.get("rr") or 0.0) <= 0:
+                    init_sl_f = float(tr.get("initial_sl") or sl or 0.0)
+                    if entry > 0 and init_sl_f > 0 and tp > 0 and abs(entry - init_sl_f) > 0:
+                        tr_feats["rr"] = round(abs(tp - entry) / abs(entry - init_sl_f), 4)
+                if tr_feats.get("regime") is None and tr.get("regime"):
+                    tr_feats["regime"] = tr.get("regime")
+                if tr_feats.get("symbol") is None:
+                    tr_feats["symbol"] = symbol
                 closed_row = {
                     "id": "lt_" + uuid.uuid4().hex[:10],
                     "ticket": tid, "symbol": symbol, "side": side, "lot": lot,
@@ -1485,7 +1772,11 @@ class TradingWebApp:
                     "pnl": pnl, "pnl_r": pnl_r, "outcome": outcome,
                     "exit_reason": exit_reason, "magic": magic,
                     "decision_id": tr.get("decision_id"), "source": "LIVE_AUTO",
-                    "features": tr.get("features") if isinstance(tr.get("features"), dict) else None,
+                    "regime": tr.get("regime") or tr_feats.get("regime") or "",
+                    "confidence": tr_feats.get("confidence"), "uncertainty": tr_feats.get("uncertainty"),
+                    "rr": tr_feats.get("rr"), "vote_alignment": tr_feats.get("vote_alignment"),
+                    "sl_atr": tr_feats.get("sl_atr"),
+                    "features": tr_feats if tr_feats else None,
                     "opened_ts": tr.get("opened_ts"), "opened_at": tr.get("opened_at"),
                 }
                 self._record_live_closed_trade(closed_row, perf, now=now)
@@ -1502,6 +1793,13 @@ class TradingWebApp:
                 changed = True
             if changed:
                 self._persist_live_perf(now)
+            if isinstance(snap.get("account"), dict):
+                remaining_own = [
+                    p for p in own_positions
+                    if p.get("ticket") in {t.get("ticket") for t in perf.get("open") or []}
+                    or int(float(p.get("magic") or 0)) == magic
+                ]
+                self._check_live_target_lock(snap["account"], remaining_own, now=now)
             return live_auto.compute_perf_summary(perf, now)
 
     def _live_perf_summary(self, now: Optional[float] = None) -> Dict[str, Any]:
@@ -1521,14 +1819,21 @@ class TradingWebApp:
         now = self.clock()
         st = self._refresh_live_auto_state(now=now, audit=True)
         # Best-effort sync of closed broker-side trades (throttled; no forced subprocess)
-        # and proactive daily-loss circuit breaker check while armed.
+        # and proactive daily-loss circuit breaker / x10 target check while armed.
+        own_pnl_info: Dict[str, Any] = {}
         try:
             if self.live_execution_enabled and (st.get("armed") or self._live_perf.get("open")):
                 self._sync_live_performance(now=now, force=False)
                 snap = self.live_broker.snapshot(force=False)
                 if isinstance(snap, dict) and snap.get("ok") and isinstance(snap.get("account"), dict):
-                    if self._check_live_circuit_breakers(snap["account"], now=now):
-                        st = self._refresh_live_auto_state(now=now, audit=True)
+                    snap_positions = snap.get("positions") or []
+                    snap_own = self._own_positions_from_list(snap_positions)
+                    self._check_live_target_lock(snap["account"], snap_own, now=now)
+                    self._check_live_circuit_breakers(snap["account"], now=now, positions=snap_positions)
+                    st = self._refresh_live_auto_state(now=now, audit=True)
+                    own_pnl_info = live_auto.compute_own_daily_loss_pct(
+                        snap["account"], snap_own, self._live_perf_ensure_day(now), self._live_day_state(snap["account"])
+                    )
                 else:
                     st = self._refresh_live_auto_state(now=now, audit=True)
         except Exception:  # noqa: BLE001
@@ -1536,17 +1841,20 @@ class TradingWebApp:
         enabled = bool(self.live_execution_enabled)
         mode_live = self.mode == "LIVE"
         circuit = bool(st.get("circuit_open"))
-        armed = bool(st.get("armed")) and not circuit
+        target_locked = bool(st.get("target_locked"))
+        armed = bool(st.get("armed")) and not circuit and not target_locked
         try:
             exp = float(st.get("expires_at") or 0.0)
         except (TypeError, ValueError):
             exp = 0.0
         active = bool(enabled and mode_live and armed and exp > now)
-        can_arm = bool(enabled and mode_live and not circuit)
+        can_arm = bool(enabled and mode_live and not circuit and not target_locked)
         if not enabled:
             arm_blocked_reason = "LIVE EXECUTION đang tắt để an toàn (live_execution_enabled=false)."
         elif not mode_live:
             arm_blocked_reason = "Phải chuyển sang chế độ LIVE (xác nhận 2 lớp) trước khi arm LIVE AUTO."
+        elif target_locked:
+            arm_blocked_reason = f"LIVE AUTO đã ĐẠT MỤC TIÊU x10 ({st.get('target_reached_equity')}) và tự khoá."
         elif circuit:
             arm_blocked_reason = f"LIVE AUTO đang bị KHÓA CIRCUIT BREAKER ({st.get('circuit_reason')}) cho hôm nay {st.get('circuit_date')}."
         else:
@@ -1558,8 +1866,10 @@ class TradingWebApp:
         except Exception:  # noqa: BLE001
             stale_info = {}
         stale_data = bool(stale_info.get("market_stale"))
-        can_trade = bool(active and not circuit and not stale_data)
+        can_trade = bool(active and not circuit and not target_locked and not stale_data)
         block_reasons = []
+        if target_locked:
+            block_reasons.append("target_locked")
         if circuit:
             block_reasons.append("circuit_breaker")
         if stale_data:
@@ -1571,6 +1881,10 @@ class TradingWebApp:
         if not armed:
             block_reasons.append("live_auto_not_armed")
         block_reason = block_reasons[0] if block_reasons else None
+        hard_max_risk_cfg = live_auto._resolve_hard_max_risk_pct(self.live_cfg)
+        min_target_lot = float(self.live_cfg.get("min_target_lot") or 0.0)
+        target_equity_usc = float(self.live_cfg.get("target_equity_usc") or 0.0)
+        min_account_equity_usc = float(self.live_cfg.get("min_account_equity_usc") or 0.0)
         return {
             "ok": True,
             "enabled": enabled,
@@ -1578,6 +1892,15 @@ class TradingWebApp:
             "armed": armed,
             "active": active,
             "can_trade": can_trade,
+            "min_target_lot": min_target_lot,
+            "target_equity_usc": target_equity_usc,
+            "target_locked": target_locked,
+            "target_reached_at": st.get("target_reached_at"),
+            "target_reached_equity": st.get("target_reached_equity"),
+            "min_account_equity_usc": min_account_equity_usc,
+            "own_day_pl": own_pnl_info.get("own_day_pl"),
+            "own_floating_pnl": own_pnl_info.get("own_floating"),
+            "own_daily_loss_pct": own_pnl_info.get("daily_loss_pct"),
             "trade_block_reason": block_reason,
             "cannot_trade_reason": block_reason,
             "block_reason": block_reason,
@@ -1608,15 +1931,19 @@ class TradingWebApp:
             },
             "can_arm": can_arm,
             "arm_blocked_reason": arm_blocked_reason,
-            "status_label": ("KHÓA CIRCUIT BREAKER" if circuit else
-                             ("ĐÃ ARM" if armed else "TẮT")),
+            "status_label": ("ĐẠT MỤC TIÊU (KHOÁ)" if target_locked else
+                             ("KHÓA CIRCUIT BREAKER" if circuit else
+                              ("ĐÃ ARM" if armed else "TẮT"))),
             "magic": magic,
             "confirm_phrase_required": self.live_execution_phrase,
             "requires_confirm_auto_risk": True,
             "risk_gates": {
                 "symbol_whitelist": list(self.live_cfg.get("symbol_whitelist") or []),
                 "max_risk_pct": float(self.live_cfg.get("max_risk_pct", 0.5)),
-                "hard_max_risk_pct": min(1.0, float(self.live_cfg.get("hard_max_risk_pct", 1.0) or 1.0)),
+                "hard_max_risk_pct": hard_max_risk_cfg,
+                "min_target_lot": min_target_lot,
+                "target_equity_usc": target_equity_usc,
+                "min_account_equity_usc": min_account_equity_usc,
                 "daily_loss_stop_pct": float(self.live_cfg.get("daily_loss_stop_pct", 3.0)),
                 "max_positions": int(self.live_cfg.get("max_positions", 2)),
                 "max_positions_per_symbol": int(self.live_cfg.get("max_positions_per_symbol", 1) or 1),
@@ -1644,6 +1971,17 @@ class TradingWebApp:
                          "mode": self.mode, "live_auto": self.live_auto_status()}
         st = self._refresh_live_auto_state(now=now, audit=True)
         today = live_auto.day_str(now)
+        if st.get("target_locked"):
+            self.live_audit.append("live_auto_arm_rejected_target_locked", {
+                "target_equity_usc": float(self.live_cfg.get("target_equity_usc") or 0.0),
+                "target_reached_equity": st.get("target_reached_equity"),
+            })
+            return 423, {
+                "ok": False,
+                "error": "LIVE AUTO đã ĐẠT MỤC TIÊU x10 và tự khoá (target_locked=true).",
+                "target_locked": True,
+                "live_auto": self.live_auto_status(),
+            }
         if st.get("circuit_open") and st.get("circuit_date") == today:
             self.live_audit.append("live_auto_arm_rejected_circuit", {
                 "reason": st.get("circuit_reason"), "date": st.get("circuit_date")})
@@ -1696,9 +2034,12 @@ class TradingWebApp:
             st["armed"] = False
             st["updated_at"] = live_auto.iso_utc(now)
             reset_cb = bool(payload.get("reset_circuit") or payload.get("reset_circuit_breaker"))
+            reset_target = bool(payload.get("reset_target_lock"))
             if reset_cb:
                 st.update({"circuit_open": False, "circuit_reason": None,
                            "circuit_date": None, "circuit_tripped_at": None})
+            if reset_target:
+                st.update({"target_locked": False, "target_reached_at": None, "target_reached_equity": None})
             self._persist_live_auto_state()
             if reset_cb:
                 with self._live_auto_lock:
@@ -1762,6 +2103,11 @@ class TradingWebApp:
             return out
         st = self._refresh_live_auto_state(now=now, audit=True)
         today = live_auto.day_str(now)
+        if st.get("target_locked"):
+            self._live_auto_block("target_locked", {"symbol": symbol, "action": action,
+                                                    "target_reached_equity": st.get("target_reached_equity")})
+            out["note"] = "LIVE AUTO đã ĐẠT MỤC TIÊU x10 (target_locked) — không gửi lệnh thật"
+            return out
         if st.get("circuit_open") and st.get("circuit_date") == today:
             self._live_auto_block("circuit_breaker", {
                 "symbol": symbol, "action": action, "circuit_reason": st.get("circuit_reason"),
@@ -1815,14 +2161,26 @@ class TradingWebApp:
                 continue
         quotes = snap.get("quotes") or {}
         quote = quotes.get(symbol) or {}
-        # Sync tracked LIVE trades first (broker-side SL/TP closes, circuit breaker).
+        # Sync tracked LIVE trades first (broker-side SL/TP closes, target lock, circuit breaker).
         self._sync_live_performance(snap=snap, now=now, force=True)
-        if self._check_live_circuit_breakers(account, now=now):
+        if self._check_live_target_lock(account, own_positions, now=now):
+            self._live_auto_block("target_locked", {"symbol": symbol, "action": action,
+                                                    "equity": account.get("equity")})
+            out["note"] = "LIVE AUTO ĐẠT MỤC TIÊU x10 — đã tự disarm và khoá target_locked"
+            return out
+        if self._check_live_circuit_breakers(account, now=now, positions=positions):
             st2 = self._live_auto_state
             self._live_auto_block("circuit_breaker", {
                 "symbol": symbol, "action": action, "circuit_reason": st2.get("circuit_reason"),
                 "circuit_date": st2.get("circuit_date")})
             out["note"] = f"LIVE AUTO KHÓA CIRCUIT BREAKER ({st2.get('circuit_reason')}) — không gửi lệnh thật"
+            return out
+        min_eq_floor = float(self.live_cfg.get("min_account_equity_usc") or 0.0)
+        equity_now = float(account.get("equity") or account.get("balance") or 0.0)
+        if min_eq_floor > 0 and equity_now < min_eq_floor:
+            self._live_auto_block("account_equity_below_floor", {
+                "symbol": symbol, "action": action, "equity": equity_now, "floor": min_eq_floor})
+            out["note"] = f"LIVE AUTO BỊ CHẶN: account_equity_below_floor ({equity_now:.2f} < {min_eq_floor:.2f})"
             return out
         fcc = self._refresh_fcc_health(force=False)
         v_fcc = verdict.get("fcc") if isinstance(verdict.get("fcc"), dict) else {}
@@ -1887,13 +2245,36 @@ class TradingWebApp:
             out["note"] = f"{action} — LIVE AUTO không có hành động"
             return out
 
-        # Reverse: close own opposite positions on the same symbol first.
+        # Reverse: only allow early AI-driven close/flip on a confirmed opposite signal after min_hold_sec_before_flip.
         own_symbol = [p for p in own_positions if str(p.get("symbol") or "") == symbol]
         opposite = [p for p in own_symbol if str(p.get("side") or "").upper() != action]
         if opposite:
+            blocked_flip = None
+            for p in opposite:
+                p_info = dict(p)
+                if not p_info.get("opened_ts"):
+                    with self._live_auto_lock:
+                        for tr in self._live_perf.get("open") or []:
+                            try:
+                                if int(tr.get("ticket")) == int(p.get("ticket")):
+                                    p_info["opened_ts"] = tr.get("opened_ts")
+                                    break
+                            except (TypeError, ValueError):
+                                continue
+                ok_flip, flip_reason = live_auto.can_flip_opposite_position(p_info, verdict, now, self.cfg)
+                if not ok_flip:
+                    blocked_flip = (p.get("ticket"), flip_reason)
+                    break
+            if blocked_flip is not None:
+                self._live_auto_block("flip_guard_blocked", {
+                    "symbol": symbol, "action": action,
+                    "ticket": blocked_flip[0], "detail": blocked_flip[1],
+                })
+                out["note"] = f"LIVE AUTO giữ vị thế ngược chiều — chưa đủ điều kiện đảo chiều ({blocked_flip[1]})"
+                return out
             failed = False
             for p in opposite:
-                ok_c, res = _close_own(p, "reverse_before_entry")
+                ok_c, res = _close_own(p, "confirmed_opposite_flip")
                 if ok_c:
                     out["closed"].append(p.get("ticket"))
                     try:
@@ -1916,9 +2297,13 @@ class TradingWebApp:
             return out
 
         limits = self.risk_limits(symbol)
+        eff_day_state = dict(self._live_day_state(account))
+        if self._should_isolate_magic_pnl(positions):
+            own_info = live_auto.compute_own_daily_loss_pct(account, own_positions, day, eff_day_state)
+            eff_day_state.update({"isolated_magic_pnl": True, **own_info})
         gates = live_auto.evaluate_live_auto_entry(
             verdict, account=account, positions_own=own_positions, quote=quote,
-            day_state=self._live_day_state(account), live_cfg=self.live_cfg,
+            day_state=eff_day_state, live_cfg=self.live_cfg,
             risk_limits=limits, fcc_healthy=fcc_ok, symbol_cfg=self.symbols.get(symbol),
             perf_day=day, tracked_open=list(self._live_perf.get("open") or []), now=now,
             market_stale=bool(stale_info.get("market_stale")))
@@ -1983,15 +2368,21 @@ class TradingWebApp:
         qmeta = live_auto._quote_meta(quote, self.symbols.get(symbol))
         vpp = (qmeta["tick_value"] / qmeta["tick_size"]) if (qmeta["tick_size"] > 0 and qmeta["tick_value"] > 0) else (qmeta["contract_size"] or 1.0)
         risk_amount = abs(entry_px - sl) * volume * vpp if entry_px > 0 else 0.0
+        tracked_feats = self._decision_features(verdict)
+        if tracked_feats.get("rr") is None or float(tracked_feats.get("rr") or 0.0) <= 0:
+            if entry_px > 0 and sl > 0 and tp > 0 and abs(entry_px - sl) > 0:
+                tracked_feats["rr"] = round(abs(tp - entry_px) / abs(entry_px - sl), 4)
         tracked = {
             "id": "lo_" + uuid.uuid4().hex[:10], "ticket": ticket, "symbol": symbol,
             "side": action, "lot": volume, "volume": volume, "entry": entry_px,
-            "sl": sl, "tp": tp, "magic": magic, "decision_id": verdict.get("id"),
+            "sl": sl, "initial_sl": sl, "initial_risk_dist": round(abs(entry_px - sl), 6) if entry_px > 0 and sl > 0 else 0.0,
+            "tp": tp, "magic": magic, "decision_id": verdict.get("id"),
             "opened_at": live_auto.iso_utc(now), "opened_ts": now, "seen_open": False,
             "risk_amount": round(risk_amount, 4), "vpp": vpp, "last_mark": entry_px,
-            "source": "LIVE_AUTO", "sentiment": None,
-            "features": self._decision_features(verdict),
+            "source": "LIVE_AUTO", "sentiment": None, "regime": verdict.get("regime"),
+            "features": tracked_feats,
         }
+        self._remember_position_features(str(ticket), verdict.get("id"), tracked_feats)
         with self._live_auto_lock:
             self._live_perf.setdefault("open", []).append(tracked)
             self._persist_live_perf(now)
@@ -2176,12 +2567,16 @@ class TradingWebApp:
             "risk_gates": {
                 "symbol_whitelist": list(self.live_cfg.get("symbol_whitelist") or []),
                 "max_risk_pct": float(self.live_cfg.get("max_risk_pct", 0.5)),
-                "hard_max_risk_pct": min(1.0, float(self.live_cfg.get("hard_max_risk_pct", 1.0) or 1.0)),
+                "hard_max_risk_pct": live_auto._resolve_hard_max_risk_pct(self.live_cfg),
+                "min_target_lot": float(self.live_cfg.get("min_target_lot") or 0.0),
+                "target_equity_usc": float(self.live_cfg.get("target_equity_usc") or 0.0),
+                "min_account_equity_usc": float(self.live_cfg.get("min_account_equity_usc") or 0.0),
                 "daily_loss_stop_pct": float(self.live_cfg.get("daily_loss_stop_pct", 3.0)),
                 "max_positions": int(self.live_cfg.get("max_positions", 2)),
                 "max_spread_points": float(self.live_cfg.get("max_spread_points", 350.0)),
                 "max_volume": float(self.live_cfg.get("max_volume", 1.0)),
             },
+            "target_locked": bool(auto_status.get("target_locked")),
             "auto": auto_status,
             "live_auto": auto_status,
             "live_auto_armed": auto_status.get("armed"),
@@ -2447,11 +2842,12 @@ class TradingWebApp:
             self._evolution_tick(now)
         except Exception:  # noqa: BLE001
             pass
-        # Sync LIVE AUTO performance / circuit breakers when armed or positions tracked.
+        # Sync LIVE AUTO performance / trailing BE+ATR / circuit breakers when armed or positions tracked.
         try:
             if self.live_execution_enabled and self.mode == "LIVE" and (
                     self._live_auto_armed(now) or bool(self._live_perf.get("open"))):
                 self._sync_live_performance(now=now, force=False)
+                self.manage_open_positions(now=now)
         except Exception:  # noqa: BLE001
             pass
         with self._lock:

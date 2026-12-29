@@ -106,6 +106,7 @@ def _quote_dict(mt5, symbol):
         "tick_size": _f(info.trade_tick_size), "tick_value": _f(info.trade_tick_value),
         "contract_size": _f(info.trade_contract_size),
         "lot_min": _f(info.volume_min), "lot_step": _f(info.volume_step), "lot_max": _f(info.volume_max),
+        "stops_level": int(getattr(info, "trade_stops_level", 0) or 0),
         "filling_mode": int(getattr(info, "filling_mode", 0) or 0),
         "trade_mode": int(getattr(info, "trade_mode", 0) or 0),
     }
@@ -246,6 +247,59 @@ def _history(mt5, payload):
     return {"ok": True, "deals": rows, "count": len(rows), "read_only": True}
 
 
+def _modify_sltp(mt5, payload):
+    """Modify SL/TP of an open position using TRADE_ACTION_SLTP with strict magic & symbol check."""
+    ticket = int(payload.get("ticket") or 0)
+    if ticket <= 0:
+        return {"ok": False, "error": "invalid_ticket"}
+    found = mt5.positions_get(ticket=ticket) or []
+    if not found:
+        return {"ok": False, "error": f"position not found: {ticket}", "ticket": ticket}
+    pd = _position_dict(found[0])
+    req_magic = int(payload.get("magic") or 0)
+    if req_magic <= 0 or int(pd.get("magic") or 0) != req_magic:
+        return {
+            "ok": False,
+            "error": f"magic_mismatch: position magic={pd.get('magic')} requested={req_magic}",
+            "ticket": ticket,
+        }
+    req_symbol = str(payload.get("symbol") or "").strip()
+    if req_symbol and str(pd.get("symbol") or "") != req_symbol:
+        return {
+            "ok": False,
+            "error": f"symbol_mismatch: position symbol={pd.get('symbol')} requested={req_symbol}",
+            "ticket": ticket,
+        }
+    info = mt5.symbol_info(pd["symbol"])
+    digits = int(getattr(info, "digits", 3) or 3) if info is not None else 3
+    new_sl = round(_f(payload.get("sl"), _f(pd.get("sl"))), digits) if payload.get("sl") is not None else round(_f(pd.get("sl")), digits)
+    new_tp = round(_f(payload.get("tp"), _f(pd.get("tp"))), digits) if payload.get("tp") is not None else round(_f(pd.get("tp")), digits)
+    req = {
+        "action": mt5.TRADE_ACTION_SLTP,
+        "symbol": pd["symbol"],
+        "position": ticket,
+        "sl": float(new_sl),
+        "tp": float(new_tp),
+        "magic": int(pd.get("magic") or req_magic),
+    }
+    res = mt5.order_send(req)
+    if res is None:
+        return {"ok": False, "ticket": ticket, "error": f"order_send returned None: {mt5.last_error()}"}
+    d = res._asdict()
+    retcode = int(d.get("retcode") or 0)
+    ok = retcode in (
+        getattr(mt5, "TRADE_RETCODE_DONE", 10009),
+        getattr(mt5, "TRADE_RETCODE_DONE_PARTIAL", 10010),
+        getattr(mt5, "TRADE_RETCODE_NO_CHANGES", 10025),
+    )
+    return {
+        "ok": bool(ok), "ticket": ticket, "symbol": pd["symbol"], "magic": req_magic,
+        "retcode": retcode, "sl": float(new_sl), "tp": float(new_tp),
+        "comment": str(d.get("comment") or "")[:120],
+        "error": None if ok else f"retcode={retcode} {d.get('comment') or ''}".strip(),
+    }
+
+
 def handle(mt5, payload):
     action = str(payload.get("action") or "snapshot")
     if action == "snapshot":
@@ -272,6 +326,8 @@ def handle(mt5, payload):
         return out
     if action == "place_order":
         return _place(mt5, payload)
+    if action == "modify_position_sltp":
+        return _modify_sltp(mt5, payload)
     if action == "history":
         return _history(mt5, payload)
     if action == "close_position":

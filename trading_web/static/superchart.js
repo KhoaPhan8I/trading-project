@@ -216,12 +216,14 @@
         }
         // Phase 7: the AI cursor reticle is drawn by drawCursor() once per frame; the legacy canvas label
         // stays behind __legacyAiLabel so nothing double-draws by default.
-        if (d.ai && on("ai") && window.__superchartCanvasAi) {
-          const ax = x(d.ai.i), ay = y(d.ai.price);
-          if (ax != null && ay != null) {
-            const lbl = M.aiCursorText(d.ai), tw = g.measureText(lbl).width + 10;
-            g.fillStyle = "rgba(34,211,238,0.92)"; g.fillRect(ax - 4, ay - 26, tw, 16);
-            g.fillStyle = "#06121f"; g.fillText(lbl, ax + 1, ay - 18);
+        if (d.ai && on("ai")) {
+          if (window.__superchartCanvasAi) {
+            const ax = x(d.ai.i), ay = y(d.ai.price);
+            if (ax != null && ay != null) {
+              const lbl = M.aiCursorText(d.ai), tw = g.measureText(lbl).width + 10;
+              g.fillStyle = "rgba(34,211,238,0.92)"; g.fillRect(ax - 4, ay - 26, tw, 16);
+              g.fillStyle = "#06121f"; g.fillText(lbl, ax + 1, ay - 18);
+            }
           }
         }
         drawCursor(g);

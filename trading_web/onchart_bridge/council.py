@@ -19,6 +19,10 @@ from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional
 
 from . import indicators, risk, schema
+try:
+    from .. import quant_gold
+except Exception:  # noqa: BLE001
+    quant_gold = None  # type: ignore[assignment]
 
 ANALYSTS = [
     {"role": "structure", "title": "Xu hướng / Cấu trúc", "skill": "market-structure"},
@@ -41,7 +45,8 @@ def _now_iso() -> str:
 
 def build_context_text(snapshot: Dict[str, Any], features: Dict[str, Any],
                        lessons: List[Dict[str, Any]], rcfg: Dict[str, Any],
-                       evolution_lessons: Optional[List[Dict[str, Any]]] = None) -> str:
+                       evolution_lessons: Optional[List[Dict[str, Any]]] = None,
+                       quant: Optional[Dict[str, Any]] = None) -> str:
     """Grounded plain-text context shared by every council agent."""
     market = snapshot.get("market") or {}
     acct = snapshot.get("account") or {}
@@ -74,6 +79,12 @@ def build_context_text(snapshot: Dict[str, Any], features: Dict[str, Any],
         f"OPEN_POSITIONS: {json.dumps(positions[:5], ensure_ascii=False)}",
         f"NEWS: {news[:400]}",
     ]
+    if quant and quant_gold is not None:
+        qline = quant_gold.format_quant_context(quant)
+        if qline:
+            lines.append(qline)
+        if quant.get("chop_blocked"):
+            lines.append("CHOP_GUARD: ADX < 18 (RANGE nhiễu) — ưu tiên WAIT trừ khi đảo chiều cực đoan confidence >= 0.75.")
     if lessons:
         lines.append("MEMORY_LESSONS (bài học từ lệnh đã đóng, không nhìn trước):")
         for l in lessons:
@@ -151,7 +162,7 @@ def _votes_from_results(results: List[Dict[str, Any]]) -> Dict[str, Any]:
 
 
 def _run_analyst(client: Any, skills: Any, analyst: Dict[str, Any], context_text: str,
-                 models: List[str], timeout: float) -> Dict[str, Any]:
+                 models: List[str], timeout: float, max_tokens: int = 1600) -> Dict[str, Any]:
     role = analyst["role"]
     base = {
         "role": role, "title": analyst["title"], "stance": "NEUTRAL",
@@ -164,7 +175,7 @@ def _run_analyst(client: Any, skills: Any, analyst: Dict[str, Any], context_text
             "\n\nQUY TẮC HỆ THỐNG: Trả lời DUY NHẤT một đối tượng JSON hợp lệ "
             "(stance, confidence, uncertainty, rationale, key_factors). Không markdown, không văn bản ngoài JSON."
         )
-        res = client.complete_json(models, system, context_text, max_tokens=450, timeout=max(3.0, timeout))
+        res = client.complete_json(models, system, context_text, max_tokens=max_tokens, timeout=max(3.0, timeout))
         base["latency_ms"] = res.get("latency_ms", 0)
         base["attempts"] = res.get("attempts", [])
         if not res.get("ok"):
@@ -288,7 +299,9 @@ def run_council(
 ) -> Dict[str, Any]:
     t0 = now_fn()
     budget = float(cfg.get("council_budget_sec", 60.0))
-    req_timeout = float(cfg.get("fcc_request_timeout_sec", 25.0))
+    req_timeout = float(cfg.get("fcc_request_timeout_sec", 20.0))
+    council_max_tokens = max(1600, int(_f(cfg.get("fcc_max_tokens"), 1600) or 1600))
+    quant_fallback_enabled = bool((cfg.get("council") or {}).get("quant_fallback_enabled", False))
     rcfg = cfg.get("risk", {})
     models_cfg = cfg.get("models", {})
     symbol = str(snapshot.get("symbol") or "UNKNOWN")
@@ -298,6 +311,12 @@ def run_council(
 
     features = indicators.compute_features(snapshot.get("bars"), point, digits)
     snap = _normalize_snapshot(snapshot, memory, rcfg, now_fn())
+    quant: Dict[str, Any] = {}
+    if quant_gold is not None:
+        try:
+            quant = quant_gold.evaluate_quant_gold(snap, features, rcfg)
+        except Exception:  # noqa: BLE001
+            quant = {}
 
     health = client.health()
     fcc_meta: Dict[str, Any] = {
@@ -328,7 +347,7 @@ def run_council(
             evo_lessons = memory.evolution_lessons(6)
         except Exception:  # noqa: BLE001
             evo_lessons = []
-    context_text = build_context_text(snap, features, lessons, rcfg, evolution_lessons=evo_lessons)
+    context_text = build_context_text(snap, features, lessons, rcfg, evolution_lessons=evo_lessons, quant=quant)
 
     analyst_models = list(models_cfg.get("analyst", []))
     judge_models = list(models_cfg.get("judge", []))
@@ -344,7 +363,8 @@ def run_council(
                 # trading_web patch: rotate the model preference per analyst so 3 parallel
                 # analysts do not hammer the same upstream model simultaneously.
                 _rot = analyst_models[_idx % len(analyst_models):] + analyst_models[: _idx % len(analyst_models)]
-                futures.append(pool.submit(_run_analyst, client, skills, _a, context_text, _rot, analyst_timeout))
+                futures.append(pool.submit(_run_analyst, client, skills, _a, context_text, _rot, analyst_timeout,
+                                           council_max_tokens))
             for fut in futures:
                 try:
                     council.append(fut.result())
@@ -364,30 +384,52 @@ def run_council(
         for at in c.get("attempts", []):
             attempts_all.append({"stage": c["role"], **at})
 
-    if not any(c.get("ok") for c in council):
-        all_attempts = list(attempts_all)
-        for c in council:
-            all_attempts.extend({"stage": c.get("role"), **(at if isinstance(at, dict) else {})}
-                                for at in c.get("attempts", []))
-        analyst_errors = [c for c in council if c.get("error")]
-        analyst_diag = (_attempt_diag(all_attempts) if all_attempts
-                        else _diag_from_err("; ".join(str(c.get("error")) for c in analyst_errors)[:300]))
-        verdict = _fallback_wait(symbol, tf, "Toàn bộ analyst lỗi — fallback WAIT", features, health, t0, now_fn,
-                                 council=council, votes=votes,
-                                 fcc_error="; ".join(str(c.get("error")) for c in council if c.get("error"))[:300],
-                                 fallback_diag=analyst_diag)
-        verdict["fcc"]["attempts"] = attempts_all[-12:]
-        if memory is not None:
-            memory.record_decision(verdict)
-            memory.record_event("error", f"Hội đồng lỗi toàn bộ — fallback WAIT {symbol} {tf}", symbol)
-        return verdict
-
-    # ---------------- Execution Trader / Judge ----------------
-    remaining = budget - (now_fn() - t0) - 6.0
+    used_quant_fallback = False
     proposal: Optional[Dict[str, Any]] = None
     judge_error: Optional[str] = None
     judge_diag: Optional[Dict[str, Any]] = None
-    if judge_models and remaining > 3.0:
+
+    if not any(c.get("ok") for c in council):
+        if quant_fallback_enabled and quant.get("qualified"):
+            used_quant_fallback = True
+            votes = dict(quant.get("votes") or votes)
+            proposal = schema.validate_judge({
+                "action": quant["action"],
+                "side": quant["side"],
+                "regime": quant["regime"],
+                "confidence": quant["confidence"],
+                "uncertainty": quant["uncertainty"],
+                "abstain": False,
+                "entry": quant["entry"],
+                "sl": quant["sl"],
+                "tp": quant["tp"],
+                "risk_pct": _f(rcfg.get("max_risk_pct"), 0.5),
+                "rationale": quant["rationale"],
+            })
+            fcc_meta["model_used"] = "quant_gold_engine_v1"
+            fcc_meta["degraded"] = True
+            fcc_meta["error"] = "; ".join(str(c.get("error")) for c in council if c.get("error"))[:300] or "all_analysts_failed"
+        else:
+            all_attempts = list(attempts_all)
+            for c in council:
+                all_attempts.extend({"stage": c.get("role"), **(at if isinstance(at, dict) else {})}
+                                    for at in c.get("attempts", []))
+            analyst_errors = [c for c in council if c.get("error")]
+            analyst_diag = (_attempt_diag(all_attempts) if all_attempts
+                            else _diag_from_err("; ".join(str(c.get("error")) for c in analyst_errors)[:300]))
+            verdict = _fallback_wait(symbol, tf, "Toàn bộ analyst lỗi — fallback WAIT", features, health, t0, now_fn,
+                                     council=council, votes=votes,
+                                     fcc_error="; ".join(str(c.get("error")) for c in council if c.get("error"))[:300],
+                                     fallback_diag=analyst_diag)
+            verdict["fcc"]["attempts"] = attempts_all[-12:]
+            if memory is not None:
+                memory.record_decision(verdict)
+                memory.record_event("error", f"Hội đồng lỗi toàn bộ — fallback WAIT {symbol} {tf}", symbol)
+            return verdict
+
+    # ---------------- Execution Trader / Judge ----------------
+    remaining = budget - (now_fn() - t0) - 6.0
+    if not used_quant_fallback and judge_models and remaining > 3.0:
         try:
             analyst_brief = [
                 {"role": c["role"], "stance": c.get("stance"), "confidence": c.get("confidence"),
@@ -404,7 +446,7 @@ def run_council(
                 "\n\nQUY TẮC HỆ THỐNG: Trả lời DUY NHẤT một đối tượng JSON hợp lệ theo schema của Execution Trader. "
                 "Không markdown, không văn bản ngoài JSON."
             )
-            jres = client.complete_json(judge_models, judge_system, judge_user, max_tokens=650,
+            jres = client.complete_json(judge_models, judge_system, judge_user, max_tokens=council_max_tokens,
                                         timeout=min(req_timeout, max(3.0, remaining)))
             for at in jres.get("attempts", []):
                 attempts_all.append({"stage": "execution", **at})
@@ -419,16 +461,37 @@ def run_council(
             judge_diag = _diag_from_err(judge_error)
 
     if proposal is None:
-        if judge_diag is None:
-            judge_diag = _diag_from_err(judge_error or "Execution Trader không phản hồi hợp lệ")
-        verdict = _fallback_wait(symbol, tf, "Execution Trader không phản hồi hợp lệ — fallback WAIT",
-                                 features, health, t0, now_fn, council=council, votes=votes,
-                                 fcc_error=judge_error, fallback_diag=judge_diag)
-        verdict["fcc"]["attempts"] = attempts_all[-12:]
-        if memory is not None:
-            memory.record_decision(verdict)
-            memory.record_event("warn", f"Execution Trader lỗi ({judge_error or 'unknown'}) — WAIT {symbol} {tf}", symbol)
-        return verdict
+        if quant_fallback_enabled and quant.get("qualified"):
+            used_quant_fallback = True
+            if votes.get("bull", 0.0) == 0.0 and votes.get("bear", 0.0) == 0.0:
+                votes = dict(quant.get("votes") or votes)
+            proposal = schema.validate_judge({
+                "action": quant["action"],
+                "side": quant["side"],
+                "regime": quant["regime"],
+                "confidence": quant["confidence"],
+                "uncertainty": quant["uncertainty"],
+                "abstain": False,
+                "entry": quant["entry"],
+                "sl": quant["sl"],
+                "tp": quant["tp"],
+                "risk_pct": _f(rcfg.get("max_risk_pct"), 0.5),
+                "rationale": quant["rationale"],
+            })
+            fcc_meta["model_used"] = "quant_gold_engine_v1"
+            fcc_meta["degraded"] = True
+            fcc_meta["error"] = judge_error or "judge_failed"
+        else:
+            if judge_diag is None:
+                judge_diag = _diag_from_err(judge_error or "Execution Trader không phản hồi hợp lệ")
+            verdict = _fallback_wait(symbol, tf, "Execution Trader không phản hồi hợp lệ — fallback WAIT",
+                                     features, health, t0, now_fn, council=council, votes=votes,
+                                     fcc_error=judge_error, fallback_diag=judge_diag)
+            verdict["fcc"]["attempts"] = attempts_all[-12:]
+            if memory is not None:
+                memory.record_decision(verdict)
+                memory.record_event("warn", f"Execution Trader lỗi ({judge_error or 'unknown'}) — WAIT {symbol} {tf}", symbol)
+            return verdict
 
     proposal["votes"] = votes
     if not fcc_meta["model_used"]:
@@ -439,7 +502,7 @@ def run_council(
 
     # optional LLM risk review (can only ADD a veto)
     remaining = budget - (now_fn() - t0)
-    if risk_models and remaining > 8.0 and not risk_report.get("veto"):
+    if not used_quant_fallback and risk_models and remaining > 8.0 and not risk_report.get("veto"):
         try:
             risk_user = (
                 context_text
@@ -457,7 +520,7 @@ def run_council(
             risk_system = skills.body("risk-manager") + (
                 "\n\nQUY TẮC HỆ THỐNG: Trả lời DUY NHẤT JSON hợp lệ (veto, reasons, notes). Không markdown."
             )
-            rres = client.complete_json(risk_models, risk_system, risk_user, max_tokens=300,
+            rres = client.complete_json(risk_models, risk_system, risk_user, max_tokens=council_max_tokens,
                                         timeout=min(req_timeout, max(3.0, remaining - 2.0)))
             for at in rres.get("attempts", []):
                 attempts_all.append({"stage": "risk", **at})
@@ -485,9 +548,9 @@ def run_council(
     if regime == "UNCERTAIN" and features.get("trend") in ("TREND_UP", "TREND_DOWN", "RANGE", "VOLATILE"):
         regime = features["trend"]
 
-    any_agent_failed = any(not c.get("ok") for c in council) or bool(judge_error)
+    any_agent_failed = any(not c.get("ok") for c in council) or bool(judge_error) or used_quant_fallback
     fcc_meta["degraded"] = any_agent_failed
-    fcc_meta["error"] = judge_error
+    fcc_meta["error"] = fcc_meta.get("error") or judge_error
     fcc_meta["attempts"] = attempts_all[-15:]
     fcc_meta["latency_ms"] = int((now_fn() - t0) * 1000)
 
@@ -499,6 +562,7 @@ def run_council(
         "created_at": _now_iso(),
         "bar_time": snapshot.get("bar_time", 0),
         "mode": str(snapshot.get("mode", "PAPER")),
+        "source": "quant_fallback" if used_quant_fallback else "council",
         "action": action,
         "side": side,
         "entry": float(proposal.get("entry", 0.0) or 0.0),

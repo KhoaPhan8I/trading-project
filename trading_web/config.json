@@ -48,26 +48,35 @@
   "fcc_base_url": "http://127.0.0.1:8082",
   "fcc_api_key": "test",
   "fcc_health_timeout_sec": 2.0,
-  "fcc_request_timeout_sec": 25.0,
+  "fcc_request_timeout_sec": 20.0,
+  "fcc_max_tokens": 1600,
   "council_budget_sec": 90.0,
-  "model_cooldown_sec": 20.0,
+  "model_cooldown_sec": 15.0,
+  "council": {
+    "quant_fallback_enabled": false,
+    "min_hold_sec_before_flip": 180
+  },
   "models": {
     "analyst": [
-      "anthropic/opencode_zen/deepseek-v4.1-flash-free",
-      "anthropic/opencode_zen/flint-v1.1-free",
       "anthropic/kilo/kilo-auto/free",
-      "anthropic/opencode_zen/nemotron-3.5-lightning-free"
+      "anthropic/kilo/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+      "anthropic/kilo/nvidia/nemotron-3.5-super-vl:free",
+      "anthropic/kilo/nvidia/nemotron-3.5-lightning:free",
+      "anthropic/opencode_zen/deepseek-v4.1-flash-free"
     ],
     "judge": [
-      "anthropic/opencode_zen/deepseek-v4.1-flash-free",
-      "anthropic/opencode_zen/flint-v1.1-free",
       "anthropic/kilo/kilo-auto/free",
-      "anthropic/opencode_zen/nemotron-3.5-lightning-free"
+      "anthropic/kilo/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+      "anthropic/kilo/nvidia/nemotron-3.5-super-vl:free",
+      "anthropic/kilo/nvidia/nemotron-3.5-lightning:free",
+      "anthropic/opencode_zen/deepseek-v4.1-flash-free"
     ],
     "risk": [
-      "anthropic/opencode_zen/deepseek-v4.1-flash-free",
-      "anthropic/opencode_zen/flint-v1.1-free",
-      "anthropic/kilo/kilo-auto/free"
+      "anthropic/kilo/kilo-auto/free",
+      "anthropic/kilo/nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:free",
+      "anthropic/kilo/nvidia/nemotron-3.5-super-vl:free",
+      "anthropic/kilo/nvidia/nemotron-3.5-lightning:free",
+      "anthropic/opencode_zen/deepseek-v4.1-flash-free"
     ]
   },
   "risk": {

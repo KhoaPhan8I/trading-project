@@ -151,11 +151,11 @@ class SyncHarness(unittest.TestCase):
         self.assertEqual(want_marks, expect_marks, "markers differ from the registry")
         # LIVE order markers are drawn by orderMarkers() (one per magic/order_marker object), and the
         # integration of both single-source renderers represents every live registry object exactly once.
-        want_orders = {d["id"] for d in live if d["kind"] == "order_marker"}
+        want_orders = {o["id"] for o in registry_objs if o["kind"] == "order_marker" and o["state"] not in TERMINAL_STATES}
         self.assertEqual({k["id"] for k in drawn["orderMarkers"]}, want_orders, "order markers differ from the registry")
         represented = ({b["id"] for b in drawn["boxes"]} | {p["id"] for p in drawn["plans"]}
                        | {t["id"] for t in drawn["tags"]} | want_marks | want_orders)
-        self.assertEqual(represented, {d["id"] for d in live}, "some registry object has no drawn representation")
+        self.assertEqual(represented, {d["id"] for d in live} | want_orders, "some registry object has no drawn representation")
         self.assertEqual(drawn["noZones"], [], "hiding the zones layer still draws zone boxes")
 
     def _check_all(self, view):
@@ -179,7 +179,7 @@ class SyncHarness(unittest.TestCase):
         # 1) created: the page draws exactly the registry's set per workspace.
         view = self._page()
         self._check_all(view)
-        self.assertEqual(sum(len(view[k]["drawables"]) for k in view), len(VALID_KINDS))
+        self.assertEqual(sum(len(view[k]["drawables"]) + len(view[k]["orderMarkers"]) for k in view), len(VALID_KINDS))
 
         # 2) updated: move one zone and relabel one marker; the drawn coords follow the registry.
         z = next(s for s in specs if s["id"] == "o_price_zone")

@@ -370,7 +370,7 @@ class RiskPolicyConfig:
         max_lot = _f(lcfg.get("max_volume", rcfg.get("max_lot", 1.0)), 1.0)
         return cls(
             max_risk_per_trade_pct=_f(rcfg.get("max_risk_pct", 0.5), 0.5),
-            hard_max_risk_pct=min(1.0, _f(rcfg.get("hard_max_risk_pct", 1.0), 1.0) or 1.0),
+            hard_max_risk_pct=max(0.01, min(100.0, _f(rcfg.get("hard_max_risk_pct", 1.0), 1.0) or 1.0)),
             min_rr=_f(rcfg.get("min_rr", 1.5), 1.5),
             max_lot=max_lot,
             max_daily_loss_pct=_f(rcfg.get("daily_loss_stop_pct", 3.0), 3.0),
@@ -427,7 +427,7 @@ class RiskPolicyConfig:
         if not merged["default_timeframe"]:
             raise ValueError("default_timeframe không được rỗng")
         new = cls(**merged)
-        if new.hard_max_risk_pct > 1.0:
+        if new.hard_max_risk_pct > max(1.0, current.hard_max_risk_pct):
             raise ValueError("hard_max_risk_pct không được vượt 1.0")
         if new.max_risk_per_trade_pct > new.hard_max_risk_pct:
             raise ValueError("max_risk_per_trade_pct không được vượt hard_max_risk_pct")

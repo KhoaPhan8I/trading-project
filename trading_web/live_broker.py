@@ -137,16 +137,24 @@ def evaluate_live_order(
     equity = _f(account.get("equity"), _f(account.get("balance")))
     balance = _f(account.get("balance"), equity)
     check("equity_positive", equity > 0, f"equity={equity:.2f} balance={balance:.2f}")
+    min_eq_floor = _f(live_cfg.get("min_account_equity_usc"), 0.0)
+    if min_eq_floor > 0:
+        check("account_equity_below_floor", equity >= min_eq_floor,
+              f"equity={equity:.2f} floor={min_eq_floor:.2f}")
 
     # --- volume cap / broker lot metadata ---
     max_volume = _f(live_cfg.get("max_volume"), _f(symbol_cfg.get("lot_max"), 1.0) or 1.0)
+    min_target_lot = _f(live_cfg.get("min_target_lot"), 0.0)
     lot_min = _f(quote.get("lot_min"), _f(symbol_cfg.get("lot_min"), 0.01)) or 0.01
     lot_step = _f(quote.get("lot_step"), _f(symbol_cfg.get("lot_step"), 0.01)) or 0.01
     vol_ok = volume > 0 and volume >= lot_min - 1e-9 and volume <= max_volume + 1e-9
+    if vol_ok and min_target_lot > 0:
+        vol_ok = volume >= min_target_lot - 1e-9
     if vol_ok and lot_step > 0:
         steps = volume / lot_step
         vol_ok = abs(steps - round(steps)) < 1e-6
-    check("volume_cap", vol_ok, f"volume={volume:g} min={lot_min:g} max={max_volume:g} step={lot_step:g}")
+    check("volume_cap", vol_ok,
+          f"volume={volume:g} min={lot_min:g} min_target={min_target_lot:g} max={max_volume:g} step={lot_step:g}")
 
     # --- spread filter ---
     spread_points = _f(quote.get("spread_points"))
@@ -163,7 +171,11 @@ def evaluate_live_order(
     # --- daily loss stop ---
     daily_loss_stop_pct = _f(live_cfg.get("daily_loss_stop_pct"), 3.0)
     start_eq = _f(day_state.get("start_equity"), equity)
-    daily_loss_pct = max(0.0, (start_eq - equity) / start_eq * 100.0) if start_eq > 0 else 0.0
+    if day_state.get("isolated_magic_pnl") is True or "own_day_pl" in day_state:
+        own_day_pl = _f(day_state.get("own_day_pl"), 0.0)
+        daily_loss_pct = max(0.0, (-own_day_pl) / start_eq * 100.0) if start_eq > 0 else 0.0
+    else:
+        daily_loss_pct = max(0.0, (start_eq - equity) / start_eq * 100.0) if start_eq > 0 else 0.0
     check("daily_loss_stop", daily_loss_pct < daily_loss_stop_pct,
           f"daily_loss_pct={daily_loss_pct:.2f}% limit={daily_loss_stop_pct:.2f}%")
 
@@ -192,10 +204,16 @@ def evaluate_live_order(
         vpp = contract_size or 1.0
     risk_amount = abs(entry - sl) * volume * vpp if (entry > 0 and sl > 0 and volume > 0) else 0.0
     risk_pct = (risk_amount / equity * 100.0) if equity > 0 else 999.0
-    hard_max_risk_pct = min(1.0, _f(live_cfg.get("hard_max_risk_pct"), 1.0) or 1.0)
+    hard_max_risk_pct = max(0.01, min(100.0, _f(live_cfg.get("hard_max_risk_pct"), 1.0) or 1.0))
     max_risk_pct = min(_f(live_cfg.get("max_risk_pct"), 0.5), hard_max_risk_pct)
-    check("max_risk_pct", entry > 0 and sl > 0 and volume > 0 and risk_pct <= max_risk_pct + 1e-9,
-          f"risk_pct={risk_pct:.3f}% limit={max_risk_pct:.3f}% hard_cap={hard_max_risk_pct:.3f}%")
+    # When min_target_lot promotes a trade above max_risk_pct, permit up to hard_max_risk_pct strictly at min_target_lot.
+    effective_limit = (
+        hard_max_risk_pct
+        if (min_target_lot > 0 and abs(volume - min_target_lot) <= 1e-9)
+        else max_risk_pct
+    )
+    check("max_risk_pct", entry > 0 and sl > 0 and volume > 0 and risk_pct <= effective_limit + 1e-9,
+          f"risk_pct={risk_pct:.3f}% limit={effective_limit:.3f}% hard_cap={hard_max_risk_pct:.3f}%")
     rr = (abs(tp - entry) / abs(entry - sl)) if (tp > 0 and entry > 0 and sl > 0 and abs(entry - sl) > 0) else 0.0
 
     return {
@@ -314,6 +332,20 @@ class LiveBroker:
         payload = {"action": "place_order", "symbol": symbol, "side": side, "volume": float(volume),
                    "sl": float(sl), "tp": float(tp), "comment": comment, "magic": int(magic),
                    "deviation": int((self.cfg.get("live") or {}).get("deviation", 20))}
+        res = self._call(payload)
+        self._invalidate()
+        return res
+
+    def modify_position_sltp(self, ticket: int, *, sl: float, tp: float, symbol: str = "",
+                             magic: int = 0) -> Dict[str, Any]:
+        payload = {
+            "action": "modify_position_sltp",
+            "ticket": int(ticket),
+            "symbol": str(symbol or ""),
+            "sl": float(sl),
+            "tp": float(tp),
+            "magic": int(magic),
+        }
         res = self._call(payload)
         self._invalidate()
         return res

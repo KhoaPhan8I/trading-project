@@ -41,6 +41,11 @@ def atomic_write_json(path: str, obj: Any) -> None:
         pass
 
 
+def _resolve_hard_max_risk_pct(live_cfg: Optional[Dict[str, Any]]) -> float:
+    raw = _f((live_cfg or {}).get("hard_max_risk_pct"), HARD_MAX_RISK_PCT)
+    return max(0.01, min(100.0, raw if raw > 0 else HARD_MAX_RISK_PCT))
+
+
 # ---------------------------------------------------------------- state files
 def load_live_auto_state(path: str, now: float) -> Dict[str, Any]:
     """Load persistent arm/circuit state and expire an outdated arm."""
@@ -49,6 +54,7 @@ def load_live_auto_state(path: str, now: float) -> Dict[str, Any]:
         "armed_by": None, "note": "",
         "circuit_open": False, "circuit_reason": None,
         "circuit_date": None, "circuit_tripped_at": None,
+        "target_locked": False, "target_reached_at": None, "target_reached_equity": None,
         "last_expired_at": None,
         "updated_at": iso_utc(now),
     }
@@ -59,6 +65,8 @@ def load_live_auto_state(path: str, now: float) -> Dict[str, Any]:
             state.update(obj)
     except (OSError, ValueError):
         pass
+    if state.get("target_locked"):
+        state["armed"] = False
     # Clear a previous day's circuit breaker lock.
     today = day_str(now)
     if state.get("circuit_open") and state.get("circuit_date") != today:
@@ -236,19 +244,22 @@ def size_live_volume(
     if equity <= 0:
         return {"ok": False, "volume": 0.0, "reason": "equity_positive: equity<=0"}
     meta = _quote_meta(quote, symbol_cfg)
-    hard_cap = min(HARD_MAX_RISK_PCT, _f(live_cfg.get("hard_max_risk_pct"), HARD_MAX_RISK_PCT) or HARD_MAX_RISK_PCT)
+    hard_cap = _resolve_hard_max_risk_pct(live_cfg)
     live_max_risk = _f(live_cfg.get("max_risk_pct"), 0.5)
     risk_pct = min(live_max_risk, hard_cap)
     if risk_pct_cap is not None and _f(risk_pct_cap, 0.0) > 0:
         risk_pct = min(risk_pct, _f(risk_pct_cap))
     max_volume = _f(live_cfg.get("max_volume"), 1.0) or 1.0
+    min_target_lot = _f(live_cfg.get("min_target_lot"), 0.0)
     verdict_lot = _f(verdict.get("lot"), 0.0)
     cap = max_volume
-    if verdict_lot > 0:
+    # Only cap LIVE lot by PAPER verdict_lot in conservative legacy mode (no min_target_lot / hard_cap <= 1%).
+    if verdict_lot > 0 and min_target_lot <= 0 and hard_cap <= 1.0 + 1e-9:
         cap = min(cap, verdict_lot)
-    # Respect broker minimum lot step before sizing; calc_lot enforces min/hard cap.
+    # Respect broker minimum lot step before sizing; calc_lot enforces min/min_target/hard cap.
     rcfg = {
         "min_lot": meta["lot_min"] or 0.01,
+        "min_target_lot": min_target_lot,
         "lot_step": meta["lot_step"] or 0.01,
         "max_lot": cap,
         "hard_max_risk_pct": hard_cap,
@@ -269,8 +280,10 @@ def size_live_volume(
     sl_distance = abs(entry - sl)
     sizing = risk_mod.calc_lot(equity, risk_pct, sl_distance, snap, rcfg)
     if not sizing.get("viable"):
+        sreason = str(sizing.get("reason") or "not_viable")
+        msg = sreason if sreason == "min_target_lot_exceeds_hard_risk" else f"lot_sizing: {sreason}"
         return {"ok": False, "volume": 0.0,
-                "reason": f"lot_sizing: {sizing.get('reason') or 'not_viable'}",
+                "reason": msg,
                 "sizing": sizing, "risk_pct_target": risk_pct}
     lot = _f(sizing.get("lot"))
     step = meta["lot_step"] or 0.01
@@ -279,11 +292,15 @@ def size_live_volume(
         import math
         lot = math.floor((cap + 1e-12) / step) * step
     lot = round(lot, 8)
+    if min_target_lot > 0 and lot < min_target_lot - 1e-9:
+        return {"ok": False, "volume": 0.0, "reason": "min_target_lot_exceeds_max_volume",
+                "sizing": sizing, "risk_pct_target": risk_pct}
     if lot < (meta["lot_min"] or 0.01) - 1e-9:
         return {"ok": False, "volume": 0.0, "reason": "lot_sizing: below_min_lot_after_cap",
                 "sizing": sizing, "risk_pct_target": risk_pct}
     return {"ok": True, "volume": lot, "reason": "", "sizing": sizing,
-            "risk_pct_target": risk_pct, "cap": cap, "entry": entry}
+            "risk_pct_target": risk_pct, "cap": cap, "entry": entry,
+            "promoted_to_min_target": bool(sizing.get("promoted_to_min_target"))}
 
 
 # ------------------------------------------------------------------- guards
@@ -396,18 +413,29 @@ def evaluate_live_auto_entry(
     add_check("max_daily_trades", trades_today < max_daily_trades,
               f"trades_today={trades_today} limit={max_daily_trades}")
 
+    # equity floor guard
+    equity_val = _f(account.get("equity"), _f(account.get("balance")))
+    min_eq_floor = _f(live_cfg.get("min_account_equity_usc"), 0.0)
+    if min_eq_floor > 0:
+        add_check("account_equity_below_floor", equity_val >= min_eq_floor,
+                  f"equity={equity_val:.2f} floor={min_eq_floor:.2f}")
+
     # sizing from the real broker equity
-    hard_cap = min(HARD_MAX_RISK_PCT, _f(live_cfg.get("hard_max_risk_pct"), HARD_MAX_RISK_PCT) or HARD_MAX_RISK_PCT)
-    risk_pct_cap = min(_f(live_cfg.get("max_risk_pct"), 0.5), _f(risk_limits.get("max_risk_pct"), 0.5), hard_cap)
+    hard_cap = _resolve_hard_max_risk_pct(live_cfg)
+    live_max_risk = _f(live_cfg.get("max_risk_pct"), 0.5)
+    if hard_cap > 1.0 + 1e-9:
+        risk_pct_cap = min(live_max_risk, hard_cap)
+    else:
+        risk_pct_cap = min(live_max_risk, _f(risk_limits.get("max_risk_pct"), 0.5), hard_cap)
     sizing = size_live_volume(verdict, account=account, quote=quote, symbol_cfg=symbol_cfg,
                               live_cfg=live_cfg, risk_pct_cap=risk_pct_cap)
     add_check("lot_sizing", bool(sizing.get("ok")),
               sizing.get("reason") or f"volume={sizing.get('volume')} risk_target={sizing.get('risk_pct_target')}%")
     volume = _f(sizing.get("volume"), 0.0)
     order = {"symbol": symbol, "side": side, "volume": volume, "sl": sl, "tp": tp}
-    # Effective live config: risk % capped by config, evolution genome and hard cap 1%.
+    # Effective live config: risk % capped by config and hard_max_risk_pct (defaults to 1.0%).
     eff_live_cfg = dict(live_cfg or {})
-    eff_live_cfg["max_risk_pct"] = min(_f(live_cfg.get("max_risk_pct"), 0.5), risk_pct_cap, 1.0)
+    eff_live_cfg["max_risk_pct"] = min(live_max_risk, risk_pct_cap, hard_cap)
     eff_live_cfg["hard_max_risk_pct"] = hard_cap
     base = evaluate_live_order(
         order, account=account, positions=positions_own, quote=quote,
@@ -474,3 +502,135 @@ def summarize_deals_for_position(deals: List[Dict[str, Any]], ticket: Any) -> Op
     volume = sum(_f(d.get("volume"), 0.0) for d in open_rows) if open_rows else _f(last.get("volume"), 0.0)
     return {"pnl": round(pnl, 4), "exit": exit_price, "entry": entry_price,
             "closed_ts": closed_ts, "volume": volume, "deals": len(rows)}
+
+
+# ---------------------------------------------- flip guard, trailing SL & P&L isolation
+def can_flip_opposite_position(
+    pos: Dict[str, Any],
+    verdict: Dict[str, Any],
+    now: float,
+    cfg: Optional[Dict[str, Any]] = None,
+) -> Tuple[bool, str]:
+    """Allow early AI-driven close/flip ONLY on a strong opposite signal after min hold."""
+    cfg = cfg or {}
+    ccfg = cfg.get("council") or {}
+    lcfg = cfg.get("live") or {}
+    min_hold = _f(ccfg.get("min_hold_sec_before_flip"), _f(lcfg.get("min_hold_sec_before_flip"), 180.0))
+    flip_min_conf = _f(ccfg.get("flip_min_confidence"), 0.72)
+    flip_max_unc = _f(ccfg.get("flip_max_uncertainty"), 0.35)
+
+    action = str(verdict.get("action") or "").strip().upper()
+    pos_side = str(pos.get("side") or "").strip().upper()
+    if action not in ("BUY", "SELL") or pos_side not in ("BUY", "SELL") or action == pos_side:
+        return False, "not_opposite_signal"
+    conf = _f(verdict.get("confidence"), 0.0)
+    unc = _f(verdict.get("uncertainty"), 1.0)
+    if conf < flip_min_conf - 1e-9:
+        return False, f"flip_low_confidence({conf:.2f}<{flip_min_conf:.2f})"
+    if unc > flip_max_unc + 1e-9:
+        return False, f"flip_high_uncertainty({unc:.2f}>{flip_max_unc:.2f})"
+    opened_ts = _f(pos.get("opened_ts"), _f(pos.get("time"), 0.0))
+    age_sec = (now - opened_ts) if opened_ts > 0 else 0.0
+    if age_sec < min_hold - 1e-9:
+        return False, f"flip_min_hold_not_elapsed({int(age_sec)}s<{int(min_hold)}s)"
+    return True, "confirmed_opposite_flip"
+
+
+def compute_trailing_sl(
+    *,
+    side: str,
+    entry: float,
+    current_sl: float,
+    current_tp: float,
+    current_price: float,
+    initial_risk_dist: float,
+    atr: float,
+    point: float = 0.001,
+    digits: int = 3,
+    stops_level: int = 0,
+    spread_points: float = 0.0,
+    trailing_be_r: float = 1.0,
+    trailing_start_r: float = 1.8,
+    trailing_atr_mult: float = 1.0,
+    be_atr_buffer: float = 0.15,
+) -> Dict[str, Any]:
+    """Compute monotonic broker-side Breakeven (+1.0R) and ATR trailing (+1.8R) SL."""
+    s = str(side or "").strip().upper()
+    pt = point if point > 0 else 0.001
+    dig = max(0, int(digits or 3))
+    if s not in ("BUY", "SELL") or entry <= 0 or current_price <= 0 or initial_risk_dist <= 0 or atr <= 0:
+        return {"should_modify": False, "reason": "invalid_inputs", "unrealized_r": 0.0}
+
+    direction = 1.0 if s == "BUY" else -1.0
+    unrealized_r = direction * (current_price - entry) / initial_risk_dist
+    if unrealized_r < trailing_be_r - 1e-9:
+        return {"should_modify": False, "reason": "below_be_threshold", "unrealized_r": round(unrealized_r, 4)}
+
+    if unrealized_r >= trailing_start_r - 1e-9:
+        stage = "ATR_TRAILING"
+        if s == "BUY":
+            candidate = max(entry + 1.0 * initial_risk_dist, current_price - trailing_atr_mult * atr)
+        else:
+            candidate = min(entry - 1.0 * initial_risk_dist, current_price + trailing_atr_mult * atr)
+    else:
+        stage = "BREAKEVEN"
+        be_buf = max(be_atr_buffer * atr, max(0.0, spread_points) * pt)
+        candidate = entry + direction * be_buf
+
+    min_stop_dist = max(float(max(0, int(stops_level or 0))) * pt, pt)
+    if s == "BUY":
+        candidate = min(candidate, current_price - min_stop_dist)
+        steps = round(candidate / pt)
+        new_sl = round(steps * pt, dig)
+        # Ensure never violates stops_level or crosses entry downward
+        if new_sl > current_price - min_stop_dist + 1e-12:
+            new_sl = round((int((current_price - min_stop_dist) / pt)) * pt, dig)
+        if new_sl <= entry + 1e-12:
+            return {"should_modify": False, "reason": "stops_level_blocks_be", "unrealized_r": round(unrealized_r, 4)}
+        if current_sl > 0 and new_sl <= current_sl + pt * 0.5:
+            return {"should_modify": False, "reason": "not_monotonic_improvement", "unrealized_r": round(unrealized_r, 4)}
+    else:
+        candidate = max(candidate, current_price + min_stop_dist)
+        steps = round(candidate / pt)
+        new_sl = round(steps * pt, dig)
+        if new_sl < current_price + min_stop_dist - 1e-12:
+            import math
+            new_sl = round(math.ceil((current_price + min_stop_dist) / pt) * pt, dig)
+        if new_sl >= entry - 1e-12:
+            return {"should_modify": False, "reason": "stops_level_blocks_be", "unrealized_r": round(unrealized_r, 4)}
+        if current_sl > 0 and new_sl >= current_sl - pt * 0.5:
+            return {"should_modify": False, "reason": "not_monotonic_improvement", "unrealized_r": round(unrealized_r, 4)}
+
+    return {
+        "should_modify": True,
+        "new_sl": float(new_sl),
+        "tp": float(current_tp or 0.0),
+        "stage": stage,
+        "unrealized_r": round(unrealized_r, 4),
+    }
+
+
+def compute_own_daily_loss_pct(
+    account: Dict[str, Any],
+    own_positions: List[Dict[str, Any]],
+    perf_day: Optional[Dict[str, Any]],
+    day_state: Optional[Dict[str, Any]],
+) -> Dict[str, Any]:
+    """Compute daily P&L and loss % strictly from AGI's own magic positions + realized deals."""
+    equity = _f((account or {}).get("equity"), _f((account or {}).get("balance"), 0.0))
+    start_eq = _f((day_state or {}).get("start_equity"), equity) or equity
+    own_realized = _f((perf_day or {}).get("realized_pnl"), 0.0)
+    own_floating = 0.0
+    for p in own_positions or []:
+        if not isinstance(p, dict):
+            continue
+        own_floating += _f(p.get("profit"), 0.0) + _f(p.get("swap"), 0.0)
+    own_day_pl = own_realized + own_floating
+    daily_loss_pct = max(0.0, (-own_day_pl) / start_eq * 100.0) if start_eq > 0 else 0.0
+    return {
+        "start_equity": round(start_eq, 4),
+        "own_realized": round(own_realized, 4),
+        "own_floating": round(own_floating, 4),
+        "own_day_pl": round(own_day_pl, 4),
+        "daily_loss_pct": round(daily_loss_pct, 4),
+    }

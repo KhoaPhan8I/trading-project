@@ -6,11 +6,12 @@ skipped for a cooldown window, then automatically retried.
 from __future__ import annotations
 
 import json
+import re
 import threading
 import time
 import urllib.error
 import urllib.request
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 
 class FCCError(RuntimeError):
@@ -25,46 +26,80 @@ class FCCError(RuntimeError):
 _OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
 
-def extract_json(text: str) -> Optional[Dict[str, Any]]:
-    """Robustly extract the first JSON object from an LLM reply."""
+_THINK_RE = re.compile(r"<think>.*?</think>", re.IGNORECASE | re.DOTALL)
+_FENCE_RE = re.compile(r"```(?:json)?", re.IGNORECASE)
+_DEFAULT_EXPECTED_KEYS = ("action", "stance", "veto", "lessons", "suggestions")
+
+
+def extract_json(text: str, expected_keys: Optional[Sequence[str]] = None) -> Optional[Dict[str, Any]]:
+    """Robustly extract a JSON object from an LLM reply (handles reasoning preambles).
+
+    Strips ``<think>...</think>`` blocks and markdown code fences, scans all balanced
+    ``{...}`` substrings respecting JSON string literals/escapes, and prefers the
+    last valid dict matching ``expected_keys`` (else the last valid dict).
+    """
     if not text:
         return None
-    t = text.strip()
-    if t.startswith("```"):
-        t = t.strip("`")
-        if t.lower().startswith("json"):
-            t = t[4:]
-    start = t.find("{")
-    if start < 0:
+    t = _THINK_RE.sub(" ", str(text))
+    t = _FENCE_RE.sub(" ", t).strip()
+    if not t:
         return None
-    # walk balanced braces, respecting string literals
-    depth = 0
-    in_str = False
-    escape = False
-    for i in range(start, len(t)):
-        ch = t[i]
-        if in_str:
-            if escape:
-                escape = False
-            elif ch == "\\":
-                escape = True
-            elif ch == '"':
-                in_str = False
+
+    valid_dicts: List[Dict[str, Any]] = []
+    idx = 0
+    n = len(t)
+    while idx < n:
+        if t[idx] != "{":
+            idx += 1
             continue
-        if ch == '"':
-            in_str = True
-        elif ch == "{":
-            depth += 1
-        elif ch == "}":
-            depth -= 1
-            if depth == 0:
-                candidate = t[start:i + 1]
-                try:
-                    obj = json.loads(candidate)
-                    return obj if isinstance(obj, dict) else None
-                except ValueError:
-                    return None
-    return None
+        depth = 0
+        in_str = False
+        escape = False
+        end_idx = -1
+        for j in range(idx, n):
+            ch = t[j]
+            if in_str:
+                if escape:
+                    escape = False
+                elif ch == "\\":
+                    escape = True
+                elif ch == '"':
+                    in_str = False
+                continue
+            if ch == '"':
+                in_str = True
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+                if depth == 0:
+                    end_idx = j
+                    break
+        if end_idx < 0:
+            idx += 1
+            continue
+        candidate = t[idx:end_idx + 1]
+        try:
+            obj = json.loads(candidate)
+        except ValueError:
+            idx += 1
+            continue
+        if isinstance(obj, dict):
+            valid_dicts.append(obj)
+            idx = end_idx + 1
+        else:
+            idx += 1
+
+    if not valid_dicts:
+        return None
+    preferred = set(expected_keys) if expected_keys else set(_DEFAULT_EXPECTED_KEYS)
+    for obj in reversed(valid_dicts):
+        if any(k in obj for k in preferred):
+            return obj
+    return valid_dicts[-1]
+
+
+_extract_json_object = extract_json
 
 
 class FCCClient:
@@ -73,8 +108,8 @@ class FCCClient:
         base_url: str = "http://127.0.0.1:8082",
         api_key: str = "test",
         health_timeout: float = 3.0,
-        request_timeout: float = 25.0,
-        cooldown_sec: float = 180.0,
+        request_timeout: float = 20.0,
+        cooldown_sec: float = 15.0,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key or "test"
@@ -140,7 +175,7 @@ class FCCClient:
         model: str,
         system: str,
         user: str,
-        max_tokens: int = 700,
+        max_tokens: int = 1600,
         temperature: float = 0.2,
         timeout: Optional[float] = None,
     ) -> Tuple[str, int]:
@@ -202,7 +237,7 @@ class FCCClient:
         models: List[str],
         system: str,
         user: str,
-        max_tokens: int = 700,
+        max_tokens: int = 1600,
         timeout: Optional[float] = None,
         temperature: float = 0.2,
     ) -> Dict[str, Any]:

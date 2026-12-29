@@ -38,6 +38,7 @@ def calc_lot(
         acct = {}
     symbol_info = snapshot.get("symbol_info") if isinstance(snapshot.get("symbol_info"), dict) else {}
     min_lot = _f(rcfg.get("min_lot", 0.01), 0.01)
+    min_target_lot = _f(rcfg.get("min_target_lot", 0.0), 0.0)
     lot_step = _f(rcfg.get("lot_step", 0.01), 0.01)
     max_lot = _f(rcfg.get("max_lot", 1.0), 1.0)
     hard_max_risk_pct = _f(rcfg.get("hard_max_risk_pct", 1.0), 1.0)
@@ -76,7 +77,26 @@ def calc_lot(
     risk_amount = equity * risk_pct / 100.0
     raw_lot = risk_amount / loss_per_lot
     lot = _round_step_down(min(raw_lot, max_lot), lot_step)
-    if lot < min_lot:
+    promoted_to_min_target = False
+    if min_target_lot > 0:
+        if min_target_lot > max_lot + 1e-9:
+            out["reason"] = "min_target_lot_exceeds_max_volume"
+            out["lot"] = 0.0
+            return out
+        if lot < min_target_lot - 1e-9:
+            min_target_loss = min_target_lot * loss_per_lot
+            risk_pct_at_min = (min_target_loss / equity * 100.0) if equity > 0 else 999.0
+            if risk_pct_at_min <= hard_max_risk_pct + 1e-9:
+                lot = _round_step_down(min_target_lot, lot_step)
+                if lot < min_target_lot - 1e-9:
+                    lot = round(min_target_lot, 8)
+                promoted_to_min_target = True
+            else:
+                out["reason"] = "min_target_lot_exceeds_hard_risk"
+                out["lot"] = 0.0
+                out["effective_risk_pct"] = round(risk_pct_at_min, 4)
+                return out
+    elif lot < min_lot:
         # fall back to broker minimum, but only if it respects the hard risk cap
         min_loss = min_lot * loss_per_lot
         if equity > 0 and (min_loss / equity * 100.0) <= hard_max_risk_pct + 1e-9:
@@ -86,7 +106,9 @@ def calc_lot(
             out["lot"] = 0.0
             return out
     lot = _round_step_down(lot, lot_step)
-    if lot < min_lot:
+    if min_target_lot > 0 and lot < min_target_lot - 1e-9:
+        lot = round(min_target_lot, 8)
+    elif lot < min_lot:
         lot = min_lot
     if lot <= 0:
         out["reason"] = "lot_zero"
@@ -104,6 +126,8 @@ def calc_lot(
         "effective_risk_pct": round(eff_risk, 4),
         "viable": True,
     })
+    if promoted_to_min_target:
+        out["promoted_to_min_target"] = True
     return out
 
 
