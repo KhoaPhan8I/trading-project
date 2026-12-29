@@ -33,6 +33,7 @@ VALID_KINDS: Tuple[str, ...] = (
     "signal_marker",
     "focus_region",
     "bias_marker",
+    "order_marker",
 )
 
 ZONE_KINDS: Tuple[str, ...] = (

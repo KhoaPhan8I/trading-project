@@ -42,6 +42,13 @@ ACTIVITY_TYPES: Tuple[str, ...] = (
     "CLOSING_POSITION",
     "BIAS_CHANGED",
     "LOOP_STAGE",
+    # Event vocabulary (pen.dev-style): object drawn / updated / removed; any order event maps to a type above.
+    "OBJECT_DRAWN",
+    "OBJECT_UPDATED",
+    "OBJECT_REMOVED",
+    # Broker-side LIVE AUTO order lifecycle (real MT5 orders of the Agent's own magic).
+    "LIVE_REJECTED",
+    "ORDER_CLOSED",
 )
 
 # Object kinds the SMC/MTF detectors re-derive on every analysis pass; anything active of these
@@ -87,6 +94,10 @@ class AgentViewportState:
                 "price": None,
                 "action": "OBSERVING_ZONE",
                 "label": "Ready",
+                "symbol": str(default_symbol or "XAUUSDc").strip(),
+                "timeframe": str(default_timeframe or "M5").strip().upper(),
+                "stage": None,
+                "confidence": None,
                 "updated_at": now_iso,
             },
             "updated_at": now_iso,
@@ -128,11 +139,19 @@ class AgentViewportState:
                     cp = _opt_float(cur.get("price"))
                 except ValueError:
                     cp = None
+                try:
+                    conf = _opt_float(cur.get("confidence"))
+                except ValueError:
+                    conf = None
                 self._state["ai_cursor"] = {
                     "t": ct,
                     "price": cp,
                     "action": str(cur.get("action") or "OBSERVING_ZONE"),
                     "label": _compact_label(str(cur.get("label") or "")),
+                    "symbol": str(cur.get("symbol") or self._state["symbol"]).strip(),
+                    "timeframe": str(cur.get("timeframe") or self._state["timeframe"]).strip().upper(),
+                    "stage": str(cur.get("stage") or "").strip().upper() or None,
+                    "confidence": conf,
                     "updated_at": str(cur.get("updated_at") or self._state["updated_at"]),
                 }
             if raw.get("updated_at"):
@@ -165,7 +184,9 @@ class AgentViewportState:
                bias: Optional[str] = None,
                cursor_t: Any = ..., cursor_price: Any = ...,
                cursor_action: Optional[str] = None,
-               cursor_label: Optional[str] = None) -> Dict[str, Any]:
+               cursor_label: Optional[str] = None,
+               cursor_stage: Any = ...,
+               cursor_confidence: Any = ...) -> Dict[str, Any]:
         now_iso = _iso(self.clock())
         with self._lock:
             if symbol is not None:
@@ -197,7 +218,15 @@ class AgentViewportState:
             if cursor_label is not None:
                 cur["label"] = _compact_label(cursor_label)
                 cursor_touched = True
+            if cursor_stage is not ...:
+                cur["stage"] = str(cursor_stage or "").strip().upper() or None
+                cursor_touched = True
+            if cursor_confidence is not ...:
+                cur["confidence"] = _opt_float(cursor_confidence)
+                cursor_touched = True
             if cursor_touched:
+                cur["symbol"] = str(self._state["symbol"])
+                cur["timeframe"] = str(self._state["timeframe"])
                 cur["updated_at"] = now_iso
             self._state["ai_cursor"] = cur
             self._state["updated_at"] = now_iso
@@ -221,8 +250,15 @@ class AgentActivityFeed:
         self._lock = threading.RLock()
         self._seq: int = 0
         self._events: List[Dict[str, Any]] = []
+        self._cursor_provider: Optional[Callable[[], Dict[str, Any]]] = None
+        self._on_emit: Optional[Callable[[Dict[str, Any]], None]] = None
         os.makedirs(self.state_dir, exist_ok=True)
         self.reload()
+
+    def set_cursor_provider(self, provider: Optional[Callable[[], Dict[str, Any]]]) -> None:
+        """The AI cursor snapshot to attach to every event emitted from now on (feed replay)."""
+        with self._lock:
+            self._cursor_provider = provider
 
     def reload(self) -> None:
         with self._lock:
@@ -301,11 +337,25 @@ class AgentActivityFeed:
                 ev["stage"] = str(stage).strip().upper()
                 ev["outcome"] = str(outcome or "").strip().lower()
                 ev["cycle_id"] = str(cycle_id) if cycle_id else None
+            if self._cursor_provider is not None:
+                try:
+                    cur = self._cursor_provider()
+                    if isinstance(cur, dict):
+                        ev["cursor"] = cur
+                except Exception:  # noqa: BLE001
+                    pass
             self._events.append(ev)
             if len(self._events) > self.max_events:
                 self._events = self._events[-self.max_events:]
             self._save_locked()
-            return copy.deepcopy(ev)
+            hook = self._on_emit
+            out = copy.deepcopy(ev)
+        if callable(hook):
+            try:
+                hook(out)
+            except Exception:  # noqa: BLE001
+                pass
+        return out
 
     def list_events(self, limit: int = 50, since_seq: Optional[int] = None,
                     symbol: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -349,6 +399,8 @@ class AgentChartController:
             state_dir, default_symbol=default_symbol, default_timeframe=default_timeframe, clock=clock,
         )
         self.activity = activity if activity is not None else AgentActivityFeed(state_dir, clock=clock)
+        if activity is None:
+            self.activity.set_cursor_provider(lambda: self.viewport.to_dict()["ai_cursor"])
         self._on_viewport_change = on_viewport_change
         self._lock = threading.RLock()
 
@@ -383,6 +435,35 @@ class AgentChartController:
             )
 
     # ------------------------------------------------- viewport & navigation
+    @staticmethod
+    def _stamp_object_event(ev: Optional[Dict[str, Any]], meta: Optional[Dict[str, Any]] = None) -> None:
+        """Tag an already-emitted activity event as the pen.dev-style object event (same frame, no extra seq)."""
+        if not isinstance(ev, dict):
+            return
+        m = ev.get("meta")
+        if not isinstance(m, dict):
+            m = {}
+            ev["meta"] = m
+        m["object_event"] = ev.get("type")
+        if isinstance(meta, dict):
+            for k, v in meta.items():
+                m.setdefault(k, v)
+
+    def _emit_object_event(self, event_type: str, obj: Dict[str, Any], *,
+                           meta: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+        """Pen.dev-style object event (OBJECT_DRAWN / OBJECT_UPDATED / OBJECT_REMOVED) for one registry object."""
+        coords = obj.get("coords") or {}
+        px = coords.get("price")
+        ct = coords.get("t0") if coords.get("t0") is not None else coords.get("t1")
+        m = {"kind": obj["kind"], "object_state": obj.get("state")}
+        if isinstance(meta, dict):
+            m.update(meta)
+        ev = self.activity.emit(
+            event_type, obj["symbol"], obj["timeframe"], obj.get("label") or obj["kind"],
+            price=px, t=ct, object_id=obj.get("id"), bias=obj.get("bias"), meta=m,
+        )
+        return ev
+
     def set_symbol(self, symbol: str, timeframe: Optional[str] = None, *,
                    price: Optional[float] = None, t: Optional[float] = None,
                    label: str = "") -> Dict[str, Any]:
@@ -403,6 +484,7 @@ class AgentChartController:
                 cursor_price=price if price is not None else (None if reset_bounds else ...),
                 cursor_action="OBSERVING_ZONE",
                 cursor_label=msg,
+                cursor_stage="OBSERVE",
             )
             if tf != prev_tf:
                 self.activity.emit("SWITCHING_TIMEFRAME", sym, tf, f"Timeframe {prev_tf} → {tf} ({sym})",
@@ -430,6 +512,7 @@ class AgentChartController:
                 cursor_price=price if price is not None else ...,
                 cursor_action="SWITCHING_TIMEFRAME",
                 cursor_label=msg,
+                cursor_stage="OBSERVE",
             )
             self.activity.emit("SWITCHING_TIMEFRAME", sym, tf, msg, price=price, t=t,
                                meta={"previous_timeframe": prev_tf, "timeframe": tf})
@@ -464,6 +547,7 @@ class AgentChartController:
                 cursor_price=mid_px if mid_px is not None else ...,
                 cursor_action="ZOOMING_REGION",
                 cursor_label=msg,
+                cursor_stage="OBSERVE",
             )
             self.activity.emit("ZOOMING_REGION", sym, tf, msg, price=mid_px, t=t1,
                                meta={"visible_from_t": t0, "visible_to_t": t1,
@@ -503,6 +587,7 @@ class AgentChartController:
                 cursor_price=mid,
                 cursor_action="OBSERVING_ZONE",
                 cursor_label=msg,
+                cursor_stage="OBSERVE",
             )
             self.activity.emit("OBSERVING_ZONE", sym, tf, msg, price=mid, t=t,
                                object_id=focus_obj["id"] if focus_obj else None, bias=bias,
@@ -537,9 +622,11 @@ class AgentChartController:
                 "meta": meta or {},
             })
             self.viewport.update(cursor_t=t0 if t0 is not None else ..., cursor_price=px,
-                                 cursor_action="OBSERVING_ZONE", cursor_label=lbl)
-            self.activity.emit("OBSERVING_ZONE", sym, tf, f"Line: {lbl}",
-                               price=px, t=t0, object_id=obj["id"], bias=obj["bias"])
+                                 cursor_action="OBSERVING_ZONE", cursor_label=lbl,
+                                 cursor_stage="PLAN", cursor_confidence=probability)
+            self._stamp_object_event(self.activity.emit("OBSERVING_ZONE", sym, tf, f"Line: {lbl}",
+                               price=px, t=t0, object_id=obj["id"], bias=obj["bias"]),
+                               {"object_event": "OBJECT_DRAWN", "kind": obj["kind"], "via": "draw_horizontal_line"})
             return obj
 
     def draw_trendline(self, t0: float, p0: float, t1: float, p1: float,
@@ -570,9 +657,11 @@ class AgentChartController:
                 "meta": meta or {},
             })
             self.viewport.update(cursor_t=ft1, cursor_price=fp1,
-                                 cursor_action="OBSERVING_ZONE", cursor_label=lbl)
-            self.activity.emit("OBSERVING_ZONE", sym, tf, lbl,
-                               price=fp1, t=ft1, object_id=obj["id"], bias=obj["bias"])
+                                 cursor_action="OBSERVING_ZONE", cursor_label=lbl,
+                                 cursor_stage="PLAN", cursor_confidence=probability)
+            self._stamp_object_event(self.activity.emit("OBSERVING_ZONE", sym, tf, lbl,
+                               price=fp1, t=ft1, object_id=obj["id"], bias=obj["bias"]),
+                               {"object_event": "OBJECT_DRAWN", "kind": obj["kind"], "via": "draw_trendline"})
             return obj
 
     def draw_price_zone(self, price_low: float, price_high: float, label: str = "", *,
@@ -611,9 +700,11 @@ class AgentChartController:
             })
             self.viewport.update(focus_price_low=low, focus_price_high=high,
                                  cursor_t=t0 if t0 is not None else ..., cursor_price=mid,
-                                 cursor_action="OBSERVING_ZONE", cursor_label=lbl)
-            self.activity.emit("OBSERVING_ZONE", sym, tf, lbl,
-                               price=mid, t=t0, object_id=obj["id"], bias=obj["bias"])
+                                 cursor_action="OBSERVING_ZONE", cursor_label=lbl,
+                                 cursor_stage="PLAN", cursor_confidence=probability)
+            self._stamp_object_event(self.activity.emit("OBSERVING_ZONE", sym, tf, lbl,
+                               price=mid, t=t0, object_id=obj["id"], bias=obj["bias"]),
+                               {"object_event": "OBJECT_DRAWN", "kind": obj["kind"], "via": "draw_price_zone"})
             return obj
 
     def mark_fvg(self, gap_low: float, gap_high: float, bias: str = "BULLISH", *,
@@ -652,9 +743,11 @@ class AgentChartController:
             })
             self.viewport.update(focus_price_low=low, focus_price_high=high,
                                  cursor_t=anchor_t if anchor_t is not None else ..., cursor_price=mid,
-                                 cursor_action="MARKING_FVG", cursor_label=lbl)
-            self.activity.emit("MARKING_FVG", sym, tf, lbl,
-                               price=mid, t=anchor_t, object_id=obj["id"], bias=nbias)
+                                 cursor_action="MARKING_FVG", cursor_label=lbl,
+                                 cursor_stage="ANALYZE", cursor_confidence=probability)
+            self._stamp_object_event(self.activity.emit("MARKING_FVG", sym, tf, lbl,
+                               price=mid, t=anchor_t, object_id=obj["id"], bias=nbias),
+                               {"object_event": "OBJECT_DRAWN", "kind": obj["kind"], "via": "mark_fvg"})
             return obj
 
     def mark_order_block(self, low: float, high: float, bias: str = "BULLISH", *,
@@ -693,9 +786,11 @@ class AgentChartController:
             })
             self.viewport.update(focus_price_low=lo, focus_price_high=hi,
                                  cursor_t=anchor_t if anchor_t is not None else ..., cursor_price=mid,
-                                 cursor_action="MARKING_ORDER_BLOCK", cursor_label=lbl)
-            self.activity.emit("MARKING_ORDER_BLOCK", sym, tf, lbl,
-                               price=mid, t=anchor_t, object_id=obj["id"], bias=nbias)
+                                 cursor_action="MARKING_ORDER_BLOCK", cursor_label=lbl,
+                                 cursor_stage="ANALYZE", cursor_confidence=probability)
+            self._stamp_object_event(self.activity.emit("MARKING_ORDER_BLOCK", sym, tf, lbl,
+                               price=mid, t=anchor_t, object_id=obj["id"], bias=nbias),
+                               {"object_event": "OBJECT_DRAWN", "kind": obj["kind"], "via": "mark_order_block"})
             return obj
 
     def mark_liquidity_zone(self, low: float, high: Optional[float] = None, *,
@@ -742,6 +837,8 @@ class AgentChartController:
             self.activity.emit("OBSERVING_ZONE", sym, tf, f"Liquidity: {lbl}",
                                price=mid, t=anchor_t, object_id=obj["id"], bias=obj["bias"],
                                meta={"pool_kind": pk, "pool_side": ps})
+            self._stamp_object_event(self.activity.latest(), {"object_event": "OBJECT_DRAWN", "kind": obj["kind"],
+                                                              "via": "mark_liquidity_zone"})
             return obj
 
     def mark_entry_sl_tp(self, side: str, entry: float, sl: float, tp: float,
@@ -815,11 +912,15 @@ class AgentChartController:
                 cursor_price=entry_f,
                 cursor_action="CALCULATING_ENTRY",
                 cursor_label=lbl,
+                cursor_stage="PLAN",
+                cursor_confidence=probability,
             )
-            self.activity.emit("CALCULATING_ENTRY", sym, tf, lbl,
+            self._stamp_object_event(self.activity.emit("CALCULATING_ENTRY", sym, tf, lbl,
                                price=entry_f, t=t0, object_id=obj["id"], bias=bias,
                                meta={"side": side_u, "entry": entry_f, "sl": sl_f, "tp": tp_f,
-                                     "position_size": size_f, "rr": calc_rr})
+                                     "position_size": size_f, "rr": calc_rr, "stage": "PLAN",
+                                     "confidence": probability}),
+                               {"object_event": "OBJECT_DRAWN", "kind": obj["kind"], "via": "mark_entry_sl_tp"})
             return obj
 
     # ------------------------------------------ object lifecycle & trade events
@@ -877,15 +978,36 @@ class AgentChartController:
                 self.viewport.update(cursor_t=ct if ct is not None else ...,
                                      cursor_price=px if px is not None else ...,
                                      cursor_action=ev_type, cursor_label=lbl)
-                self.activity.emit(ev_type, obj["symbol"], obj["timeframe"], lbl,
-                                   price=px, t=ct, object_id=obj["id"], bias=obj["bias"])
+                ev = self.activity.emit(ev_type, obj["symbol"], obj["timeframe"], lbl,
+                                   price=px, t=ct, object_id=obj["id"], bias=obj["bias"],
+                                   meta={"event": "object_updated", "kind": obj["kind"],
+                                         "changes": sorted(k for k in updates if k in ("label", "coords", "state", "probability"))})
+                self._stamp_object_event(ev, {"object_event": "OBJECT_UPDATED", "kind": obj["kind"],
+                                              "via": "update_object"})
             return obj
 
-    def delete_object(self, object_id: str, *, soft: bool = False) -> bool:
+    def delete_object(self, object_id: str, *, soft: bool = False, silent: bool = False) -> bool:
         with self._lock:
+            existing = self.registry.get(object_id)
+            if existing is None:
+                return False
             if soft:
-                return self.registry.cancel(object_id, reason="agent_deleted") is not None
-            return self.registry.delete(object_id)
+                removed = self.registry.cancel(object_id, reason="agent_deleted") is not None
+            else:
+                removed = self.registry.delete(object_id)
+            if removed and not silent:
+                coords = existing.get("coords") or {}
+                px = coords.get("price")
+                ct = coords.get("t1") or coords.get("t0")
+                lbl = f"Removed {existing['kind']}: {existing.get('label') or object_id}"
+                self.viewport.update(cursor_t=ct if ct is not None else ...,
+                                     cursor_price=px if px is not None else ...,
+                                     cursor_action="OBJECT_REMOVED", cursor_label=lbl,
+                                     cursor_stage="MANAGE")
+                self.activity.emit("OBJECT_REMOVED", existing["symbol"], existing["timeframe"], lbl,
+                                   price=px, t=ct, object_id=object_id, bias=existing.get("bias"),
+                                   meta={"event": "object_removed", "kind": existing["kind"], "soft": bool(soft)})
+            return removed
 
     def notify_order_submitted(self, side: str, price: float, position_size: float, *,
                                symbol: Optional[str] = None, timeframe: Optional[str] = None,
@@ -897,7 +1019,8 @@ class AgentChartController:
         lbl = f"Submitting {side_u} {float(position_size):g} lot @ {float(price):g}"
         with self._lock:
             self.viewport.update(cursor_t=t if t is not None else ..., cursor_price=float(price),
-                                 cursor_action="SUBMITTING_ORDER", cursor_label=lbl)
+                                 cursor_action="SUBMITTING_ORDER", cursor_label=lbl,
+                                 cursor_stage="EXECUTE", cursor_confidence=None)
             return self.activity.emit("SUBMITTING_ORDER", sym, tf, lbl,
                                       price=float(price), t=t, bias=bias,
                                       meta={"side": side_u, "position_size": float(position_size),
@@ -918,10 +1041,11 @@ class AgentChartController:
                 if tp is not None:
                     patch["tp"] = float(tp)
                 if patch:
-                    return self.update_object(object_id, patch)[0] if False else self._modify_and_return_event(object_id, patch)
+                    return self._modify_and_return_event(object_id, patch)
             self.viewport.update(cursor_t=t if t is not None else ...,
                                  cursor_price=float(px) if px is not None else ...,
-                                 cursor_action="MODIFYING_SL_TP", cursor_label=lbl)
+                                 cursor_action="MODIFYING_SL_TP", cursor_label=lbl,
+                                 cursor_stage="MANAGE")
             return self.activity.emit("MODIFYING_SL_TP", sym, tf, lbl,
                                       price=float(px) if px is not None else None,
                                       t=t, object_id=object_id,
@@ -948,7 +1072,8 @@ class AgentChartController:
                 if obj["meta"].get("filled"):
                     self.registry.update(obj["id"], meta=close_meta)
             self.viewport.update(cursor_t=t if t is not None else ..., cursor_price=float(price),
-                                 cursor_action="CLOSING_POSITION", cursor_label=lbl)
+                                 cursor_action="CLOSING_POSITION", cursor_label=lbl,
+                                 cursor_stage="MANAGE", cursor_confidence=None)
             return self.activity.emit("CLOSING_POSITION", sym, tf, lbl,
                                       price=float(price), t=t, object_id=object_id,
                                       meta={"side": side, "pnl": pnl, "reason": reason,
@@ -982,7 +1107,8 @@ class AgentChartController:
                                      meta={"filled": True, "ticket": ticket, "fill_price": float(price),
                                            "filled_at_t": t, "consumed_reason": "order_filled"})
             self.viewport.update(cursor_t=t if t is not None else ..., cursor_price=float(price),
-                                 cursor_action="ORDER_FILLED", cursor_label=lbl)
+                                 cursor_action="ORDER_FILLED", cursor_label=lbl,
+                                 cursor_stage="EXECUTE", cursor_confidence=None)
             return self.activity.emit("ORDER_FILLED", sym, tf, lbl, price=float(price), t=t, bias=bias,
                                       meta={"side": side_u, "position_size": float(position_size),
                                             "sl": sl, "tp": tp, "ticket": ticket, "decision_id": decision_id})
@@ -1001,7 +1127,8 @@ class AgentChartController:
             for obj in self._decision_objects(sym, tf, decision_id):
                 self.registry.cancel(obj["id"], reason=str(status).lower())
             self.viewport.update(cursor_t=t if t is not None else ..., cursor_price=float(price),
-                                 cursor_action="ORDER_REJECTED", cursor_label=lbl)
+                                 cursor_action="ORDER_REJECTED", cursor_label=lbl,
+                                 cursor_stage="EXECUTE", cursor_confidence=None)
             ev_meta: Dict[str, Any] = {"side": side_u, "position_size": float(position_size),
                                        "status": str(status), "block_reasons": codes,
                                        "decision_id": decision_id}
@@ -1009,6 +1136,192 @@ class AgentChartController:
                 ev_meta.update(meta)
             return self.activity.emit("ORDER_REJECTED", sym, tf, lbl, price=float(price), t=t, bias=bias,
                                       meta=ev_meta)
+
+    # ------------------------------------------- LIVE AUTO order lifecycle (magic)
+    def notify_live_rejected(self, side: str, price: float, position_size: float, *, reason: str = "",
+                             symbol: Optional[str] = None, timeframe: Optional[str] = None,
+                             decision_id: Optional[str] = None, ticket: Any = None,
+                             t: Optional[float] = None, meta: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+        """The broker refused a REAL LIVE AUTO order: chart shows the rejected order, never a fill."""
+        sym, tf = self._resolve_sym_tf(symbol, timeframe)
+        side_u = str(side or "").strip().upper()
+        bias = "BULLISH" if side_u == "BUY" else ("BEARISH" if side_u == "SELL" else "NEUTRAL")
+        px = float(price or 0.0)
+        lbl = f"LIVE_REJECTED {side_u} {sym}" + (f": {reason}" if reason else "")
+        with self._lock:
+            self.viewport.update(cursor_t=t if t is not None else ..., cursor_price=px or ...,
+                                 cursor_action="ORDER_REJECTED", cursor_label=lbl,
+                                 cursor_stage="EXECUTE", cursor_confidence=None)
+            ev_meta: Dict[str, Any] = {"side": side_u, "position_size": float(position_size),
+                                       "status": "LIVE_REJECTED", "block_reasons": [str(reason or "broker_rejected")],
+                                       "decision_id": decision_id, "ticket": ticket, "live": True}
+            if isinstance(meta, dict):
+                ev_meta.update(meta)
+            return self.activity.emit("LIVE_REJECTED", sym, tf, lbl, price=px or None, t=t, bias=bias, meta=ev_meta)
+
+    # ------------------------------------------- LIVE AUTO order lifecycle (magic)
+    _live_magic: Optional[int] = None       # set from the app so LIVE markers carry the app's magic
+    _live_markers: Dict[str, str] = {}      # ticket key -> order_marker object id
+    _live_markers_lock = threading.RLock()
+
+    def set_live_magic(self, magic: Optional[int]) -> None:
+        try:
+            self._live_magic = int(magic) if magic is not None else None
+        except (TypeError, ValueError):
+            self._live_magic = None
+        if self._live_magic is not None:
+            for obj in self.registry.list_objects(kind="order_marker"):
+                ticket = (obj.get("meta") or {}).get("ticket")
+                if ticket is not None:
+                    self._live_markers[str(ticket)] = obj["id"]
+
+    def live_marker_for_ticket(self, ticket: Any) -> Optional[Dict[str, Any]]:
+        with self._live_markers_lock:
+            oid = self._lookup_live_marker(ticket)
+        return self.registry.get(oid) if oid else None
+
+    def _remember_live_marker(self, ticket: Any, object_id: str) -> None:
+        if ticket is not None:
+            with self._live_markers_lock:
+                self._live_markers[str(ticket)] = object_id
+
+    def _lookup_live_marker(self, ticket: Any) -> Optional[str]:
+        if ticket is None:
+            return None
+        with self._live_markers_lock:
+            oid = self._live_markers.get(str(ticket))
+        return oid if oid and self.registry.get(oid) is not None else None
+
+    def notify_live_order_opened(self, side: str, price: float, position_size: float, *, sl: float = 0.0,
+                                 tp: float = 0.0, ticket: Any = None, symbol: Optional[str] = None,
+                                 timeframe: Optional[str] = None, decision_id: Optional[str] = None,
+                                 t: Optional[float] = None, phase: str = "filled") -> Dict[str, Any]:
+        """A real LIVE AUTO order was accepted by the broker: draw its marker and emit the fill event.
+
+        ``phase`` is ``"filled"`` (new order), ``"confirmed"`` (broker positions echo) or ``"restored"``.
+        """
+        sym, tf = self._resolve_sym_tf(symbol, timeframe)
+        side_u = str(side or "").strip().upper()
+        bias = "BULLISH" if side_u == "BUY" else "BEARISH"
+        px = float(price)
+        lot = float(position_size)
+        lbl = f"Filled {side_u} {lot:g} lot @ {px:g} (LIVE)"
+        with self._lock:
+            existing = self._lookup_live_marker(ticket)
+            spec: Dict[str, Any] = {
+                "kind": "order_marker",
+                "symbol": sym,
+                "timeframe": tf,
+                "dedup_key": f"live_order:{ticket if ticket is not None else sym + ':' + str(int(px))}",
+                "coords": {"t0": t, "t1": t, "p0": sl if sl else None, "p1": tp if tp else None, "price": px},
+                "label": lbl,
+                "state": "active",
+                "source": {"agent_id": "agi_core", "strategy_id": "live_auto", "decision_id": decision_id,
+                           "origin": "live_auto"},
+                "meta": {"ticket": ticket, "side": side_u, "entry": px, "sl": float(sl or 0.0),
+                         "tp": float(tp or 0.0), "position_size": lot, "lot": lot, "status": "filled",
+                         "magic": self._live_magic, "live": True, "opened_at_t": t,
+                         "filled": True, "fill_price": px, "seen_open": True},
+            }
+            if existing is not None:
+                spec["id"] = existing
+            obj = self.registry.upsert(spec)
+            self._remember_live_marker(ticket, obj["id"])
+            cursor_obj = self.viewport.to_dict()["ai_cursor"]
+            self.viewport.update(cursor_t=t if t is not None else ..., cursor_price=px,
+                                 cursor_action="ORDER_FILLED", cursor_label=lbl,
+                                 cursor_stage="EXECUTE", cursor_confidence=None)
+            ev_meta: Dict[str, Any] = {
+                "side": side_u, "position_size": lot, "sl": float(sl or 0.0), "tp": float(tp or 0.0),
+                "ticket": ticket, "decision_id": decision_id, "live": True,
+                "magic": self._live_magic, "order_marker_id": obj["id"], "phase": phase,
+            }
+            if phase == "restored":
+                ev_meta["restored"] = True
+                ev_meta["cursor"] = cursor_obj
+            return self.activity.emit("ORDER_FILLED", sym, tf, lbl, price=px, t=t, object_id=obj["id"],
+                                      bias=bias, meta=ev_meta)
+
+    def notify_live_marker_filled(self, ticket: Any, *, price: Optional[float] = None,
+                                  decision_id: Optional[str] = None,
+                                  t: Optional[float] = None) -> Optional[Dict[str, Any]]:
+        """A tracked LIVE order first confirmed open at the broker: mark it filled once."""
+        with self._lock:
+            oid = self._lookup_live_marker(ticket)
+            if oid is None:
+                return None
+            obj = self.registry.get(oid)
+            if obj is None or (obj.get("meta") or {}).get("seen_open"):
+                return None
+            meta = dict(obj.get("meta") or {}, seen_open=True)
+            self.registry.update(oid, state="active", meta=meta)
+            return self.notify_live_order_opened(
+                str(meta.get("side") or ""), float(price or obj["coords"].get("price") or 0.0),
+                float(meta.get("position_size") or 0.0),
+                sl=float(meta.get("sl") or 0.0), tp=float(meta.get("tp") or 0.0), ticket=ticket,
+                symbol=obj["symbol"], timeframe=obj["timeframe"], decision_id=decision_id or meta.get("decision_id"),
+                t=t, phase="confirmed")
+
+    def notify_live_marker_closed(self, ticket: Any, exit_price: float, *, reason: str = "",
+                                  pnl: Optional[float] = None, t: Optional[float] = None,
+                                  decision_id: Optional[str] = None) -> Optional[Dict[str, Any]]:
+        """A tracked LIVE position left the broker's open list: close its marker and emit CLOSING_POSITION."""
+        with self._lock:
+            oid = self._lookup_live_marker(ticket)
+            if oid is None:
+                return None
+            obj = self.registry.get(oid)
+            if obj is None:
+                return None
+            meta = dict(obj.get("meta") or {})
+            sym, tf = obj["symbol"], obj["timeframe"]
+            px = float(exit_price or obj["coords"].get("price") or 0.0)
+            self.registry.update(oid, state="consumed", meta=dict(
+                meta, closed_price=px, close_reason=reason, pnl=pnl, closed_at_t=t, status="closed"))
+            lbl = (f"Closed LIVE {meta.get('side') or ''} @ {px:g}"
+                   + (f" ({pnl:+.2f})" if pnl is not None else "") + (f" · {reason}" if reason else ""))
+            self.viewport.update(cursor_t=t if t is not None else ..., cursor_price=px,
+                                 cursor_action="CLOSING_POSITION", cursor_label=lbl,
+                                 cursor_stage="MANAGE", cursor_confidence=None)
+            return self.activity.emit(
+                "CLOSING_POSITION", sym, tf, lbl,
+                price=px, t=t, object_id=oid, bias=obj.get("bias"),
+                meta={"ticket": ticket, "side": meta.get("side"), "pnl": pnl, "reason": reason,
+                      "decision_id": decision_id or meta.get("decision_id"), "live": True,
+                      "magic": self._live_magic, "order_marker_id": oid})
+
+    def restore_live_markers(self, tracked_open: Sequence[Dict[str, Any]]) -> List[Dict[str, Any]]:
+        """Rebuild LIVE order markers from persisted tracked positions (reload / restart)."""
+        out: List[Dict[str, Any]] = []
+        with self._lock:
+            for tr in tracked_open or []:
+                if not isinstance(tr, dict) or tr.get("ticket") is None:
+                    continue
+                sym = str(tr.get("symbol") or self.viewport.symbol)
+                tf = str(tr.get("timeframe") or self.viewport.timeframe).strip().upper()
+                side_u = str(tr.get("side") or "").strip().upper()
+                px = float(tr.get("entry") or 0.0)
+                lot = float(tr.get("lot") or tr.get("volume") or 0.0)
+                sl, tp = float(tr.get("sl") or 0.0), float(tr.get("tp") or 0.0)
+                self._live_magic = tr.get("magic", self._live_magic)
+                obj = self.registry.upsert({
+                    "kind": "order_marker", "symbol": sym, "timeframe": tf,
+                    "dedup_key": f"live_order:{tr.get('ticket')}",
+                    "coords": {"t0": tr.get("opened_ts"), "t1": tr.get("opened_ts"),
+                               "p0": sl if sl else None, "p1": tp if tp else None, "price": px},
+                    "label": f"Filled {side_u} {lot:g} lot @ {px:g} (LIVE)",
+                    "bias": "BULLISH" if side_u == "BUY" else "BEARISH",
+                    "state": "active",
+                    "source": {"agent_id": "agi_core", "strategy_id": "live_auto",
+                               "decision_id": tr.get("decision_id"), "origin": "live_auto"},
+                    "meta": {"ticket": tr.get("ticket"), "side": side_u, "entry": px, "sl": sl, "tp": tp,
+                             "position_size": lot, "lot": lot, "status": "filled", "magic": tr.get("magic"),
+                             "live": True, "opened_at_t": tr.get("opened_ts"), "filled": True,
+                             "fill_price": px, "seen_open": bool(tr.get("seen_open"))},
+                })
+                self._remember_live_marker(tr.get("ticket"), obj["id"])
+                out.append(obj)
+        return out
 
     # ------------------------------------------- autonomous market analysis sync
     def sync_market_analysis(self, symbol: str, timeframe: str, bars: Any,
@@ -1089,6 +1402,14 @@ class AgentChartController:
             for synced_tf, keys in referenced.items():
                 dead = self.registry.expire_unreferenced(sym, synced_tf, ANALYSIS_KINDS, keys, "not_in_latest_analysis")
                 expired_ids.extend(o["id"] for o in dead)
+                for o in dead:
+                    ev = self.activity.emit(
+                        "OBJECT_REMOVED", o["symbol"], o["timeframe"], f"Expired {o['kind']}: {o.get('label') or o['id']}",
+                        price=(o.get("coords") or {}).get("price"),
+                        t=(o.get("coords") or {}).get("t1") or (o.get("coords") or {}).get("t0"),
+                        object_id=o["id"], bias=o.get("bias"),
+                        meta={"object_event": "OBJECT_REMOVED", "kind": o["kind"], "via": "expire_unreferenced",
+                              "reason": "not_in_latest_analysis"})
 
             # Emit concise activity badges for the latest newly discovered active patterns
             if "liquidity_sweep" in new_active_by_kind:
@@ -1192,17 +1513,22 @@ class AgentChartController:
                     f_high = fc.get("p1") if fc.get("p1") is not None else fc.get("price")
                     f_mid = fc.get("price") if fc.get("price") is not None else last_close
                     f_lbl = f"Watching {focus_obj['label']}"
+                    f_stage = "ANALYZE"
+                    f_conf = float(focus_obj.get("probability") or 0.5)
                 else:
                     f_low = min(b["l"] for b in vis_window[-20:])
                     f_high = max(b["h"] for b in vis_window[-20:])
                     f_mid = last_close
                     f_lbl = f"Observing {sym} {tf} @ {last_close:g}"
+                    f_stage = "OBSERVE"
+                    f_conf = float(analysis.get("confluence_score") or 0.0) or None
                 self.viewport.update(
                     symbol=sym, timeframe=tf, bias=new_bias,
                     visible_from_t=vis_from, visible_to_t=vis_to,
                     focus_price_low=f_low, focus_price_high=f_high,
                     cursor_t=vis_to, cursor_price=f_mid,
                     cursor_action="OBSERVING_ZONE", cursor_label=f_lbl,
+                    cursor_stage=f_stage, cursor_confidence=f_conf,
                 )
                 if created_ids and focus_obj is not None:
                     self.activity.emit("OBSERVING_ZONE", sym, tf, f_lbl,
