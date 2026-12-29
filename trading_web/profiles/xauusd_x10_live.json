@@ -57,7 +57,9 @@
     "lot_step": 0.01,
     "fallback_lot": 0.15,
     "default_rr": 2.5,
-    "default_sl_atr": 1.0
+    "default_sl_atr": 1.0,
+    "quant_adx_floor": 28.0,
+    "quant_max_dist_ema20_atr": 2.0
   },
   "risk_by_symbol": {
     "XAUUSDc": {
@@ -85,6 +87,9 @@
     "trailing_be_r": 1.0,
     "trailing_start_r": 1.8,
     "trailing_atr_mult": 1.0,
+    "one_entry_per_signal_bar": true,
+    "pyramid_requires_breakeven": true,
+    "sizing_equity_basis": "min_balance_equity",
     "auto_arm_ttl_sec": 604800
   },
   "safety": {

@@ -43,6 +43,25 @@ def _f(v: Any, default: float = 0.0) -> float:
         return default
 
 
+def resolve_sizing_equity(account: Dict[str, Any], live_cfg: Optional[Dict[str, Any]] = None) -> float:
+    """Resolve capital basis used for lot sizing and risk-% gates.
+
+    Preserves explicit 0 or negative equity values instead of masking them with
+    a positive balance.  When ``live.sizing_equity_basis == "min_balance_equity"``
+    returns ``min(balance, equity)`` so other EAs' floating profit never inflates
+    lot size while their floating loss still shrinks available capital.
+    """
+    acct = account or {}
+    basis = str((live_cfg or {}).get("sizing_equity_basis") or "equity").strip().lower()
+    has_eq = acct.get("equity") is not None
+    has_bal = acct.get("balance") is not None
+    equity = _f(acct.get("equity"), _f(acct.get("balance"), 0.0)) if has_eq else _f(acct.get("balance"), 0.0)
+    balance = _f(acct.get("balance"), equity) if has_bal else equity
+    if basis == "min_balance_equity":
+        return min(balance, equity)
+    return equity
+
+
 class LiveAuditLog:
     """Append-only JSONL audit trail for every live execution event."""
 
@@ -202,8 +221,10 @@ def evaluate_live_order(
         vpp = tick_value / tick_size
     else:
         vpp = contract_size or 1.0
+    sizing_equity_basis = str((live_cfg or {}).get("sizing_equity_basis") or "equity").strip().lower()
+    sizing_equity = resolve_sizing_equity(account, live_cfg)
     risk_amount = abs(entry - sl) * volume * vpp if (entry > 0 and sl > 0 and volume > 0) else 0.0
-    risk_pct = (risk_amount / equity * 100.0) if equity > 0 else 999.0
+    risk_pct = (risk_amount / sizing_equity * 100.0) if sizing_equity > 0 else 999.0
     hard_max_risk_pct = max(0.01, min(100.0, _f(live_cfg.get("hard_max_risk_pct"), 1.0) or 1.0))
     max_risk_pct = min(_f(live_cfg.get("max_risk_pct"), 0.5), hard_max_risk_pct)
     # When min_target_lot promotes a trade above max_risk_pct, permit up to hard_max_risk_pct strictly at min_target_lot.
@@ -212,8 +233,9 @@ def evaluate_live_order(
         if (min_target_lot > 0 and abs(volume - min_target_lot) <= 1e-9)
         else max_risk_pct
     )
-    check("max_risk_pct", entry > 0 and sl > 0 and volume > 0 and risk_pct <= effective_limit + 1e-9,
-          f"risk_pct={risk_pct:.3f}% limit={effective_limit:.3f}% hard_cap={hard_max_risk_pct:.3f}%")
+    check("max_risk_pct", entry > 0 and sl > 0 and volume > 0 and sizing_equity > 0 and risk_pct <= effective_limit + 1e-9,
+          f"risk_pct={risk_pct:.3f}% limit={effective_limit:.3f}% hard_cap={hard_max_risk_pct:.3f}% "
+          f"basis={sizing_equity_basis} sizing_equity={sizing_equity:.2f}")
     rr = (abs(tp - entry) / abs(entry - sl)) if (tp > 0 and entry > 0 and sl > 0 and abs(entry - sl) > 0) else 0.0
 
     return {
@@ -222,6 +244,8 @@ def evaluate_live_order(
         "checks": checks,
         "entry": round(entry, 8), "risk_amount": round(risk_amount, 4), "risk_pct": round(risk_pct, 4),
         "rr": round(rr, 3), "vpp": vpp,
+        "sizing_equity": round(sizing_equity, 4),
+        "sizing_equity_basis": sizing_equity_basis,
     }
 
 

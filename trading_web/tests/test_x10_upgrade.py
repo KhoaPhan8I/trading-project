@@ -838,7 +838,9 @@ class HotfixV310QuantHybridTests(LiveAutoBase):
         # Case 2: FCC health offline -> _auto_tick does NOT enter SAFE_LOCK, 0 complete_json calls, executes 0.15 SELL
         broker2 = _TrailingMockBroker(equity=224.0, balance=550.0)
         fcc_off = _CountingFailFCC(healthy=False, error="HTTP 503: offline")
-        app2 = self.make_app(client=fcc_off, broker=broker2, cfg=cfg)
+        tmp2 = tempfile.mkdtemp(prefix="tw_x10_c2_")
+        app2 = TradingWebApp(cfg, state_dir=tmp2, existing=FakeExisting(), client=fcc_off,
+                             clock=lambda: self.now[0], start_scheduler=False, broker=broker2)
         try:
             bars = _trend_bars("DOWN", n=120, start_price=3650.0, t0=int(self.now[0]) - 119 * 300)
             self._patch_market_bars(app2, bars, spread=200.0, broker=broker2)
@@ -858,6 +860,7 @@ class HotfixV310QuantHybridTests(LiveAutoBase):
             self.assertEqual(placed2[0]["magic"], MAGIC)
         finally:
             app2.shutdown()
+            shutil.rmtree(tmp2, ignore_errors=True)
 
     def test_classic_mode_fallback_flag_off_vs_on_safe_lock(self):
         range_bars = _range_bars(n=120, center=3600.0, t0=int(self.now[0]) - 119 * 300)

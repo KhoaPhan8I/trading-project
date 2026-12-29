@@ -167,7 +167,10 @@
     "max_daily_trades": 5,
     "max_consecutive_losses": 2,
     "max_errors": 5,
-    "order_retry_cooldown_sec": 60.0
+    "order_retry_cooldown_sec": 60.0,
+    "one_entry_per_signal_bar": false,
+    "pyramid_requires_breakeven": false,
+    "sizing_equity_basis": "equity"
   },
   "mt5": {
     "enabled": true,

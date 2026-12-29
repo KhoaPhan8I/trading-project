@@ -175,6 +175,10 @@ def evaluate_quant_gold(
     min_rr = _f(rcfg.get("min_rr"), 2.0)
     default_rr = _f(rcfg.get("default_rr"), 2.5)
     rr_target = max(2.2, min_rr, default_rr)
+    adx_floor = max(0.0, _f(rcfg.get("quant_adx_floor"), 22.0))
+    pullback_enabled = bool(rcfg.get("quant_pullback_enabled", True))
+    rsi_floor = max(0.0, min(49.0, _f(rcfg.get("quant_rsi_no_chase_floor"), 20.0)))
+    max_dist_ema20_atr = max(0.1, _f(rcfg.get("quant_max_dist_ema20_atr"), 3.0))
 
     def _build_levels(action: str) -> Dict[str, float]:
         ref = ask if (action == "BUY" and ask > 0) else (bid if (action == "SELL" and bid > 0) else last_close)
@@ -201,7 +205,7 @@ def evaluate_quant_gold(
         return {"bull": 0.0, "bear": c, "neutral": neu, "bull_count": 0, "bear_count": 3, "neutral_count": 0}
 
     # Choppy RANGE guard: block when ADX14 < 18 unless extreme reversal >= 0.75 confidence
-    if adx14 < 18.0:
+    if adx14 < min(18.0, adx_floor):
         rpos = range_pos if range_pos is not None else 0.5
         bull_extreme = rsi14 <= 24.0 and rpos <= 0.12 and body_ratio >= 0.45 and bos == "BULL"
         bear_extreme = rsi14 >= 76.0 and rpos >= 0.88 and body_ratio <= -0.45 and bos == "BEAR"
@@ -265,19 +269,19 @@ def evaluate_quant_gold(
     if bear_mom:
         bear_factors.append("momentum_bear")
 
-    bull_rsi = 38.0 <= rsi14 <= 80.0
-    bear_rsi = 20.0 <= rsi14 <= 62.0
+    bull_rsi = 38.0 <= rsi14 <= (100.0 - rsi_floor)
+    bear_rsi = rsi_floor <= rsi14 <= 62.0
     if bull_rsi:
         bull_factors.append(f"rsi14={rsi14:.1f}")
     if bear_rsi:
         bear_factors.append(f"rsi14={rsi14:.1f}")
 
-    # Avoid chasing absurdly overextended candles (> 3.0 ATR away from EMA20)
+    # Avoid chasing absurdly overextended candles (> max_dist_ema20_atr away from EMA20)
     dist_ema20_atr = abs(last_close - ema20) / atr14 if atr14 > 0 else 0.0
-    not_overextended = dist_ema20_atr <= 3.0
+    not_overextended = dist_ema20_atr <= max_dist_ema20_atr
 
-    bull_pullback = adx14 >= 28.0 and dist_ema20_atr <= 2.0 and bull_mom
-    bear_pullback = adx14 >= 28.0 and dist_ema20_atr <= 2.0 and bear_mom
+    bull_pullback = pullback_enabled and adx14 >= 28.0 and dist_ema20_atr <= 2.0 and bull_mom
+    bear_pullback = pullback_enabled and adx14 >= 28.0 and dist_ema20_atr <= 2.0 and bear_mom
 
     bull_impulse = body_ratio >= 0.15
     bear_impulse = body_ratio <= -0.15
@@ -317,8 +321,8 @@ def evaluate_quant_gold(
         )
         return out
 
-    # Score confidence deterministically in [0.65, 0.88] when trending strongly (ADX >= 22)
-    adx_bonus = min(0.10, max(0.0, (adx14 - 22.0) * 0.006))
+    # Score confidence deterministically in [0.65, 0.88] when trending strongly (ADX >= adx_floor)
+    adx_bonus = min(0.10, max(0.0, (adx14 - adx_floor) * 0.006))
     struct_bonus = 0.07 if (eff_bos == ("BULL" if chosen_action == "BUY" else "BEAR")) else (
         0.04 if eff_local_break == ("BULL" if chosen_action == "BUY" else "BEAR") else 0.0
     )
@@ -329,7 +333,7 @@ def evaluate_quant_gold(
     unc = round(max(0.12, min(0.45, 1.0 - conf)), 4)
 
     # Ensure strong trending setups with alignment + BOS/momentum + trigger clear the 0.65/0.35 bar
-    strong_trend = adx14 >= 22.0
+    strong_trend = adx14 >= adx_floor
     if strong_trend and conf < 0.65:
         conf = 0.66
         unc = 0.34

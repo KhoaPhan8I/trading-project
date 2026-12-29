@@ -31,7 +31,7 @@ from .onchart_bridge.skills_loader import SkillLoader
 from .paper import PaperBroker
 
 APP_NAME = "AGI Trading Terminal"
-APP_VERSION = "3.1.0"
+APP_VERSION = "3.2.0"
 _MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
 AUTO_MIN_INTERVAL = 30
 AUTO_MAX_INTERVAL = 600
@@ -1153,10 +1153,6 @@ class TradingWebApp:
                     self._log("error", f"backoff bookkeeping failed: {type(exc).__name__}: {exc}"[:200])
             job = self._jobs.get(job_id)
             verdict["seq"] = job.get("seq") if job else None
-            if job is not None:
-                job.update({"status": "error" if err else "done", "finished_at": _iso(self.clock()),
-                            "finished_ts": self.clock(), "result": verdict,
-                            "market_source": verdict.get("market_source"), "error": err})
             self._latest[self._key(symbol, tf)] = verdict
         self._save_latest()
         if err:
@@ -1164,23 +1160,29 @@ class TradingWebApp:
                 self.memory.record_decision(verdict)
             self.memory.record_event("error", f"Hội đồng lỗi {symbol} {tf}: {err}", symbol)
             self._log("error", f"council error {symbol} {tf}: {err}")
-            return
-        try:
-            if hasattr(self.memory, "update_decision"):
-                self.memory.update_decision(str(verdict.get("id")), {
-                    "execution": execution, "auto_cycle": bool(auto_run),
-                    "stale_data": bool(stale_info.get("market_stale")),
-                    "stale_sec": stale_info.get("stale_sec"),
-                    "last_bar_time": stale_info.get("last_bar_time"),
-                    "summary_vi": verdict.get("summary_vi"), "proposed": verdict.get("proposed"),
-                    "votes": verdict.get("votes"),
-                })
-        except Exception:  # noqa: BLE001
-            self._log("error", "decision bookkeeping failed: " + traceback.format_exc()[-300:])
-        self.memory.record_event("info", f"Hội đồng xong {symbol} {tf}: {verdict.get('summary_vi', '')[:140]}"
-                                         + (f" · AUTO: {execution.get('note', '')}" if auto_run else ""), symbol)
-        self._log("info", f"council done {symbol} {tf} action={verdict.get('action')} auto={auto_run} "
-                          f"exec={execution.get('note')} stages={res.get('stages')}")
+        else:
+            try:
+                if hasattr(self.memory, "update_decision"):
+                    self.memory.update_decision(str(verdict.get("id")), {
+                        "execution": execution, "auto_cycle": bool(auto_run),
+                        "stale_data": bool(stale_info.get("market_stale")),
+                        "stale_sec": stale_info.get("stale_sec"),
+                        "last_bar_time": stale_info.get("last_bar_time"),
+                        "summary_vi": verdict.get("summary_vi"), "proposed": verdict.get("proposed"),
+                        "votes": verdict.get("votes"),
+                    })
+            except Exception:  # noqa: BLE001
+                self._log("error", "decision bookkeeping failed: " + traceback.format_exc()[-300:])
+            self.memory.record_event("info", f"Hội đồng xong {symbol} {tf}: {verdict.get('summary_vi', '')[:140]}"
+                                             + (f" · AUTO: {execution.get('note', '')}" if auto_run else ""), symbol)
+            self._log("info", f"council done {symbol} {tf} action={verdict.get('action')} auto={auto_run} "
+                              f"exec={execution.get('note')} stages={res.get('stages')}")
+        with self._lock:
+            job = self._jobs.get(job_id)
+            if job is not None:
+                job.update({"status": "error" if err else "done", "finished_at": _iso(self.clock()),
+                            "finished_ts": self.clock(), "result": verdict,
+                            "market_source": verdict.get("market_source"), "error": err})
 
     # ------------------------------------------------------- phase 4 LIVE AUTO
     def _live_auto_magic(self) -> int:
@@ -1211,7 +1213,11 @@ class TradingWebApp:
             self._live_perf["day"] = {
                 "date": today, "trades": 0, "realized_pnl": 0.0,
                 "consecutive_losses": streak, "errors": 0, "last_attempt_ts": {},
+                "last_entry_ts": {}, "last_entry_bar_ts": {},
             }
+        else:
+            day.setdefault("last_entry_ts", {})
+            day.setdefault("last_entry_bar_ts", {})
         return self._live_perf["day"]
 
     def _trip_live_auto_circuit(self, reason: str, detail: Optional[Dict[str, Any]] = None,
@@ -1485,6 +1491,7 @@ class TradingWebApp:
                         if not tracked.get("initial_risk_dist"):
                             tracked["initial_risk_dist"] = round(init_dist, 6)
                         tracked["sl"] = new_sl
+                        tracked["trailing_stage"] = plan.get("stage")
                         self._persist_live_perf(now)
                 audit_data = {
                     "ticket": ticket, "symbol": sym, "side": side, "magic": magic,
@@ -1953,6 +1960,9 @@ class TradingWebApp:
                 "daily_loss_stop_pct": float(self.live_cfg.get("daily_loss_stop_pct", 3.0)),
                 "max_positions": int(self.live_cfg.get("max_positions", 2)),
                 "max_positions_per_symbol": int(self.live_cfg.get("max_positions_per_symbol", 1) or 1),
+                "one_entry_per_signal_bar": bool(self.live_cfg.get("one_entry_per_signal_bar", False)),
+                "pyramid_requires_breakeven": bool(self.live_cfg.get("pyramid_requires_breakeven", False)),
+                "sizing_equity_basis": str(self.live_cfg.get("sizing_equity_basis") or "equity"),
                 "max_spread_points": float(self.live_cfg.get("max_spread_points", 350.0)),
                 "max_volume": float(self.live_cfg.get("max_volume", 1.0)),
                 "max_daily_trades": int(self.live_cfg.get("max_daily_trades", 5) or 5),
@@ -2377,6 +2387,13 @@ class TradingWebApp:
         day["trades"] = int(day.get("trades") or 0) + 1
         day["errors"] = 0
         day.setdefault("last_attempt_ts", {}).pop(symbol, None)
+        day.setdefault("last_entry_ts", {})[symbol] = now
+        try:
+            bar_t = int(float(verdict.get("bar_time") or 0))
+        except (TypeError, ValueError):
+            bar_t = 0
+        if bar_t > 0:
+            day.setdefault("last_entry_bar_ts", {})[symbol] = bar_t
         ticket = res.get("ticket") or res.get("order") or res.get("deal") or ("lv_" + uuid.uuid4().hex[:10])
         entry_px = float(res.get("price") or gates.get("entry") or 0.0)
         qmeta = live_auto._quote_meta(quote, self.symbols.get(symbol))
@@ -2391,6 +2408,7 @@ class TradingWebApp:
             "side": action, "lot": volume, "volume": volume, "entry": entry_px,
             "sl": sl, "initial_sl": sl, "initial_risk_dist": round(abs(entry_px - sl), 6) if entry_px > 0 and sl > 0 else 0.0,
             "tp": tp, "magic": magic, "decision_id": verdict.get("id"),
+            "entry_bar_time": bar_t,
             "opened_at": live_auto.iso_utc(now), "opened_ts": now, "seen_open": False,
             "risk_amount": round(risk_amount, 4), "vpp": vpp, "last_mark": entry_px,
             "source": "LIVE_AUTO", "sentiment": None, "regime": verdict.get("regime"),

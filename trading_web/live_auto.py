@@ -14,7 +14,7 @@ import time
 from datetime import datetime, timezone
 from typing import Any, Dict, List, Optional, Tuple
 
-from .live_broker import _f, evaluate_live_order
+from .live_broker import _f, evaluate_live_order, resolve_sizing_equity
 from .onchart_bridge import risk as risk_mod
 
 DEFAULT_MAGIC = 20261224
@@ -103,6 +103,8 @@ def default_perf(now: float) -> Dict[str, Any]:
             "consecutive_losses": 0,
             "errors": 0,
             "last_attempt_ts": {},
+            "last_entry_ts": {},
+            "last_entry_bar_ts": {},
         },
         "updated_at": iso_utc(now),
     }
@@ -125,6 +127,7 @@ def load_live_perf(path: str, now: float) -> Dict[str, Any]:
                     perf["day"].update({
                         "date": day_str(now), "trades": 0, "realized_pnl": 0.0,
                         "errors": 0, "last_attempt_ts": {},
+                        "last_entry_ts": {}, "last_entry_bar_ts": {},
                         "consecutive_losses": int(_f(day.get("consecutive_losses"), 0)),
                     })
                 else:
@@ -134,6 +137,8 @@ def load_live_perf(path: str, now: float) -> Dict[str, Any]:
                         "consecutive_losses": int(_f(day.get("consecutive_losses"), 0)),
                         "errors": int(_f(day.get("errors"), 0)),
                         "last_attempt_ts": dict(day.get("last_attempt_ts") or {}),
+                        "last_entry_ts": dict(day.get("last_entry_ts") or {}),
+                        "last_entry_bar_ts": dict(day.get("last_entry_bar_ts") or {}),
                     })
     except (OSError, ValueError):
         pass
@@ -240,9 +245,11 @@ def size_live_volume(
         return {"ok": False, "volume": 0.0, "reason": "sl_required"}
     if (side == "BUY" and sl >= entry) or (side == "SELL" and sl <= entry):
         return {"ok": False, "volume": 0.0, "reason": "sl_tp_geometry: SL sai hướng so với giá thị trường"}
-    equity = _f(account.get("equity"), _f(account.get("balance")))
+    sizing_equity_basis = str((live_cfg or {}).get("sizing_equity_basis") or "equity").strip().lower()
+    equity = resolve_sizing_equity(account, live_cfg)
     if equity <= 0:
-        return {"ok": False, "volume": 0.0, "reason": "equity_positive: equity<=0"}
+        return {"ok": False, "volume": 0.0, "reason": "equity_positive: equity<=0",
+                "sizing_equity": equity, "sizing_equity_basis": sizing_equity_basis}
     meta = _quote_meta(quote, symbol_cfg)
     hard_cap = _resolve_hard_max_risk_pct(live_cfg)
     live_max_risk = _f(live_cfg.get("max_risk_pct"), 0.5)
@@ -300,7 +307,28 @@ def size_live_volume(
                 "sizing": sizing, "risk_pct_target": risk_pct}
     return {"ok": True, "volume": lot, "reason": "", "sizing": sizing,
             "risk_pct_target": risk_pct, "cap": cap, "entry": entry,
-            "promoted_to_min_target": bool(sizing.get("promoted_to_min_target"))}
+            "promoted_to_min_target": bool(sizing.get("promoted_to_min_target")),
+            "sizing_equity": round(equity, 4), "sizing_equity_basis": sizing_equity_basis}
+
+
+_TF_SECONDS = {
+    "M1": 60, "M5": 300, "M15": 900, "M30": 1800,
+    "H1": 3600, "H4": 14400, "D1": 86400,
+}
+
+
+def is_position_at_breakeven_or_better(pos: Dict[str, Any]) -> bool:
+    """True when an open position's SL sits at or beyond entry in its favor."""
+    if not isinstance(pos, dict):
+        return False
+    side = str(pos.get("side") or "").strip().upper()
+    entry = _f(pos.get("entry"), _f(pos.get("price_open"), 0.0))
+    sl = _f(pos.get("sl"), 0.0)
+    if side not in ("BUY", "SELL") or entry <= 0 or sl <= 0:
+        return False
+    if side == "BUY":
+        return sl >= entry - 1e-9
+    return sl <= entry + 1e-9
 
 
 # ------------------------------------------------------------------- guards
@@ -408,6 +436,76 @@ def evaluate_live_auto_entry(
 
     # daily trade cap (live auto counts its own opened trades today)
     day = perf_day or {}
+    # Optional v3.2.0 guard: at most one new entry per signal bar per symbol.
+    if bool(live_cfg.get("one_entry_per_signal_bar", False)):
+        tf = str(verdict.get("timeframe") or "M5").strip().upper()
+        bar_sec = _TF_SECONDS.get(tf, 300)
+        bar_time = int(_f(verdict.get("bar_time"), 0))
+        now_val = float(now) if now is not None else 0.0
+        cur_bucket = (int(now_val // bar_sec) * bar_sec) if now_val > 0 else 0
+        same_bar = False
+        sb_detail = f"symbol={symbol} tf={tf} bar_time={bar_time}"
+        last_entry_bar_ts = int(_f((day.get("last_entry_bar_ts") or {}).get(symbol), 0))
+        if bar_time > 0 and last_entry_bar_ts == bar_time:
+            same_bar = True
+            sb_detail = f"symbol={symbol} last_entry_bar_ts={last_entry_bar_ts} bar_time={bar_time}"
+        last_entry_ts = _f((day.get("last_entry_ts") or {}).get(symbol), 0.0)
+        if (not same_bar) and cur_bucket > 0 and last_entry_ts > 0:
+            if int(last_entry_ts // bar_sec) * bar_sec == cur_bucket:
+                same_bar = True
+                sb_detail = f"symbol={symbol} last_entry_ts={int(last_entry_ts)} bucket={cur_bucket}"
+        if (not same_bar) and cur_bucket > 0:
+            for p in positions_own or []:
+                if str(p.get("symbol") or "") != symbol:
+                    continue
+                pts = _f(p.get("opened_ts"), _f(p.get("time"), 0.0))
+                if pts > 0 and int(pts // bar_sec) * bar_sec == cur_bucket:
+                    same_bar = True
+                    sb_detail = f"symbol={symbol} ticket={p.get('ticket')} opened_in_bucket={cur_bucket}"
+                    break
+        if not same_bar:
+            for t in tracked_sym:
+                t_bt = int(_f(t.get("entry_bar_time"), 0))
+                t_ts = _f(t.get("opened_ts"), 0.0)
+                if bar_time > 0 and t_bt == bar_time:
+                    same_bar = True
+                    sb_detail = f"symbol={symbol} tracked={t.get('ticket')} entry_bar_time={t_bt}"
+                    break
+                if cur_bucket > 0 and t_ts > 0 and int(t_ts // bar_sec) * bar_sec == cur_bucket:
+                    same_bar = True
+                    sb_detail = f"symbol={symbol} tracked={t.get('ticket')} opened_in_bucket={cur_bucket}"
+                    break
+        add_check("one_entry_per_bar", not same_bar, sb_detail)
+
+    # Optional v3.2.0 guard: pyramiding same direction requires existing own positions at BE or better.
+    if bool(live_cfg.get("pyramid_requires_breakeven", False)) and side in ("BUY", "SELL"):
+        same_side_open: List[Dict[str, Any]] = []
+        seen_tickets = set()
+        for p in positions_own or []:
+            if str(p.get("symbol") or "") != symbol:
+                continue
+            if str(p.get("side") or "").strip().upper() != side:
+                continue
+            same_side_open.append(p)
+            if p.get("ticket") is not None:
+                seen_tickets.add(p.get("ticket"))
+        for t in tracked_sym:
+            if str(t.get("side") or "").strip().upper() != side:
+                continue
+            if t.get("ticket") is not None and t.get("ticket") in seen_tickets:
+                continue
+            same_side_open.append(t)
+        not_be = [p for p in same_side_open if not is_position_at_breakeven_or_better(p)]
+        if not_be:
+            p0 = not_be[0]
+            e0 = _f(p0.get("entry"), _f(p0.get("price_open"), 0.0))
+            s0 = _f(p0.get("sl"), 0.0)
+            add_check("pyramid_needs_breakeven", False,
+                      f"ticket={p0.get('ticket')} side={side} entry={e0:g} sl={s0:g} not_at_be")
+        else:
+            add_check("pyramid_needs_breakeven", True,
+                      f"same_side_open={len(same_side_open)} all_at_be_or_better")
+
     trades_today = int(_f(day.get("trades"), 0))
     max_daily_trades = int(_f(live_cfg.get("max_daily_trades"), _f(risk_limits.get("max_daily_trades"), 10)))
     add_check("max_daily_trades", trades_today < max_daily_trades,
