@@ -594,7 +594,9 @@ class LiveWordingAndViewOnlyTests(unittest.TestCase):
         self.assertIn(".sc-rows { display: grid; grid-template-columns: repeat(5, max-content); column-gap: 16px; row-gap: 0; }", css)
         self.assertIn(".sc-title { height: 20px; }", css)
         self.assertIn(".sc-row, .sc-regime { height: 14px; line-height: 14px; font-size: 11px; gap: 4px; }", css)
-        self.assertIn(".sc-activity { position: fixed; right: 12px; bottom: 58px;", css)
+        self.assertIn(".sc-activity { position: fixed; right: 22px; bottom: 8px;", css)
+        self.assertIn("function placeActivity()", sc)
+        self.assertIn("placeActivity();", sc)
         self.assertIn("sc-rows", css + html + sc)       # the legend rows are unchanged, only tightened by CSS
         self.assertEqual(sc.count("function layout()"), 1)
 

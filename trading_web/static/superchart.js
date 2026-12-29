@@ -50,7 +50,15 @@
       hover = d ? { time: d.time, o: d.open, h: d.high, l: d.low, c: d.close, v: v ? v.value : null } : null;
       renderOhlc();
     });
-    new ResizeObserver(() => requestAnimationFrame(place)).observe($("sc-chart"));
+    // D7: the chart only follows its container when told; without this the canvas keeps its old
+    // width after a viewport change and runs under the price axis and the overlays.
+    const fitChart = () => {
+      const host = $("sc-chart");
+      if (!host || host.clientWidth <= 0 || host.clientHeight <= 0) return;
+      const w = Math.floor(host.getBoundingClientRect().width), h = Math.floor(host.getBoundingClientRect().height);
+      if (w > 0 && h > 0) { try { chart.applyOptions({ width: w, height: h }); } catch (e) { /* chart not laid out yet */ } }
+    };
+    new ResizeObserver(() => requestAnimationFrame(() => { fitChart(); place(); })).observe($("sc-chart"));
   }
 
   // Re-applies the range after the frame in which Lightweight Charts consumed the new data.
@@ -385,6 +393,29 @@
 
   const fmtVol = (v) => { const x = fmt.num(v); return x === null ? "—" : x >= 1e6 ? (x / 1e6).toFixed(2) + "M" : x >= 1e3 ? (x / 1e3).toFixed(2) + "K" : String(Math.round(x)); };
 
+  // D7: the activity panel floats inside the price pane, right of the status text and left of the price axis,
+  // so it never covers the RSI pane, the right axis labels or the TradingView logo lane.
+  function placeActivity() {
+    const act = $("sc-activity"), ui = $("sc-ui");
+    if (!act || !ui || !chart) return;
+    const panes = chart.panes();
+    const p0 = panes[0] && panes[0].getHTMLElement();
+    if (!p0) return;
+    const r = p0.getBoundingClientRect(), base = ui.getBoundingClientRect();
+    const axW = Math.round(chart.priceScale("right").width() || 0);
+    const right = Math.round(window.innerWidth - r.right + axW + 10);
+    act.style.left = "auto";
+    act.style.right = right + "px";
+    act.style.top = "auto";
+    act.style.width = Math.min(320, Math.max(220, Math.round(window.innerWidth * 0.24))) + "px";
+    const status = $("sc-status"), st = status ? status.getBoundingClientRect() : null;
+    const actLeft = window.innerWidth - right - act.offsetWidth;
+    const aboveStatus = st && st.width > 0 && actLeft < st.right + 6;
+    act.style.bottom = aboveStatus ? Math.round(window.innerHeight - st.top + 4) + "px" : Math.round(window.innerHeight - r.bottom + 8) + "px";
+    const maxByPane = Math.round((aboveStatus ? st.top - 4 : r.bottom - 8) - (r.top + 8));
+    act.style.maxHeight = Math.max(96, Math.min(Math.round(window.innerHeight * 0.34), maxByPane)) + "px";
+  }
+
   // Legends and boxes are positioned from the measured pane rectangles (pane elements cannot anchor children).
   function place() {
     if (!chart) return;
@@ -405,6 +436,7 @@
     const noteLeft = Math.max(r.left, $("sc-legend-0").getBoundingClientRect().right) - base.left + 12;
     note.style.left = Math.round(noteLeft) + "px";
     note.style.maxWidth = Math.round(r.right - base.left - chart.priceScale("right").width() - noteLeft - 12) + "px";
+    placeActivity();
   }
 
   // D7: measured geometry of the price-pane legend and the TradingView attribution logo (paid, not moved).

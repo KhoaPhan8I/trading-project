@@ -630,7 +630,7 @@ a#tv-attr-logo { left: auto !important; right: 12px !important; bottom: 4px !imp
 .drawer .risk-panel { grid-column: 2; grid-row: 3; }
 
 /* ---- Phase 6b: Agent activity feed, loop state chip, registry drill ---- */
-.sc-activity { position: fixed; right: 12px; bottom: 58px; z-index: 5; width: min(320px, 34vw); max-height: 34vh; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; background: rgba(7, 11, 20, 0.86); overflow: hidden; font-size: 11px; }
+.sc-activity { position: fixed; right: 22px; bottom: 8px; z-index: 5; width: min(320px, 24vw); max-height: 34vh; display: flex; flex-direction: column; border: 1px solid var(--line); border-radius: 8px; background: rgba(7, 11, 20, 0.86); overflow: hidden; font-size: 11px; }
 .sc-activity-head { display: flex; align-items: center; justify-content: space-between; padding: 4px 8px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 10px; font-weight: 700; letter-spacing: 0.06em; }
 .sc-activity-list { margin: 0; padding: 4px 8px 6px; list-style: none; overflow-y: auto; display: flex; flex-direction: column; gap: 3px; }
 .sc-activity-list li { display: flex; gap: 6px; align-items: baseline; line-height: 1.35; color: var(--text); }
