@@ -1,0 +1,39 @@
+test_events_are_ordered_persisted_and_paged_by_since_seq (trading_web.tests.test_phase7_activity.ActivityFeedTests.test_events_are_ordered_persisted_and_paged_by_since_seq) ... ok
+test_live_magic_marker_lifecycle_emits_events (trading_web.tests.test_phase7_activity.ActivityFeedTests.test_live_magic_marker_lifecycle_emits_events) ... ok
+test_object_crud_emits_drawn_updated_removed (trading_web.tests.test_phase7_activity.ActivityFeedTests.test_object_crud_emits_drawn_updated_removed) ... ok
+test_viewport_cursor_update_is_persisted (trading_web.tests.test_phase7_activity.ActivityFeedTests.test_viewport_cursor_update_is_persisted) ... ok
+test_controller_crud_reaches_the_viewer_object_view_and_event_stream (trading_web.tests.test_phase7_activity.Item47ObjectSyncTests.test_controller_crud_reaches_the_viewer_object_view_and_event_stream) ... [trading-web] 29/Dec/2026 14:21:02 "GET /api/chart/objects?symbol=XAUUSDc&timeframe=M5 HTTP/1.1" 200 -
+[trading-web] 29/Dec/2026 14:21:02 "GET /api/chart/activity?since_seq=0&limit=200 HTTP/1.1" 200 -
+[trading-web] 29/Dec/2026 14:21:02 "GET /api/chart/objects?symbol=XAUUSDc&timeframe=M5 HTTP/1.1" 200 -
+[trading-web] 29/Dec/2026 14:21:02 "GET /api/chart/objects?symbol=XAUUSDc&timeframe=M5 HTTP/1.1" 200 -
+[trading-web] 29/Dec/2026 14:21:02 "GET /api/chart/objects?symbol=XAUUSDc&timeframe=M5 HTTP/1.1" 200 -
+[trading-web] 29/Dec/2026 14:21:02 "GET /api/chart/objects?symbol=XAUUSDc&timeframe=M5&state=active HTTP/1.1" 200 -
+[trading-web] 29/Dec/2026 14:21:02 "GET /api/chart/activity?since_seq=0&limit=200 HTTP/1.1" 200 -
+[trading-web] 29/Dec/2026 14:21:02 "GET /api/chart/viewport HTTP/1.1" 200 -
+ok
+test_order_rejected_and_close_emit_events (trading_web.tests.test_phase7_activity.PaperOrderActivityTests.test_order_rejected_and_close_emit_events) ... ok
+test_paper_cycle_emits_focus_object_and_fill_events (trading_web.tests.test_phase7_activity.PaperOrderActivityTests.test_paper_cycle_emits_focus_object_and_fill_events) ... [trading-web] 29/Dec/2026 14:21:08 "GET /api/chart/activity?since_seq=16&limit=200 HTTP/1.1" 200 -
+[trading-web] 29/Dec/2026 14:21:08 "GET /api/chart/activity?since_seq=0&limit=200 HTTP/1.1" 200 -
+[trading-web] 29/Dec/2026 14:21:08 "GET /api/chart/activity?since_seq=23 HTTP/1.1" 200 -
+[trading-web] 29/Dec/2026 14:21:08 "GET /api/chart/viewport HTTP/1.1" 200 -
+[trading-web] 29/Dec/2026 14:21:08 "GET /api/chart/objects?symbol=XAUUSDc HTTP/1.1" 200 -
+ok
+test_restart_keeps_activity_and_cursor_on_disk (trading_web.tests.test_phase7_activity.PaperOrderActivityTests.test_restart_keeps_activity_and_cursor_on_disk) ... ok
+test_viewer_routes_stay_get_only (trading_web.tests.test_phase7_activity.PaperOrderActivityTests.test_viewer_routes_stay_get_only) ... [trading-web] 29/Dec/2026 14:21:10 "POST /api/chart/objects HTTP/1.1" 403 -
+[trading-web] 29/Dec/2026 14:21:10 "PUT /api/chart/objects HTTP/1.1" 403 -
+[trading-web] 29/Dec/2026 14:21:10 "PATCH /api/chart/objects HTTP/1.1" 403 -
+[trading-web] 29/Dec/2026 14:21:10 "DELETE /api/chart/objects HTTP/1.1" 403 -
+[trading-web] 29/Dec/2026 14:21:10 "POST /api/chart/activity HTTP/1.1" 403 -
+[trading-web] 29/Dec/2026 14:21:10 "PUT /api/chart/activity HTTP/1.1" 403 -
+[trading-web] 29/Dec/2026 14:21:10 "PATCH /api/chart/activity HTTP/1.1" 403 -
+[trading-web] 29/Dec/2026 14:21:10 "DELETE /api/chart/activity HTTP/1.1" 403 -
+[trading-web] 29/Dec/2026 14:21:10 "POST /api/chart/viewport HTTP/1.1" 403 -
+[trading-web] 29/Dec/2026 14:21:10 "PUT /api/chart/viewport HTTP/1.1" 403 -
+[trading-web] 29/Dec/2026 14:21:10 "PATCH /api/chart/viewport HTTP/1.1" 403 -
+[trading-web] 29/Dec/2026 14:21:10 "DELETE /api/chart/viewport HTTP/1.1" 403 -
+ok
+
+----------------------------------------------------------------------
+Ran 9 tests in 8.162s
+
+OK

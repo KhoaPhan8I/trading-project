@@ -199,3 +199,49 @@ class PaperOrderActivityTests(_Http, EngineBase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Item47ObjectSyncTests(_Http, EngineBase):
+    """Item 47 evidence: create / update / delete a chart object through the agent chart
+    controller and the registry, and the viewer object view + the activity stream follow."""
+
+    def test_controller_crud_reaches_the_viewer_object_view_and_event_stream(self):
+        ctl = self.app.chart_controller
+        objs0 = self._http("GET", f"/api/chart/objects?symbol={SYMBOL}&timeframe=M5")["objects"]
+        act0 = self._http("GET", "/api/chart/activity?since_seq=0&limit=200")
+        mark0 = act0["latest_seq"]
+
+        obj = ctl.draw_horizontal_line(2300.0, label="Item47 S/R", symbol=SYMBOL, timeframe="M5")
+        oid = obj["id"]
+        view = self._http("GET", f"/api/chart/objects?symbol={SYMBOL}&timeframe=M5")
+        self.assertEqual(view["count"], len(objs0) + 1)
+        self.assertTrue(view["only_view"])
+        row = next(o for o in view["objects"] if o["id"] == oid)
+        self.assertEqual((row["label"], row["state"]), ("Item47 S/R", "active"))
+        self.assertEqual(row, self.app.chart_registry.list_objects(symbol=SYMBOL, kind="horizontal_line")[-1])
+
+        ctl.update_object(oid, {"label": "Item47 S/R v2"})
+        row = next(o for o in self._http("GET", f"/api/chart/objects?symbol={SYMBOL}&timeframe=M5")["objects"] if o["id"] == oid)
+        self.assertEqual(row["label"], "Item47 S/R v2")
+
+        ctl.delete_object(oid)
+        after = self._http("GET", f"/api/chart/objects?symbol={SYMBOL}&timeframe=M5")["objects"]
+        self.assertFalse(any(o["id"] == oid for o in after))  # a deleted object is gone from the view
+        self.assertEqual(len(after), len(objs0))
+        # the ledger-style soft delete keeps the object but cancels it, and the view drops it from active
+        obj2 = ctl.draw_horizontal_line(2310.0, label="Item47 soft", symbol=SYMBOL, timeframe="M5")
+        ctl.delete_object(obj2["id"], soft=True)
+        soft_view = self._http("GET", f"/api/chart/objects?symbol={SYMBOL}&timeframe=M5&state=active")["objects"]
+        self.assertFalse(any(o["id"] == obj2["id"] for o in soft_view))
+
+        page = self._http("GET", f"/api/chart/activity?since_seq={mark0}&limit=200")
+        mine = [e for e in page["events"] if e.get("object_id") == oid]
+        self.assertEqual([e["meta"].get("object_event") for e in mine],
+                         ["OBJECT_DRAWN", "OBJECT_UPDATED", "OBJECT_REMOVED"])
+        self.assertEqual([e["type"] for e in mine],
+                         ["OBJECT_DRAWN", "OBJECT_UPDATED", "OBJECT_REMOVED"])
+        self.assertTrue(all(e["seq"] > mark0 for e in mine))
+
+        # the viewport cursor followed the last controller action (viewer GET, read-only)
+        cur = self._http("GET", "/api/chart/viewport")["ai_cursor"]
+        self.assertEqual((cur["symbol"], cur["timeframe"]), (SYMBOL, "M5"))
