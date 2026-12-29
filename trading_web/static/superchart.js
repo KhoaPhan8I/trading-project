@@ -450,7 +450,7 @@
   }
 
   window.SuperChart = { init, render, error, chart: () => chart, layout,
-    stats: () => ({ draws: ov.draws, band: ov.data.band.length, zones: ov.data.zones.length, swings: ov.data.swings.length, events: ov.data.events.length,
+    stats: () => ({ draws: ov.draws, band: (ov.data.band || []).length, zones: (ov.data.boxes || []).length, marks: (ov.data.marks || []).length,
       ai: ov.data.ai ? { i: ov.data.ai.i, price: ov.data.ai.price, action: ov.data.ai.action } : null,
-      plan: trade.plan, positions: trade.poss, orders: trade.orders, closed: trade.closed, lines: lines.length, tags: ov.tags, boxes: ov.boxes }) };
+      plan: trade.plan, positions: trade.poss, orders: trade.orders, closed: trade.closed, lines: lines.length, tags: ov.tags, boxes: ov.boxes, activity: (ov.data.marks || []).filter((m) => m.activity).length }) };
 })();

@@ -89,44 +89,42 @@ Supporting requirements set by the owner that this document treats as acceptance
 
 ### 2.3 Frontend approach and charting engine
 
-- Single static page, no framework, no bundler; `index.html` loads only `/static/app.js` (`trading_web/static/index.html:405`), `styles.css` and a favicon (`trading_web/static/index.html:8-9`); README states stdlib + vanilla JS, no CDN, no build step (`trading_web/README.md:13`).
-- Charting engine is **hand-written HTML5 Canvas 2D**, not a chart library: `<canvas id="chart-canvas">` (`index.html:108`), `drawChart()` gets the canvas and `canvas.getContext("2d")` (`app.js:636-648`), reads the bars and EMA20/EMA50 series and lays out the price and volume panes (`app.js:652-680`); no library call is involved. No `lightweight-charts` or other chart library is present in this worktree (`app.js` has 0 matches for `createChart|LightweightCharts`).
-- Other charts are also canvas-drawn: equity curve `#equity-canvas` (`index.html:198`, `app.js:1680-1688`) and journal equity `#journal-equity-canvas` (`index.html:330`, `app.js:2247`); watchlist sparklines are inline SVG (`app.js:1971`).
-- UI layout is a multi-panel dashboard: chart section (`index.html:76-127`), right-side "AGI BRAIN — Hội đồng 5 agent" panel with run button, auto-cycle switch and event/decision tabs (`index.html:129-165`), and a positions/orders panel containing manual paper ticket inputs and BUY/SELL/reset buttons (`index.html:167-180`).
-- No SuperChart concept exists yet: no chart-object model, no agent cursor/activity layer, no viewport commands driven by an agent, no Only View mode.
+- Single static page, no framework, no bundler; `index.html` loads `styles.css` and a favicon (`trading_web/static/index.html:8-9`), then the vendored `lightweight-charts.standalone.production.js`, `chart_model.js`, `superchart.js` and `app.js` (`trading_web/static/index.html:316-319`); README states stdlib + vanilla JS, no CDN, no build step (`trading_web/README.md:13`).
+- Charting engine is **vendored lightweight-charts 5.4.0**: `superchart.js` creates the chart with `LWC.createChart` (`trading_web/static/superchart.js:17`) on `#sc-chart` (`index.html:13`), adds candlesticks, EMA20/EMA50, volume and RSI series (`superchart.js:33-40`) and draws the AGI layers (ATR band, registry zones, marks, AI cursor) through one custom series primitive plus `LWC.createSeriesMarkers` (`superchart.js:43`, `:142-145`); the pure mapping helpers live in `chart_model.js` (`registryDrawables`, `registryBoxes`, `registryMarkers`, `registryTags`, `registryPlans`, `activityMerge`, `aiCursor`; `chart_model.js:122-252`). The earlier hand-written canvas `drawChart()` is gone from the page; `chart_model.js` is the model layer the tests exercise in Node.
+- Other charts are also canvas-drawn: equity curve `#equity-canvas` and journal equity `#journal-equity-canvas` are still in the drawer (`index.html`); watchlist sparklines are inline SVG.
+- UI layout is one TradingView-style SuperChart: chart canvas, toolbar with read-only workspace chips (`#ws-symbol`, `#ws-timeframe`), loop-state chip, source chip, drawer button; legend rows (`#sc-legend-0`, `#sc-legend-1`); an Agent activity panel (`#sc-activity`); a bottom status line (`#sc-status`); and a details drawer (`#drawer`) with the AGI brain, positions, risk, systems, journal and evolution views. There are no manual trading controls (`test_phase4_followup.LiveWordingAndViewOnlyTests.test_page_has_no_trading_control`).
+- SuperChart exists on this branch: the chart-object registry, activity feed, AI cursor and viewport are drawn (D4/D5), the workspace follows the Agent (D3), and the page calls only the viewer GETs (D2/D6); see section 12.3.
 
 ### 2.4 HTTP API table (current production code)
 
-All routes are implemented as direct `if path == ...` branches in `server.py` (`do_GET` `:127-272`, `do_POST` `:275-360`); there is no authentication layer and no browser-only role separation. "Human UI" means callable from the current browser page; all POST routes are reachable from any local client.
+All routes are direct branches in `server.py` (`do_GET` `:160-351`, `do_POST` `:354-388`). There is still no user authentication, but the viewer/control split now exists: every legacy POST (`LEGACY_POST_ROUTES` in `control_plane.py:221`) is refused with 403 `viewer_read_only`, every `/api/chart/*` POST is refused with 403 `only_view_enforced`, and the only accepted POSTs are the `POST /api/control/<action>` routes (`control_plane.py:195` `ACTIONS`), loopback-only and gated by a confirm phrase plus a separate process/listener in the target design (Section 7). "UI" below means the current SuperChart page (`app.js`), which sends GETs only.
 
 | Method | Path | Purpose | Caller today | Where |
 |---|---|---|---|---|
-| GET | `/`, `/index.html` | Serve UI page | Browser | `server.py:132` |
-| GET | `/static/*` | Static assets | Browser | `server.py:138` |
-| GET | `/api/health` | App health | UI | `server.py:141` |
-| GET | `/api/stream` | SSE state snapshots (`interval` clamped to 0.25–10 s, default 2 s; `max_seconds` clamped to at most 900 s, default 120 s) | UI | `server.py:144,362-419` |
-| GET | `/api/structure` | Market structure/compute_structure | UI | `server.py:147` |
-| GET | `/api/watchlist` | Watchlist quotes | UI | `server.py:158` |
-| GET | `/api/ask/history`, `/api/ask/status` | Chat advisor history / job status | UI (poll) | `server.py:161,168` |
-| GET | `/api/state` | Full state snapshot; **also mutates watched symbol/timeframe** when `symbol`/`timeframe` query params are present (`update_config`) | UI | `server.py:176-184` |
-| GET | `/api/candles` | OHLC candles (+indicators) | UI | `server.py:185` |
-| GET | `/api/council/latest`, `/api/council/status`, `/api/council/history` | Latest verdicts, async job status, stored decisions | UI | `server.py:195,208,216` |
-| GET | `/api/auto` | Auto-cycle view | UI | `server.py:224` |
-| GET | `/api/live/status`, `/api/live/positions`, `/api/live/audit` | Live config/arm state, MT5 positions (read-only), live audit tail | UI | `server.py:228-239` |
-| GET | `/api/decisions/<id>` | One stored decision | UI | `server.py:241` |
-| GET | `/api/journal`, `/api/journal.csv` | Journal JSON / CSV export | UI | `server.py:249,252` |
-| GET | `/api/systems`, `/api/evolution` | External systems aggregate, evolution view | UI | `server.py:257,260` |
-| GET | `/api/live/auto`, `/api/live/auto/status`, `/api/live/auto-status` | Live auto status | UI | `server.py:263` |
-| POST | `/api/council/run` | Start async council run | UI button | `server.py:284` |
-| POST | `/api/ask` | Ask advisor (read-only analysis) | UI | `server.py:290` |
-| POST | `/api/auto` | Enable/disable auto cycle | UI switch | `server.py:294` |
-| POST | `/api/mode` | Switch PAPER/LIVE; LIVE needs `confirm_live`, `confirm_risk`, phrase | UI | `server.py:298`; `app.py:2052-2077` |
-| POST | `/api/live/arm`, `/api/live/disarm` | Arm/disarm live session token (TTL 30–3600 s, default 600) | UI | `server.py:302-308`; `app.py:2127-2162` |
-| POST | `/api/live/order`, `/api/live/close`, `/api/live/close_all` | Manual LIVE order/close; requires live token | UI | `server.py:310-323`; `app.py:2194-2285` |
-| POST | `/api/config` | Update watched symbol/timeframe/config | UI | `server.py:324`; `app.py:2291` |
-| POST | `/api/paper/order`, `/api/paper/close`, `/api/paper/reset` | Manual paper trading | UI | `server.py:328-338`; `app.py:2504,2571,2584` |
-| POST | `/api/evolution/cycle`, `/api/evolution/reflect` | Trigger evolution cycle/reflection | UI | `server.py:340-344`; `app.py:1997-2006` |
-| POST | `/api/live/auto/arm`, `/api/live/auto/disarm` | Arm/disarm persistent live auto (default TTL 604800 s) | UI | `server.py:346-352`; `app.py:1602,1657` |
+| GET | `/`, `/index.html` | Serve chart page | Browser | `server.py:165` |
+| GET | `/favicon.ico` | Favicon | Browser | `server.py:168` |
+| GET | `/static/*` | Static assets | Browser | `server.py:171` |
+| GET | `/api/health` | App health | UI | `server.py:174` |
+| GET | `/api/stream` | SSE state snapshots (`interval` clamped to 0.25–10 s, default 2 s; `max_seconds` clamped to at most 900 s, default 120 s) | UI | `server.py:177,390-418` |
+| GET | `/api/structure` | Market structure/compute_structure | UI | `server.py:180` |
+| GET | `/api/watchlist` | Watchlist quotes | UI | `server.py:191` |
+| GET | `/api/ask/history`, `/api/ask/status` | Chat advisor history / job status (legacy; the page no longer calls them) | — | `server.py:194,201` |
+| GET | `/api/state` | Full state snapshot; **read-only** — `symbol`/`timeframe` query params are refused with 403 `viewer_read_only` (Phase 6b D2), workspace follows the Agent | UI | `server.py:209-218` |
+| GET | `/api/candles` | OHLC candles (+indicators) | UI | `server.py:219` |
+| GET | `/api/council/latest`, `/api/council/status`, `/api/council/history` | Latest verdicts, async job status, stored decisions | UI (`status` only) | `server.py:229,242,250` |
+| GET | `/api/auto` | Auto-cycle view | UI (drawer) | `server.py:258` |
+| GET | `/api/live/status`, `/api/live/positions`, `/api/live/audit` | Live config/arm state, MT5 positions (read-only), live audit tail | UI | `server.py:262-274` |
+| GET | `/api/decisions/<id>` | One stored decision | UI | `server.py:275` |
+| GET | `/api/journal`, `/api/journal.csv` | Journal JSON / CSV export | UI | `server.py:283,286` |
+| GET | `/api/systems`, `/api/evolution` | External systems aggregate, evolution view | UI | `server.py:291,294` |
+| GET | `/api/live/auto`, `/api/live/auto/status`, `/api/live/auto-status` | Live auto status | UI | `server.py:297` |
+| GET | `/api/chart/objects` | Registry objects the Agent drew (Phase 6a/6b) | UI | `server.py:300` |
+| GET | `/api/chart/activity` | Agent activity feed + on-chart event marks (`since_seq`, `limit`) | UI | `server.py:309` |
+| GET | `/api/chart/viewport` | Viewer-follows-agent viewport + `ai_cursor` | UI | `server.py:327` |
+| GET | `/api/control/status`, `/api/control/risk_limits`, `/api/control/audit` | Read-only control-plane status / limits / audit tail | UI (`status` only) | `server.py:331,334,337` |
+| POST | any route in `LEGACY_POST_ROUTES` (`/api/council/run`, `/api/ask`, `/api/auto`, `/api/mode`, `/api/live/*`, `/api/config`, `/api/paper/*`, `/api/evolution/*`) | Refused: legacy write path | nobody (removed from the page in D2) | `server.py:361-365` → `_reject_viewer_write` `server.py:106`, 403 `viewer_read_only` |
+| POST | `/api/chart/*` | Refused: Only View | nobody | `server.py:357-360` → `_reject_chart_mutation` `server.py:99`, 403 `only_view_enforced` |
+| POST | `/api/control/<action>` | Operator control plane: `ACTIONS` keys `pause`, `resume`, `emergency_stop`, `emergency_release`, `risk_limits`, `live/arm`, `live/disarm`, `live/auto/arm`, `live/auto/disarm`, `live/order`, `live/close`, `live/close_all`, `auto`, `mode`, `workspace`, `council/run`, `ask`, `paper/order`, `paper/close`, `paper/reset`, `evolution/cycle`, `evolution/reflect` | operator only, never the page | `server.py:370-388`; `control_plane.py:195-220`; handlers `app.py:1569,1624,1973,1982,2028,2103,2129,2170,2217,2241,2270,2327,2499,2570,2582,3134,946` |
 
 ### 2.5 State files under `data/trading_web` (not opened)
 
@@ -230,10 +228,10 @@ The deterministic gates cannot be bypassed by an LLM verdict: `apply_llm_risk_re
 
 ### 2.12 What works, what is simulated, duplication, bottlenecks
 
-- **Works (real code):** council with FCC LLM calls and fail-closed WAIT; deterministic risk engine; paper broker; live MT5 read-only probe and gated live order/close; auto-cycle scheduler; evolution genome/reflect; journal/performance views; advisor chat; static dashboard.
+- **Works (real code):** council with FCC LLM calls and fail-closed WAIT; deterministic risk engine; paper broker; live MT5 read-only probe and gated live order/close; auto-cycle scheduler; evolution genome/reflect; journal/performance views; the SuperChart page (lightweight-charts 5.4.0, registry objects, activity feed, AI cursor, read-only viewer calls); the advisor backend (`/api/ask*` still served but no longer called by the page).
 - **Simulated/demo:** `generate_demo_bars` demo candles (`market.py:53`), feed-fallback payloads (`market.py:284-305`), `PaperBroker` (`paper.py:47`), injected mock MT5 runners in tests. The UI labels the source via `source_label`.
-- **Duplicated:** two risk engines (`onchart_bridge/risk.py` and `live_broker.evaluate_live_order` + `live_auto.evaluate_live_auto_entry`); two broker paths (`PaperBroker` and subprocess `mt5_trade.py`); two equity/performance computations (`performance.py` vs `_live_perf_summary`, `app.py:1475`); two config surfaces (`config.json` defaults vs per-symbol `risk_by_symbol`); vendored `onchart_bridge/` under `trading_web/` alongside the unmerged `onchart-agi` branch.
-- **Bottlenecks:** the UI polls `/api/state` over SSE at `stream.interval_sec=2` (default), and `get_state` (`app.py:2705`) assembles a large payload each time; each council cycle is a multi-LLM pipeline with a 90 s budget; MT5 is a subprocess per probe with a 2 s cache; the canvas chart redraws the full series without a chart library; all state is bounded JSON rewritten atomically; there is no event bus between broker, agent and chart.
+- **Duplicated:** two risk engines (`onchart_bridge/risk.py` and `live_broker.evaluate_live_order` + `live_auto.evaluate_live_auto_entry`); two broker paths (`PaperBroker` and subprocess `mt5_trade.py`); two equity/performance computations (`performance.py` vs `_live_perf_summary`, `app.py:1475`); two config surfaces (`config.json` defaults vs per-symbol `risk_by_symbol`); vendored `onchart_bridge/` under `trading_web/` alongside the unmerged `onchart-agi` branch. Duplicate chart layers removed in Phase 6b D4: the registry (`/api/chart/objects`) is the only source of zones, marks, levels and signals drawn; the legacy `structure.py` zones/swings/events are no longer drawn (table in `PHASE6B_REPORT.md` D4).
+- **Bottlenecks:** the UI polls `/api/state` over SSE at `stream.interval_sec=2` (default), and `get_state` (`app.py:2705`) assembles a large payload each time; each council cycle is a multi-LLM pipeline with a 90 s budget; MT5 is a subprocess per probe with a 2 s cache; lightweight-charts redraws the visible pane on every 2 s render of the full series set (no incremental updates); the page polls 4 endpoints every 2 s (`/api/state` via SSE, `/api/chart/objects`, `/api/chart/activity`, `/api/chart/viewport`, plus `/api/control/status`); all state is bounded JSON rewritten atomically; there is no event bus between broker, agent and chart.
 
 ### 2.13 Reusable assets outside this worktree
 
@@ -895,3 +893,19 @@ The owner requires that the five labels be kept strictly apart (`owner_master_pr
 | **Production Ready** | — | **No component** |
 
 The shortest path towards the label, in the order of Section 10: wire the execution engine and ledger on paper (S4) together with the removal of the manual order routes (S7, first step), then position management (S5), reconciliation triggers and the two open gaps (S6), the control plane (S7), and only then the live ladder (S9).
+
+### 12.3 Phase 6b update on `superchart-phase6` (merged code, commits `bbc5d4f` .. `033eea0`)
+
+Audited against the working tree at `033eea0` on 2026-12-29 (paper/simulated only; `live_trading_armed` stays `False`; no edits to the production folder, ports 8788/8789, `.fcc` or `settings.json`; no push, no PR).
+
+- **Page calls (D2, D6).** `app.js` makes GET calls only: `/api/state`, `/api/stream?interval=2`, `/api/candles?symbol&timeframe&limit=300&source=auto`, `/api/chart/objects`, `/api/chart/activity?since_seq=`, `/api/chart/viewport`, `/api/control/status`, `/api/council/status?job_id=`, `/api/systems`, `/api/journal`, `/api/journal.csv` (link), `/api/evolution`, `/api/live/auto` — the 13 viewer routes pinned by `test_page_has_no_trading_control`. The AGI chat box, symbol/timeframe picker and `/api/config` / `/api/ask` calls are removed; symbol and timeframe are read-only chips fed by `/api/state.watched`.
+- **Workspace follows the Agent (D3).** `fetchCandles()` uses the Agent's `watched` symbol/timeframe; the chart re-renders when `/api/state` or `/api/stream` changes `chart_workspace`; `/api/state?symbol=…` is refused 403 `viewer_read_only`.
+- **Registry objects and activity (D4, D5).**
+  - `/api/chart/objects` (polled every 2 s) → `ChartModel.registryDrawables` → zones as primitive boxes, horizontal lines / entry plans as price-axis tags, signal / sweep / bias marks as series markers; terminal objects (`mitigated`, `expired`, `cancelled`, `consumed`) are skipped; the legacy structure layers (`zones`, `swings`, `events` from `structure.py`) are no longer drawn, so one concept has one layer (duplicate-layer table: `docs` section 2.12 and `CHART_MODEL` comment `chart_model.js:109-115`). Eye toggles (`zones`, `events`, `levels`, `signals`, `markers`, `ai`) still filter per layer.
+  - `/api/chart/activity?since_seq=` (2 s) → append-only feed `#sc-activity-list` (`ChartModel.activityMerge`, `app.js` `fetchActivity`), one `<li>` per loop stage / analysis event, never re-rendered; the loop chip reads `/api/control/status` (`RUNNING`, `PAUSED`, `EMERGENCY_STOP`, …).
+  - `/api/chart/viewport` (2 s) → `ChartModel.aiCursor` maps `ai_cursor.t` to a bar index and draws a dashed cross, dot and label in the price pane plus an `AI` legend row.
+- **Visual fixes (D7).** Legend compacted to two rows of five metrics (68 px tall); TradingView attribution logo moved to the bottom-right corner of the time-axis lane, clear of the legend at 1600×900 and 1366×768 (`SuperChart.layout()` measured; `test_phase6b_d7_legend_and_attribution_lane`). The activity panel is placed inside the price pane, left of the price axis and above the status line, by `placeActivity()`; the chart now resizes with its container through a `ResizeObserver` calling `chart.applyOptions({width, height})` (evidence: `docs/evidence/phase6b/d7b_after_{1600x900,1366x768}.png`).
+- **Agent State ↔ Visual Engine sync test (D8).** `trading_web/tests/test_phase6b_sync.py` feeds the real `ChartObjectRegistry` create/update/delete/cancel across two workspaces into the page model (`chart_model.js` via Node) and asserts the drawn set equals the registry set by id, kind, layer and coordinates; three deliberately broken models fail (`docs/evidence/phase6b/d8_sync_test_output.txt`).
+- **Evidence (D9).** On a free port `31647` (`run_server.py --port 31647 --source demo --no-scheduler --state-dir .scratch/state_d9_final`, `mode=PAPER`, `live_execution_enabled=false`, `live_execution_active=false`, `live_armed=false`), true 1600×900 and 1366×768 screenshots (`docs/evidence/phase6b/d9_final_1600x900.png`, `d9_final_1366x768.png`), a 141-request HAR (`d9_final_31647_har.har`, all 2xx, GET only), a mapping file (`d9_final_mapping.json`: API last bar O/H/L/C == page read-out at 13:01:35, `source DEMO`, `mode PAPER`), and a clean console capture (`d9_console_after_reload.txt`: "No console entries").
+- **Shutdown race (D11).** `TradingWebApp.shutdown` now waits for in-flight council jobs on both executors (`wait=True`, `app.py:3353-3360`), so a background job no longer writes `decisions.jsonl.tmp` into a deleted temp state dir after `tearDown`; the final full suite log has zero `FileNotFoundError` / `decisions.jsonl.tmp`.
+- **Tests on this tree (2026-12-29).** Focused `test_phase6b_sync`, `test_chart_model`, `test_phase4_followup`: `Ran 26 tests in 13.641s` / `OK`. Whole suite: `Ran 221 tests in 359.762s` / `OK (skipped=2)` (`skipped=2` are the pre-existing live-smoke tests, `TRADING_WEB_LIVE_SMOKE` unset). Two tracebacks in the log are intentional simulated failures raised inside tests (`test_phase6_failure_safety.py:421`, `test_phase6_loop_stages.py:176`).
