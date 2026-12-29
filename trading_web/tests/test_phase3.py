@@ -369,7 +369,7 @@ class Phase3HttpTests(Phase3Base):
         self.assertTrue(wl["ok"])
         syms = [i["symbol"] for i in wl["items"]]
         self.assertIn("XAUUSDc", syms)
-        self.assertIn("BTCUSDc", syms)
+        self.assertEqual(syms, ["XAUUSDc"])   # gold-only SuperChart: no other instrument on the watchlist
         for item in wl["items"]:
             for key in ("symbol", "bid", "ask", "spread_points", "change_pct", "sparkline", "active"):
                 self.assertIn(key, item)

@@ -580,6 +580,8 @@ class LiveWordingAndViewOnlyTests(unittest.TestCase):
             self.assertNotIn(gone, self.js)
         self.assertIn('id="ws-symbol"', self.html)
         self.assertIn('id="ws-timeframe"', self.html)
+        self.assertNotIn("BTCUSDc", self.html)   # gold-only SuperChart: no other instrument in the page
+        self.assertNotIn("method:", self.js)
         self.assertNotIn("XMLHttpRequest", self.js)
         self.assertNotIn("sendBeacon", self.js)
 

@@ -2900,8 +2900,8 @@ class TradingWebApp:
         except Exception:  # noqa: BLE001
             pass
         symbols = [s for s in symbols if s in self.symbols]
-        if active in self.symbols and active not in symbols:
-            symbols.insert(0, active)
+        if active in self.symbols:
+            symbols = [active]   # gold-only SuperChart: the watchlist shows the Agent's instrument only
         if md is None:
             try:
                 md = self.market.get_market(active, tf, 120, source="auto")
