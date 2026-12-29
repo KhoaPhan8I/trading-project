@@ -5,7 +5,7 @@
 - **Owner requirement (2026-12-27):** the trading Agent visibly works on the SuperChart like pen.dev / Cursor — an AI cursor moves to the bar/price being analysed, draws and edits levels (entry, SL, TP), its real orders (magic `20261224`) appear on the chart the moment they happen, with a live action feed. Human stays **Only View**: the page only GETs, there is no trading button or POST input.
 - **Baseline:** `7e7da4a feat(trading-web): Phase 6b D3 chart follows the Agent's workspace`.
 - **Suite baseline (full, `7e7da4a`):** `Ran 218 tests, OK (skipped=2)`.
-- **Suite at HEAD:** `Ran 227 tests in 383.293s, OK (skipped=2)` — `docs/evidence/phase7/phase7_full_suite.txt` (lines 480-485).
+- **Suite at HEAD:** `Ran 228 tests in 362.556s, OK (skipped=2)` — fresh rerun in `.scratch/p7_rerun_full.txt`; the stored `docs/evidence/phase7/phase7_full_suite.txt` was captured before the item-47 test was added (it shows `Ran 227 tests`).
 
 ## Commits (hash + theme)
 
@@ -77,7 +77,7 @@
   - `ActivityFeedTests`: events ordered / persisted / paged by `since_seq`; cursor update persisted; object CRUD emits `OBJECT_DRAWN` / `OBJECT_UPDATED` / `OBJECT_REMOVED`; LIVE magic marker lifecycle emits events.
   - `PaperOrderActivityTests`: real PAPER cycle emits `ORDER_FILLED`, `ANALYSIS_FOCUS` and object events → `ORDER_FILLED` seq found via `since_seq` paging; `ORDER_REJECTED` + close; restart keeps activity and cursor on disk; viewer routes stay GET-only.
   - `Item47ObjectSyncTests` (see P7-6).
-- Full suite: `python -X utf8 -m unittest discover -s trading_web/tests -t .` → `Ran 227 tests in 383.293s, OK (skipped=2)` (`docs/evidence/phase7/phase7_full_suite.txt`). Focused rerun after the cursor-card tweak: `Ran 43 tests in 29.097s, OK` (`docs/evidence/phase7/phase7_focus_tests.txt`).
+- Full suite: `python -X utf8 -m unittest discover -s trading_web/tests -t .` → `Ran 228 tests in 362.556s, OK (skipped=2)` (`.scratch/p7_rerun_full.txt`; stored `docs/evidence/phase7/phase7_full_suite.txt` predates the 9th test and shows 227). Focused rerun after the cursor-card tweak: `Ran 43 tests in 29.097s, OK` (`docs/evidence/phase7/phase7_focus_tests.txt`).
 
 ## P7-6 — Evidence on a free port (demo, temp state dir)
 
