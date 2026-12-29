@@ -324,6 +324,9 @@
     const st = String(anchor.stage || "OBSERVE").toUpperCase();
     const conf = anchor.confidence == null ? "" : " · " + Math.round(anchor.confidence * 100) + "%";
     if (el) {
+      // The card opens on whichever side keeps it inside the chart (never under the feed or the price axis).
+      const leftSide = px != null && px > (chart.timeScale().width() - 300);
+      el.classList.toggle("left", leftSide);
       el.classList.remove("hidden");
       el.style.left = Math.round(px == null ? 0 : px) + "px";
       el.style.top = Math.round(py == null ? 0 : py) + "px";

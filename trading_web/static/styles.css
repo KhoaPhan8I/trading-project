@@ -611,6 +611,7 @@ button { cursor: pointer; }
 /* Phase 7: AI cursor badge + live action feed (display only, pointer-events off) */
 .sc-ai { position: absolute; left: 0; top: 0; z-index: 4; display: flex; align-items: center; gap: 6px; transform: translate(-12px, -12px); transition: left 0.45s cubic-bezier(0.22, 1, 0.36, 1), top 0.45s cubic-bezier(0.22, 1, 0.36, 1); pointer-events: none; }
 .sc-ai.hidden { display: none; }
+.sc-ai.left { flex-direction: row-reverse; transform: translate(calc(-100% + 12px), -12px); }
 .sc-ai-badge { display: inline-flex; align-items: center; gap: 4px; height: 22px; padding: 0 8px; border-radius: 999px 999px 999px 4px; background: linear-gradient(135deg, #22d3ee, #8b5cf6); color: #06121f; font: 800 11px var(--mono); box-shadow: 0 0 0 3px rgba(34, 211, 238, 0.18); }
 .sc-ai-stage { font-size: 9px; padding: 1px 5px; border-radius: 999px; background: rgba(6, 18, 31, 0.35); color: #e0f2fe; letter-spacing: 0.04em; }
 .sc-ai-card { max-width: 340px; padding: 3px 8px; border-radius: 6px; border: 1px solid rgba(34, 211, 238, 0.45); background: rgba(7, 11, 20, 0.92); color: #cffafe; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; box-shadow: 0 6px 18px rgba(0, 0, 0, 0.35); }
