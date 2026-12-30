@@ -188,6 +188,9 @@ class TradingWebApp:
         self._live_perf_path = os.path.join(self.state_dir, "live_performance.json")
         self._live_auto_lock = threading.RLock()
         self._live_auto_state = live_auto.load_live_auto_state(self._live_auto_path, self.clock())
+        # Anti-spam: track last block reason + timestamp to dedup audit events.
+        self._live_auto_block_last_reason: Optional[str] = None
+        self._live_auto_block_last_ts: float = 0.0
         self._live_perf = live_auto.load_live_perf(self._live_perf_path, self.clock())
         self._position_features_path = os.path.join(self.state_dir, "position_features.json")
         self._position_features_lock = threading.RLock()
@@ -2241,9 +2244,20 @@ class TradingWebApp:
 
     def _live_auto_block(self, reason: str, data: Optional[Dict[str, Any]] = None,
                          audit_event: str = "live_auto_blocked") -> None:
+        now = self.clock()
+        # Dedup / throttle: only audit + warn when the reason changes or after 300s.
+        # Prevents spamming live_audit.jsonl and waking trading-web-watch on every tick
+        # when a persistent block condition (e.g. account_equity_below_floor) holds.
+        same_reason = (reason == self._live_auto_block_last_reason)
+        recent = (now - self._live_auto_block_last_ts) < 300.0
+        if same_reason and recent:
+            # Still update data for diagnostics, but skip audit + log.
+            return
         payload = {"reason": reason, **(data or {})}
         self.live_audit.append(audit_event, payload)
         self._log("warn", f"LIVE AUTO blocked: {reason} {str(data or '')[:200]}")
+        self._live_auto_block_last_reason = reason
+        self._live_auto_block_last_ts = now
 
     def _process_live_auto_verdict(self, verdict: Dict[str, Any], md: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         """Execute an AUTO verdict on real MT5 — ONLY when LIVE AUTO armed + all gates pass.
@@ -2347,10 +2361,17 @@ class TradingWebApp:
             out["note"] = f"LIVE AUTO KHÓA CIRCUIT BREAKER ({st2.get('circuit_reason')}) — không gửi lệnh thật"
             return out
         min_eq_floor = float(self.live_cfg.get("min_account_equity_usc") or 0.0)
+        acct_available = bool(account.get("_available", True))
         equity_now = float(account.get("equity") or account.get("balance") or 0.0)
+        if not acct_available:
+            self._live_auto_block("mt5_account_not_logged_in", {
+                "symbol": symbol, "action": action, "equity": 0.0, "floor": min_eq_floor})
+            out["note"] = "LIVE AUTO BỊ CHẶN: MT5 account_info() không trả về dữ liệu (terminal chưa đăng nhập)"
+            return out
         if min_eq_floor > 0 and equity_now < min_eq_floor:
             self._live_auto_block("account_equity_below_floor", {
-                "symbol": symbol, "action": action, "equity": equity_now, "floor": min_eq_floor})
+                "symbol": symbol, "action": action, "equity": equity_now, "floor": min_eq_floor,
+                "login": account.get("login"), "server": account.get("server")})
             out["note"] = f"LIVE AUTO BỊ CHẶN: account_equity_below_floor ({equity_now:.2f} < {min_eq_floor:.2f})"
             return out
         quant_allowed = (

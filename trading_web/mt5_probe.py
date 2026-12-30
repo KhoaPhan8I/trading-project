@@ -73,6 +73,7 @@ def main():
         if ai is not None:
             d = ai._asdict()
             result["account"] = {
+                "_available": True,
                 "login": d.get("login"),
                 "server": d.get("server"),
                 "currency": d.get("currency"),
@@ -83,6 +84,11 @@ def main():
                 "leverage": d.get("leverage"),
                 "is_demo": bool(d.get("trade_mode") == getattr(mt5, "ACCOUNT_TRADE_MODE_DEMO", 0)),
             }
+        else:
+            result["account"] = {"_available": False, "login": None, "server": None,
+                                 "currency": "", "balance": 0.0, "equity": 0.0,
+                                 "margin_free": 0.0, "margin": 0.0, "leverage": None,
+                                 "is_demo": False}
 
         quotes = {}
         for sym in payload.get("symbols", []) or []:
