@@ -1,0 +1,156 @@
+====================================================================
+  AGI Trading Terminal v3.2.0
+  Mở trình duyệt: http://127.0.0.1:35000
+  Chế độ mặc định: PAPER (mô phỏng) · LIVE read-only cần xác nhận kép
+  State dir: C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-x10-live\.scratch\accept_v320_state_20261230_111119
+  FCC: http://127.0.0.1:8082 · Skills: context-sentiment, execution-trader, market-structure, momentum-volatility, risk-manager
+  Dừng: Ctrl+C
+====================================================================
+[trading-web] 30/Dec/2026 11:11:20 "GET /api/health HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:20 "GET / HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:20 "GET /favicon.ico HTTP/1.1" 204 -
+[trading-web] 30/Dec/2026 11:11:20 "GET /api/health HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:22 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:22 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:22 "GET /api/chart/objects HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:22 "GET /api/chart/activity?since_seq=0&limit=50 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:22 "GET /api/chart/viewport HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:22 "GET /api/control/status HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:22 "GET /api/control/risk_limits HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:22 "GET /api/control/audit HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:22 "GET /api/systems HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:22 "GET /api/journal HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:22 "GET /api/evolution HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:22 "GET /api/live/auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:22 "GET /api/stream?once=1 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:22 "GET /api/state?symbol=XAUUSDc HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:22 "POST /api/mode HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:22 "POST /api/config HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:22 "POST /api/auto HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:22 "POST /api/council/run HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:22 "POST /api/ask HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:22 "POST /api/paper/order HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:22 "POST /api/paper/close HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:22 "POST /api/live/arm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:22 "POST /api/live/auto/arm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:22 "POST /api/chart/objects HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:22 "PUT /api/chart/objects HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:22 "PATCH /api/chart/objects HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:22 "DELETE /api/chart/objects HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:22 "POST /api/control/pause HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:22 "POST /api/control/pause HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:23 "POST /api/control/pause HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:23 "POST /api/control/pause HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:23 "POST /api/control/resume HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:23 "POST /api/control/emergency_stop HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:23 "POST /api/control/paper/order HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:23 "POST /api/control/emergency_release HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:23 "GET /api/control/audit?limit=50 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:23 "GET /api/chart/activity?since_seq=undefined HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:23 "POST /api/control/council/run HTTP/1.1" 202 -
+[trading-web] 30/Dec/2026 11:11:23 "GET /api/control/status HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:23 "GET /api/chart/objects?symbol=XAUUSDc HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:23 "GET /api/chart/viewport HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:23 "GET /api/chart/activity?since_seq=0&limit=100 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:23 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:23 "POST /api/control/paper/order HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:23 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:23 "GET /api/chart/activity?since_seq=0&limit=200 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:23 "GET /api/chart/viewport HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:24 "GET / HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:24 "GET /static/styles.css HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:24 "GET /static/vendor/lightweight-charts/lightweight-charts.standalone.production.js HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:24 "GET /static/chart_model.js HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:24 "GET /static/superchart.js HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:24 "GET /static/app.js HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:24 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:24 "GET /api/chart/viewport HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:24 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:24 "GET /api/stream?interval=2 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:24 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:25 "GET /api/council/status?job_id=job_598e8c6491 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:25 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:25 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:26 "GET /api/council/status?job_id=job_598e8c6491 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:26 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:26 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:26 "GET /api/chart/viewport HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:26 "GET /api/chart/objects HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:26 "GET /api/chart/activity?since_seq=undefined HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:26 "GET /api/control/status HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:26 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:26 "GET /api/council/status?job_id=job_598e8c6491 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:26 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:28 "GET /api/chart/viewport HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:28 "GET /api/chart/objects HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:28 "GET /api/chart/activity?since_seq=undefined HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:28 "GET /api/control/status HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:28 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:29 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:29 "GET /api/council/status?job_id=job_598e8c6491 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:29 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:29 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /api/council/status?job_id=job_598e8c6491 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /api/state HTTP/1.1" 200 -
+----------------------------------------
+Exception occurred during processing of request from ('127.0.0.1', 13957)
+Traceback (most recent call last):
+  File "C:\Python314\Lib\socketserver.py", line 697, in process_request_thread
+    self.finish_request(request, client_address)
+    ~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Python314\Lib\socketserver.py", line 362, in finish_request
+    self.RequestHandlerClass(request, client_address, self)
+    ~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "C:\Python314\Lib\socketserver.py", line 766, in __init__
+    self.handle()
+    ~~~~~~~~~~~^^
+  File "C:\Python314\Lib\http\server.py", line 498, in handle
+    self.handle_one_request()
+    ~~~~~~~~~~~~~~~~~~~~~~~^^
+  File "C:\Python314\Lib\http\server.py", line 464, in handle_one_request
+    self.raw_requestline = self.rfile.readline(65537)
+                           ~~~~~~~~~~~~~~~~~~~^^^^^^^
+  File "C:\Python314\Lib\socket.py", line 725, in readinto
+    return self._sock.recv_into(b)
+           ~~~~~~~~~~~~~~~~~~~~^^^
+ConnectionAbortedError: [WinError 10053] An established connection was aborted by the software in your host machine
+----------------------------------------
+[trading-web] 30/Dec/2026 11:11:30 "GET / HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /static/styles.css HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /static/vendor/lightweight-charts/lightweight-charts.standalone.production.js HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /static/chart_model.js HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /static/superchart.js HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /static/app.js HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /api/chart/viewport HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /api/stream?interval=2 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:31 "GET /api/council/status?job_id=job_598e8c6491 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:31 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:31 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/council/status?job_id=job_598e8c6491 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/chart/viewport HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/chart/objects HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/chart/activity?since_seq=undefined HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/control/status HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/council/status?job_id=job_598e8c6491 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:33 "GET /api/council/status?job_id=job_598e8c6491 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:33 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:34 "GET /api/chart/viewport HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:34 "GET /api/chart/objects HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:34 "GET /api/chart/activity?since_seq=undefined HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:34 "GET /api/control/status HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:34 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:36 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:36 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:36 "POST /api/control/paper/close HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:36 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:36 "GET /api/chart/activity?since_seq=0&limit=200 HTTP/1.1" 200 -

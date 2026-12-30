@@ -59,7 +59,11 @@
   }
   const barTimeAt = (c, ts) => { const i = barIndexAt(c, ts); return i === null ? null : c.bars[i].t + shift(c); };
 
-  const appMagic = (st) => Number((st && st.live_auto && st.live_auto.magic) || (st && st.safety && st.safety.live_auto_magic));
+  const appMagic = (st) => {
+    const raw = (st && st.live_auto && st.live_auto.magic) || (st && st.safety && st.safety.live_auto_magic);
+    const n = Number(raw);
+    return raw != null && raw !== "" && isFinite(n) && n > 0 ? n : null;
+  };
 
   // Open positions of the app on this symbol: paper, plus live positions carrying the app magic.
   function positions(c, st) {

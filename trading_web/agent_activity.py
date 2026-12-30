@@ -1324,13 +1324,21 @@ class AgentChartController:
             for tr in tracked_open or []:
                 if not isinstance(tr, dict) or tr.get("ticket") is None:
                     continue
+                if self._live_magic is not None:
+                    raw_m = tr.get("magic")
+                    if raw_m is None or raw_m == "":
+                        continue
+                    try:
+                        if int(float(raw_m)) != int(self._live_magic):
+                            continue
+                    except (TypeError, ValueError):
+                        continue
                 sym = str(tr.get("symbol") or self.viewport.symbol)
                 tf = str(tr.get("timeframe") or self.viewport.timeframe).strip().upper()
                 side_u = str(tr.get("side") or "").strip().upper()
                 px = float(tr.get("entry") or 0.0)
                 lot = float(tr.get("lot") or tr.get("volume") or 0.0)
                 sl, tp = float(tr.get("sl") or 0.0), float(tr.get("tp") or 0.0)
-                self._live_magic = tr.get("magic", self._live_magic)
                 obj = self.registry.upsert({
                     "kind": "order_marker", "symbol": sym, "timeframe": tf,
                     "dedup_key": f"live_order:{tr.get('ticket')}",
@@ -1342,7 +1350,7 @@ class AgentChartController:
                     "source": {"agent_id": "agi_core", "strategy_id": "live_auto",
                                "decision_id": tr.get("decision_id"), "origin": "live_auto"},
                     "meta": {"ticket": tr.get("ticket"), "side": side_u, "entry": px, "sl": sl, "tp": tp,
-                             "position_size": lot, "lot": lot, "status": "filled", "magic": tr.get("magic"),
+                             "position_size": lot, "lot": lot, "status": "filled", "magic": self._live_magic,
                              "live": True, "opened_at_t": tr.get("opened_ts"), "filled": True,
                              "fill_price": px, "seen_open": bool(tr.get("seen_open"))},
                 })

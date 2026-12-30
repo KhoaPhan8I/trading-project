@@ -1,0 +1,691 @@
+{
+ "schema_version": 1,
+ "last_seq": 20,
+ "updated_at": "2026-12-30T04:11:36.396528+00:00",
+ "events": [
+  {
+   "seq": 1,
+   "id": "act_1_68f76a",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Agent PAUSED by accept-v320",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "control": "pause",
+    "who": "accept-v320"
+   },
+   "created_at": "2026-12-30T04:11:23.011029+00:00",
+   "stage": "RISK_CHECK",
+   "outcome": "agent_paused",
+   "cycle_id": "ctl_a65a650eb9",
+   "cursor": {
+    "t": null,
+    "price": null,
+    "action": "OBSERVING_ZONE",
+    "label": "Ready",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": null,
+    "confidence": null,
+    "updated_at": "2026-12-30T04:11:19.752571+00:00"
+   }
+  },
+  {
+   "seq": 2,
+   "id": "act_2_9dfb37",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Agent RESUMED by accept-v320",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "control": "resume",
+    "who": "accept-v320"
+   },
+   "created_at": "2026-12-30T04:11:23.016569+00:00",
+   "stage": "RISK_CHECK",
+   "outcome": "agent_resumed",
+   "cycle_id": "ctl_c258d51f87",
+   "cursor": {
+    "t": null,
+    "price": null,
+    "action": "OBSERVING_ZONE",
+    "label": "Ready",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": null,
+    "confidence": null,
+    "updated_at": "2026-12-30T04:11:19.752571+00:00"
+   }
+  },
+  {
+   "seq": 3,
+   "id": "act_3_59cc69",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "EMERGENCY STOP by accept-v320: acceptance probe",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "control": "emergency_stop",
+    "who": "accept-v320",
+    "reason": "acceptance probe",
+    "closed": []
+   },
+   "created_at": "2026-12-30T04:11:23.040416+00:00",
+   "stage": "RISK_CHECK",
+   "outcome": "emergency_stop",
+   "cycle_id": "ctl_48d9b23b79",
+   "cursor": {
+    "t": null,
+    "price": null,
+    "action": "OBSERVING_ZONE",
+    "label": "Ready",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": null,
+    "confidence": null,
+    "updated_at": "2026-12-30T04:11:19.752571+00:00"
+   }
+  },
+  {
+   "seq": 4,
+   "id": "act_4_1bc24e",
+   "type": "ORDER_REJECTED",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "RISK_REJECTED BUY XAUUSDc: emergency_stop",
+   "price": 3600.0,
+   "t": 1798603883.0648205,
+   "object_id": null,
+   "bias": "BULLISH",
+   "meta": {
+    "side": "BUY",
+    "position_size": 0.01,
+    "status": "RISK_REJECTED",
+    "block_reasons": [
+     "emergency_stop"
+    ],
+    "decision_id": null
+   },
+   "created_at": "2026-12-30T04:11:23.066130+00:00",
+   "cursor": {
+    "t": 1798603883.0648205,
+    "price": 3600.0,
+    "action": "ORDER_REJECTED",
+    "label": "RISK_REJECTED BUY XAUUSDc: emergency_stop",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "EXECUTE",
+    "confidence": null,
+    "updated_at": "2026-12-30T04:11:23.064833+00:00"
+   }
+  },
+  {
+   "seq": 5,
+   "id": "act_5_228c27",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "EMERGENCY_STOP released by accept-v320",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "control": "emergency_release",
+    "who": "accept-v320",
+    "previous_state": "EMERGENCY_STOP"
+   },
+   "created_at": "2026-12-30T04:11:23.089254+00:00",
+   "stage": "RISK_CHECK",
+   "outcome": "emergency_released",
+   "cycle_id": "ctl_649bd62a5b",
+   "cursor": {
+    "t": 1798603883.0648205,
+    "price": 3600.0,
+    "action": "ORDER_REJECTED",
+    "label": "RISK_REJECTED BUY XAUUSDc: emergency_stop",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "EXECUTE",
+    "confidence": null,
+    "updated_at": "2026-12-30T04:11:23.064833+00:00"
+   }
+  },
+  {
+   "seq": 6,
+   "id": "act_6_233cce",
+   "type": "OBSERVING_ZONE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Observe XAUUSDc M5",
+   "price": 3600.0,
+   "t": 1798603800.0,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "previous_symbol": "XAUUSDc"
+   },
+   "created_at": "2026-12-30T04:11:23.126083+00:00",
+   "cursor": {
+    "t": 1798603800.0,
+    "price": 3600.0,
+    "action": "OBSERVING_ZONE",
+    "label": "Observe XAUUSDc M5",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-30T04:11:23.124353+00:00"
+   }
+  },
+  {
+   "seq": 7,
+   "id": "act_7_e69a15",
+   "type": "SWITCHING_TIMEFRAME",
+   "symbol": "XAUUSDc",
+   "timeframe": "H1",
+   "label": "Check H1 structure (XAUUSDc)",
+   "price": 3600.0,
+   "t": 1798603200.0,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "previous_timeframe": "M5",
+    "timeframe": "H1"
+   },
+   "created_at": "2026-12-30T04:11:23.132219+00:00",
+   "cursor": {
+    "t": 1798603200.0,
+    "price": 3600.0,
+    "action": "SWITCHING_TIMEFRAME",
+    "label": "Check H1 structure (XAUUSDc)",
+    "symbol": "XAUUSDc",
+    "timeframe": "H1",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-30T04:11:23.130953+00:00"
+   }
+  },
+  {
+   "seq": 8,
+   "id": "act_8_616b6a",
+   "type": "SWITCHING_TIMEFRAME",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Back to M5 (XAUUSDc)",
+   "price": 3600.0,
+   "t": 1798603800.0,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "previous_timeframe": "H1",
+    "timeframe": "M5"
+   },
+   "created_at": "2026-12-30T04:11:23.135152+00:00",
+   "cursor": {
+    "t": 1798603800.0,
+    "price": 3600.0,
+    "action": "SWITCHING_TIMEFRAME",
+    "label": "Back to M5 (XAUUSDc)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-30T04:11:23.133993+00:00"
+   }
+  },
+  {
+   "seq": 9,
+   "id": "act_9_de0907",
+   "type": "OBSERVING_ZONE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Focus zone 3590.5-3608.35 (XAUUSDc M5)",
+   "price": 3599.425,
+   "t": 1798603800.0,
+   "object_id": null,
+   "bias": "NEUTRAL",
+   "meta": {
+    "focus_price_low": 3590.499,
+    "focus_price_high": 3608.351
+   },
+   "created_at": "2026-12-30T04:11:23.138412+00:00",
+   "cursor": {
+    "t": 1798603800.0,
+    "price": 3599.425,
+    "action": "OBSERVING_ZONE",
+    "label": "Focus zone 3590.5-3608.35 (XAUUSDc M5)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-30T04:11:23.137256+00:00"
+   }
+  },
+  {
+   "seq": 10,
+   "id": "act_10_bf349e",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "OBSERVE: ok",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "market_source": "DEMO",
+    "last_bar_time": 1798603800,
+    "stale_sec": 83,
+    "stale_limit_sec": 3000.0,
+    "broker_closed": [],
+    "engine_connected": true
+   },
+   "created_at": "2026-12-30T04:11:23.143366+00:00",
+   "stage": "OBSERVE",
+   "outcome": "ok",
+   "cycle_id": "cyc_8e435a45a7",
+   "cursor": {
+    "t": 1798603800.0,
+    "price": 3599.425,
+    "action": "OBSERVING_ZONE",
+    "label": "Focus zone 3590.5-3608.35 (XAUUSDc M5)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-30T04:11:23.137256+00:00"
+   }
+  },
+  {
+   "seq": 11,
+   "id": "act_11_79ca58",
+   "type": "BIAS_CHANGED",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Bias NEUTRAL → BEARISH (COUNTER_TREND)",
+   "price": 3600.0,
+   "t": 1798603800.0,
+   "object_id": null,
+   "bias": "BEARISH",
+   "meta": {
+    "previous_bias": "NEUTRAL",
+    "new_bias": "BEARISH",
+    "alignment": "COUNTER_TREND",
+    "confluence_score": 0.55
+   },
+   "created_at": "2026-12-30T04:11:23.162245+00:00",
+   "cursor": {
+    "t": 1798603800.0,
+    "price": 3599.425,
+    "action": "OBSERVING_ZONE",
+    "label": "Focus zone 3590.5-3608.35 (XAUUSDc M5)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-30T04:11:23.137256+00:00"
+   }
+  },
+  {
+   "seq": 12,
+   "id": "act_12_d9b39d",
+   "type": "LIQUIDITY_SWEEP_DETECTED",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Sweep SWING_HIGH (↓)",
+   "price": 3608.77,
+   "t": 1798596300.0,
+   "object_id": "co_f8243eb31a63",
+   "bias": "BEARISH",
+   "meta": {
+    "object_event": "OBJECT_DRAWN",
+    "kind": "liquidity_sweep"
+   },
+   "created_at": "2026-12-30T04:11:23.173059+00:00",
+   "cursor": {
+    "t": 1798603800.0,
+    "price": 3599.425,
+    "action": "OBSERVING_ZONE",
+    "label": "Focus zone 3590.5-3608.35 (XAUUSDc M5)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-30T04:11:23.137256+00:00"
+   }
+  },
+  {
+   "seq": 13,
+   "id": "act_13_caa654",
+   "type": "MARKING_ORDER_BLOCK",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Bull OB (CHoCH)",
+   "price": 3584.5285,
+   "t": 1798596600.0,
+   "object_id": "co_5a94d00d8bed",
+   "bias": "BULLISH",
+   "meta": {
+    "object_event": "OBJECT_DRAWN",
+    "kind": "order_block"
+   },
+   "created_at": "2026-12-30T04:11:23.174948+00:00",
+   "cursor": {
+    "t": 1798603800.0,
+    "price": 3599.425,
+    "action": "OBSERVING_ZONE",
+    "label": "Focus zone 3590.5-3608.35 (XAUUSDc M5)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-30T04:11:23.137256+00:00"
+   }
+  },
+  {
+   "seq": 14,
+   "id": "act_14_675551",
+   "type": "MARKING_FVG",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Bear FVG",
+   "price": 3607.1905,
+   "t": 1798599000.0,
+   "object_id": "co_cd1dd029a5aa",
+   "bias": "BEARISH",
+   "meta": {
+    "object_event": "OBJECT_DRAWN",
+    "kind": "fvg"
+   },
+   "created_at": "2026-12-30T04:11:23.177065+00:00",
+   "cursor": {
+    "t": 1798603800.0,
+    "price": 3599.425,
+    "action": "OBSERVING_ZONE",
+    "label": "Focus zone 3590.5-3608.35 (XAUUSDc M5)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-30T04:11:23.137256+00:00"
+   }
+  },
+  {
+   "seq": 15,
+   "id": "act_15_18593c",
+   "type": "ANALYSIS_FOCUS",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Watching Sweep SWING_LOW (↑)",
+   "price": 3595.626,
+   "t": 1798603800.0,
+   "object_id": "co_00de05840e75",
+   "bias": "BULLISH",
+   "meta": {
+    "stage": "ANALYZE",
+    "confidence": 0.7464
+   },
+   "created_at": "2026-12-30T04:11:23.187451+00:00",
+   "cursor": {
+    "t": 1798603800.0,
+    "price": 3595.626,
+    "action": "OBSERVING_ZONE",
+    "label": "Watching Sweep SWING_LOW (↑)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "ANALYZE",
+    "confidence": 0.7464,
+    "updated_at": "2026-12-30T04:11:23.185964+00:00"
+   }
+  },
+  {
+   "seq": 16,
+   "id": "act_16_0bb453",
+   "type": "OBSERVING_ZONE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Watching Sweep SWING_LOW (↑)",
+   "price": 3595.626,
+   "t": 1798603800.0,
+   "object_id": "co_00de05840e75",
+   "bias": "BULLISH",
+   "meta": {},
+   "created_at": "2026-12-30T04:11:23.189736+00:00",
+   "cursor": {
+    "t": 1798603800.0,
+    "price": 3595.626,
+    "action": "OBSERVING_ZONE",
+    "label": "Watching Sweep SWING_LOW (↑)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "ANALYZE",
+    "confidence": 0.7464,
+    "updated_at": "2026-12-30T04:11:23.185964+00:00"
+   }
+  },
+  {
+   "seq": 17,
+   "id": "act_17_cf5748",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "ANALYZE: ok",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "bias": "BEARISH",
+    "alignment": "COUNTER_TREND",
+    "confluence_score": 0.55,
+    "created_count": 104,
+    "updated_count": 0,
+    "active_object_count": 62,
+    "confluent_match_count": 19,
+    "confluent_matches": [
+     {
+      "ltf_dedup_key": "fvg:BEARISH:1798551600",
+      "ltf_kind": "fvg",
+      "bias": "BEARISH",
+      "price": 3668.309,
+      "htf_timeframes": [
+       "H1"
+      ],
+      "htf_pois": [
+       "H1:order_block",
+       "H1:liquidity_zone"
+      ]
+     },
+     {
+      "ltf_dedup_key": "fvg:BEARISH:1798574100",
+      "ltf_kind": "fvg",
+      "bias": "BEARISH",
+      "price": 3625.757,
+      "htf_timeframes": [
+       "H1"
+      ],
+      "htf_pois": [
+       "H1:fvg"
+      ]
+     },
+     {
+      "ltf_dedup_key": "fvg:BEARISH:1798574400",
+      "ltf_kind": "fvg",
+      "bias": "BEARISH",
+      "price": 3620.9475,
+      "htf_timeframes": [
+       "H1"
+      ],
+      "htf_pois": [
+       "H1:fvg"
+      ]
+     },
+     {
+      "ltf_dedup_key": "fvg:BULLISH:1798588200",
+      "ltf_kind": "fvg",
+      "bias": "BULLISH",
+      "price": 3566.697,
+      "htf_timeframes": [
+       "H1"
+      ],
+      "htf_pois": [
+       "H1:fvg",
+       "H1:structure_demand"
+      ]
+     },
+     {
+      "ltf_dedup_key": "fvg:BULLISH:1798588800",
+      "ltf_kind": "fvg",
+      "bias": "BULLISH",
+      "price": 3572.505,
+      "htf_timeframes": [
+       "H1"
+      ],
+      "htf_pois": [
+       "H1:fvg",
+       "H1:structure_demand"
+      ]
+     }
+    ],
+    "active_by_kind": {
+     "bos_choch": 12,
+     "fvg": 15,
+     "order_block": 7,
+     "liquidity_zone": 6,
+     "liquidity_sweep": 10,
+     "support_resistance": 8,
+     "bias_marker": 1,
+     "focus_region": 3
+    },
+    "htf_timeframes": [
+     "H1"
+    ],
+    "watched_zone_count": 3,
+    "expired_count": 0
+   },
+   "created_at": "2026-12-30T04:11:23.201638+00:00",
+   "stage": "ANALYZE",
+   "outcome": "ok",
+   "cycle_id": "cyc_8e435a45a7",
+   "cursor": {
+    "t": 1798603800.0,
+    "price": 3595.626,
+    "action": "OBSERVING_ZONE",
+    "label": "Watching Sweep SWING_LOW (↑)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "ANALYZE",
+    "confidence": 0.7464,
+    "updated_at": "2026-12-30T04:11:23.185964+00:00"
+   }
+  },
+  {
+   "seq": 18,
+   "id": "act_18_7f3616",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "FORM_HYPOTHESIS: ok",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "direction": "SHORT",
+    "bias": "BEARISH",
+    "alignment": "COUNTER_TREND",
+    "confluence_score": 0.55
+   },
+   "created_at": "2026-12-30T04:11:23.204097+00:00",
+   "stage": "FORM_HYPOTHESIS",
+   "outcome": "ok",
+   "cycle_id": "cyc_8e435a45a7",
+   "cursor": {
+    "t": 1798603800.0,
+    "price": 3595.626,
+    "action": "OBSERVING_ZONE",
+    "label": "Watching Sweep SWING_LOW (↑)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "ANALYZE",
+    "confidence": 0.7464,
+    "updated_at": "2026-12-30T04:11:23.185964+00:00"
+   }
+  },
+  {
+   "seq": 19,
+   "id": "act_19_3893b5",
+   "type": "ORDER_FILLED",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Filled BUY 0.01 lot @ 3600",
+   "price": 3600.0,
+   "t": 1798603883.2658498,
+   "object_id": null,
+   "bias": "BULLISH",
+   "meta": {
+    "side": "BUY",
+    "position_size": 0.01,
+    "sl": 3594.0,
+    "tp": 3612.0,
+    "ticket": 10001,
+    "decision_id": null
+   },
+   "created_at": "2026-12-30T04:11:23.267236+00:00",
+   "cursor": {
+    "t": 1798603883.2658498,
+    "price": 3600.0,
+    "action": "ORDER_FILLED",
+    "label": "Filled BUY 0.01 lot @ 3600",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "EXECUTE",
+    "confidence": null,
+    "updated_at": "2026-12-30T04:11:23.265867+00:00"
+   }
+  },
+  {
+   "seq": 20,
+   "id": "act_20_04a6d6",
+   "type": "CLOSING_POSITION",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Closed BUY @ 3600 (+0.00) · MANUAL_CLOSE",
+   "price": 3600.0,
+   "t": 1798603896.387331,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "side": "BUY",
+    "pnl": 0.0,
+    "reason": "MANUAL_CLOSE",
+    "decision_id": null
+   },
+   "created_at": "2026-12-30T04:11:36.396479+00:00",
+   "cursor": {
+    "t": 1798603896.387331,
+    "price": 3600.0,
+    "action": "CLOSING_POSITION",
+    "label": "Closed BUY @ 3600 (+0.00) · MANUAL_CLOSE",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "MANAGE",
+    "confidence": null,
+    "updated_at": "2026-12-30T04:11:36.395024+00:00"
+   }
+  }
+ ]
+}

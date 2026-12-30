@@ -182,7 +182,7 @@
   function toast(msg, kind, ms) {
     const root = $("toast-root");
     if (!root) return;
-    while (root.children.length >= 3) {
+    while (root.children.length >= 2) {
       try { root.removeChild(root.firstElementChild); } catch (e) { break; }
     }
     const div = document.createElement("div");
@@ -299,7 +299,6 @@
       if (c.symbol === S.symbol && c.timeframe === S.timeframe) {
         S.candles = c;
         renderSuper();
-        fetchChartObjects();
       }
     } catch (err) {
       SuperChart.error("Không tải được dữ liệu nến: " + (err.message || "lỗi"));
@@ -316,9 +315,12 @@
     S.fetchingViewport = true;
     try {
       const v = await api("/api/chart/viewport");
+      const vp = (v && v.viewport) || v || {};
       S.viewport = v;
-      S.ai_cursor = (v.viewport && v.viewport.ai_cursor) || v.ai_cursor || null;
-      fetchCandles();
+      S.ai_cursor = vp.ai_cursor || (v && v.ai_cursor) || null;
+      const wsChanged = (vp.symbol && vp.symbol !== S.symbol) || (vp.timeframe && vp.timeframe !== S.timeframe);
+      if (wsChanged) fetchCandles();
+      else renderSuper();
     } catch (err) {
       // keep the last viewport; the state stream keeps running independently
     } finally {
@@ -334,7 +336,9 @@
     try {
       const r = await api("/api/chart/objects");
       if (r && r.ok) {
-        S.registry = { objects: r.objects || [], events: S.activity.events || [], latest_seq: S.activity.latest_seq || 0 };
+        const objs = Array.isArray(r.objects) ? r.objects : [];
+        S.chartObjects = objs;
+        S.registry = { objects: objs, events: S.activity.events || [], latest_seq: S.activity.latest_seq || 0 };
         renderSuper();
         renderRegistryFeed();
       }
@@ -348,7 +352,8 @@
     if (S.fetchingActivity) return;
     S.fetchingActivity = true;
     try {
-      const r = await api(`/api/chart/activity?since_seq=${S.activitySeq}`);
+      const since = Number(S.activity && S.activity.lastSeq) || 0;
+      const r = await api(`/api/chart/activity?since_seq=${since}&limit=200`);
       if (r && r.ok) {
         const merged = ChartModel.activityMerge(S.activity, r);
         const grew = merged.added > 0;
@@ -357,14 +362,9 @@
           S.activity.events = S.activity.events.slice(-400);
           S.activity.items = S.activity.items.slice(-400);
         }
-        // Keep the Phase 7 objects slice in step with the same registry poll (one render per tick).
-        const reg = await api("/api/chart/objects?symbol=" + encodeURIComponent(S.symbol || ""));
-        if (reg && reg.ok && Array.isArray(reg.objects)) {
-          S.chartObjects = reg.objects;
-          S.registry = { objects: reg.objects, events: S.activity.events, latest_seq: S.activity.latest_seq || 0 };
-        }
+        S.registry.events = S.activity.events;
+        S.registry.latest_seq = S.activity.latest_seq || 0;
         if (grew) {
-          S.registry.events = S.activity.events;
           renderRegistryFeed();
           renderSuper();
         }
@@ -548,6 +548,9 @@
       else if (sessionArmed || autoArmed) fLive.textContent = `LIVE execution ĐANG ARM${st.mode !== "LIVE" ? " (chờ chuyển mode LIVE)" : ""}`;
       else fLive.textContent = "LIVE execution ĐÃ BẬT · chưa arm";
     }
+    const fVer = $("footer-version");
+    const appVer = (st.app && st.app.version) || st.version;
+    if (fVer && appVer) fVer.textContent = String(appVer).startsWith("v") ? String(appVer) : "v" + String(appVer);
     $("footer-status").textContent = `Cập nhật ${fmtTime(st.server_time)} · chế độ ${st.mode} · ${st.source_mode === "demo" ? "nguồn DEMO (ép buộc)" : "nguồn tự động"}`;
   }
 
@@ -2189,6 +2192,7 @@
     if (hashView === "systems" || hashView === "journal" || hashView === "evolution") { openDrawer(); setView(hashView); }
     await fetchState();
     if (S.symbol) await fetchCandles();
+    await Promise.allSettled([fetchViewport(), fetchRegistry(), fetchActivity(), fetchControl()]);
     connectStream();
     // SSE pushes state; polling stays as automatic fallback when the stream is down.
     setInterval(() => { if (!S.sseConnected) fetchState(); }, 2500);

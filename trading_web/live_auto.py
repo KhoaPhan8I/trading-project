@@ -150,7 +150,8 @@ def save_live_perf(path: str, perf: Dict[str, Any], now: Optional[float] = None)
     atomic_write_json(path, perf)
 
 
-def compute_perf_summary(perf: Dict[str, Any], now: Optional[float] = None) -> Dict[str, Any]:
+def compute_perf_summary(perf: Dict[str, Any], now: Optional[float] = None,
+                         default_currency: str = "") -> Dict[str, Any]:
     """Compute live-only statistics from closed live trades (never PAPER stats)."""
     closed = [c for c in (perf.get("closed") or []) if isinstance(c, dict)]
     open_rows = [o for o in (perf.get("open") or []) if isinstance(o, dict)]
@@ -183,6 +184,9 @@ def compute_perf_summary(perf: Dict[str, Any], now: Optional[float] = None) -> D
     today = day.get("date")
     today_trades = int(_f(day.get("trades"), 0))
     today_pnl = round(_f(day.get("realized_pnl"), 0.0), 4)
+    ccy = str(perf.get("currency") or default_currency or "").strip().upper()
+    if not ccy and any(str(r.get("symbol") or "").strip().lower().endswith("c") for r in (open_rows + closed)):
+        ccy = "USC"
     return {
         "closed": len(closed), "open": len(open_rows),
         "trades": len(closed),
@@ -196,7 +200,7 @@ def compute_perf_summary(perf: Dict[str, Any], now: Optional[float] = None) -> D
         "today": {"date": today, "trades": today_trades, "pnl": today_pnl,
                   "realized_pnl": today_pnl},
         "today_trades": today_trades, "today_pnl": today_pnl,
-        "day_pl": today_pnl, "currency": perf.get("currency") or "",
+        "day_pl": today_pnl, "currency": ccy,
         "open_tickets": [o.get("ticket") for o in open_rows],
         "open_symbols": [o.get("symbol") for o in open_rows],
         "updated_at": perf.get("updated_at"),

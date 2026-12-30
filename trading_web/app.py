@@ -31,7 +31,7 @@ from .onchart_bridge.skills_loader import SkillLoader
 from .paper import PaperBroker
 
 APP_NAME = "AGI Trading Terminal"
-APP_VERSION = "3.2.0"
+APP_VERSION = "3.2.1"
 _MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
 AUTO_MIN_INTERVAL = 30
 AUTO_MAX_INTERVAL = 600
@@ -258,10 +258,10 @@ class TradingWebApp:
             clock=self.clock,
         )
         # LIVE AUTO order markers (magic 20261224): the controller stamps them with the app's magic,
-        # and any position persisted from a previous run is redrawn on the chart as active.
+        # and any open/closed magic 20261224 trade persisted from a previous run is reconciled on the chart.
         self.chart_controller.set_live_magic(self._live_auto_magic())
         try:
-            self.chart_controller.restore_live_markers(self._live_perf.get("open") or [])
+            self.reconcile_live_order_markers()
         except Exception:  # noqa: BLE001
             pass
         self.loop = AgentLoop(self)
@@ -308,6 +308,143 @@ class TradingWebApp:
         ev_meta = ev.setdefault("meta", {})
         ev_meta.setdefault("order_marker_id", oid)
         ev_meta.setdefault("ticket", meta.get("ticket"))
+
+    def _resolve_live_currency(self, acct: Optional[Dict[str, Any]] = None) -> str:
+        """Resolve live account currency (broker snapshot -> persisted perf -> USC for *c cent symbols)."""
+        if isinstance(acct, dict):
+            cur = str(acct.get("currency") or "").strip().upper()
+            if cur:
+                return cur
+        cur = str((self._live_perf or {}).get("currency") or "").strip().upper()
+        if cur:
+            return cur
+        candidates = [str(self.watched.get("symbol") or "")]
+        candidates.extend(str(s) for s in (self.live_cfg.get("symbol_whitelist") or []))
+        if any(sym.strip().lower().endswith("c") for sym in candidates if sym.strip()):
+            return "USC"
+        return ""
+
+    def reconcile_live_order_markers(self, live_perf: Optional[Dict[str, Any]] = None) -> int:
+        """Idempotently backfill ``order_marker`` chart objects for ``magic == self._live_auto_magic()`` only.
+
+        Strictly read-only toward MT5: reads persisted ``live_performance.json`` rows (open + last 50 closed),
+        ignores ``magic 0`` and any non-app magic, and returns the count of markers created or updated.
+        """
+        target_magic = int(self._live_auto_magic())
+        perf = self._live_perf if live_perf is None else live_perf
+        if not isinstance(perf, dict):
+            return 0
+        existing_objs = self.chart_registry.list_objects(kind="order_marker")
+        by_dedup: Dict[str, Dict[str, Any]] = {}
+        by_ticket: Dict[str, Dict[str, Any]] = {}
+        for obj in existing_objs:
+            dk = str(obj.get("dedup_key") or "")
+            if dk:
+                by_dedup[dk] = obj
+            tk = (obj.get("meta") or {}).get("ticket")
+            if tk is not None and str(tk) != "":
+                by_ticket[str(tk)] = obj
+
+        def _is_target_magic(row: Dict[str, Any]) -> bool:
+            raw = row.get("magic")
+            if raw is None or raw == "":
+                return False
+            try:
+                return int(float(raw)) == target_magic
+            except (TypeError, ValueError):
+                return False
+
+        changed = 0
+        open_rows = [r for r in (perf.get("open") or []) if isinstance(r, dict)]
+        closed_rows = [r for r in (perf.get("closed") or [])[-50:] if isinstance(r, dict)]
+        with self.chart_controller._lock:
+            for row in open_rows:
+                if not _is_target_magic(row) or row.get("ticket") is None or str(row.get("ticket")) == "":
+                    continue
+                tid = row.get("ticket")
+                tkey = str(tid)
+                dkey = f"live_order:{tkey}"
+                ex = by_dedup.get(dkey) or by_ticket.get(tkey)
+                if ex is not None and ex.get("state") == "active" and (ex.get("meta") or {}).get("status") == "filled":
+                    self.chart_controller._remember_live_marker(tid, ex["id"])
+                    continue
+                sym = str(row.get("symbol") or self.watched["symbol"])
+                tf = str(row.get("timeframe") or self.watched["timeframe"]).strip().upper()
+                side_u = str(row.get("side") or "").strip().upper()
+                px = float(row.get("entry") or 0.0)
+                lot = float(row.get("lot") or row.get("volume") or 0.0)
+                sl, tp = float(row.get("sl") or 0.0), float(row.get("tp") or 0.0)
+                opened_ts = row.get("opened_ts")
+                spec: Dict[str, Any] = {
+                    "kind": "order_marker", "symbol": sym, "timeframe": tf,
+                    "dedup_key": dkey,
+                    "coords": {"t0": opened_ts, "t1": opened_ts, "p0": sl if sl else None,
+                               "p1": tp if tp else None, "price": px},
+                    "label": f"Filled {side_u} {lot:g} lot @ {px:g} (LIVE)",
+                    "bias": "BULLISH" if side_u == "BUY" else "BEARISH",
+                    "state": "active",
+                    "source": {"agent_id": "agi_core", "strategy_id": "live_auto",
+                               "decision_id": row.get("decision_id"), "origin": "live_auto"},
+                    "meta": {"ticket": tid, "side": side_u, "entry": px, "sl": sl, "tp": tp,
+                             "position_size": lot, "lot": lot, "status": "filled",
+                             "magic": target_magic, "live": True, "opened_at_t": opened_ts,
+                             "filled": True, "fill_price": px, "seen_open": bool(row.get("seen_open"))},
+                }
+                if ex is not None:
+                    spec["id"] = ex["id"]
+                obj = self.chart_registry.upsert(spec)
+                self.chart_controller._remember_live_marker(tid, obj["id"])
+                by_dedup[dkey] = obj
+                by_ticket[tkey] = obj
+                changed += 1
+
+            for row in closed_rows:
+                if not _is_target_magic(row) or row.get("ticket") is None or str(row.get("ticket")) == "":
+                    continue
+                tid = row.get("ticket")
+                tkey = str(tid)
+                dkey = f"live_order:{tkey}"
+                ex = by_dedup.get(dkey) or by_ticket.get(tkey)
+                if ex is not None and ex.get("state") == "consumed" and (ex.get("meta") or {}).get("status") == "closed":
+                    self.chart_controller._remember_live_marker(tid, ex["id"])
+                    continue
+                sym = str(row.get("symbol") or self.watched["symbol"])
+                tf = str(row.get("timeframe") or self.watched["timeframe"]).strip().upper()
+                side_u = str(row.get("side") or "").strip().upper()
+                entry = float(row.get("entry") or 0.0)
+                exit_px = float(row.get("exit") or entry)
+                lot = float(row.get("lot") or row.get("volume") or 0.0)
+                sl, tp = float(row.get("sl") or 0.0), float(row.get("tp") or 0.0)
+                pnl = row.get("pnl")
+                reason = str(row.get("exit_reason") or "")
+                opened_ts = row.get("opened_ts")
+                closed_ts = row.get("closed_ts") or opened_ts
+                pnl_txt = f" ({float(pnl):+.2f})" if pnl is not None else ""
+                spec = {
+                    "kind": "order_marker", "symbol": sym, "timeframe": tf,
+                    "dedup_key": dkey,
+                    "coords": {"t0": opened_ts, "t1": closed_ts, "p0": sl if sl else None,
+                               "p1": tp if tp else None, "price": entry},
+                    "label": f"Closed LIVE {side_u} {lot:g} @ {exit_px:g}{pnl_txt}" + (f" · {reason}" if reason else ""),
+                    "bias": "BULLISH" if side_u == "BUY" else "BEARISH",
+                    "state": "consumed",
+                    "source": {"agent_id": "agi_core", "strategy_id": "live_auto",
+                               "decision_id": row.get("decision_id"), "origin": "live_auto"},
+                    "meta": {"ticket": tid, "side": side_u, "entry": entry, "sl": sl, "tp": tp,
+                             "position_size": lot, "lot": lot, "status": "closed",
+                             "magic": target_magic, "live": True, "opened_at_t": opened_ts,
+                             "closed_at_t": closed_ts, "closed_price": exit_px,
+                             "close_reason": reason, "pnl": pnl, "filled": True,
+                             "fill_price": entry, "seen_open": True},
+                }
+                if ex is not None:
+                    spec["id"] = ex["id"]
+                obj = self.chart_registry.upsert(spec)
+                self.chart_controller._remember_live_marker(tid, obj["id"])
+                by_dedup[dkey] = obj
+                by_ticket[tkey] = obj
+                changed += 1
+        return changed
         ev_meta.setdefault("live", True)
         if etype == "CLOSING_POSITION":
             ev_meta.setdefault("status", "closed")
@@ -1658,7 +1795,14 @@ class TradingWebApp:
                 except Exception as exc:  # noqa: BLE001
                     return live_auto.compute_perf_summary(perf, now)
             if not isinstance(snap, dict) or not snap.get("ok"):
-                return live_auto.compute_perf_summary(perf, now)
+                return live_auto.compute_perf_summary(perf, now, default_currency=self._resolve_live_currency())
+            changed = False
+            acct_snap = snap.get("account") if isinstance(snap.get("account"), dict) else None
+            if acct_snap:
+                acct_ccy = str(acct_snap.get("currency") or "").strip().upper()
+                if acct_ccy and perf.get("currency") != acct_ccy:
+                    perf["currency"] = acct_ccy
+                    changed = True
             positions = [p for p in (snap.get("positions") or []) if isinstance(p, dict)]
             own_positions = []
             for p in positions:
@@ -1676,7 +1820,6 @@ class TradingWebApp:
             quotes = snap.get("quotes") or {}
             tracked = list(perf.get("open") or [])
             to_close: List[Dict[str, Any]] = []
-            changed = False
             for tr in tracked:
                 if not isinstance(tr, dict):
                     continue
@@ -1806,6 +1949,10 @@ class TradingWebApp:
                 changed = True
             if changed:
                 self._persist_live_perf(now)
+                try:
+                    self.reconcile_live_order_markers(perf)
+                except Exception:  # noqa: BLE001
+                    pass
             if isinstance(snap.get("account"), dict):
                 remaining_own = [
                     p for p in own_positions
@@ -1813,11 +1960,14 @@ class TradingWebApp:
                     or int(float(p.get("magic") or 0)) == magic
                 ]
                 self._check_live_target_lock(snap["account"], remaining_own, now=now)
-            return live_auto.compute_perf_summary(perf, now)
+            return live_auto.compute_perf_summary(perf, now, default_currency=self._resolve_live_currency(snap.get("account")))
 
     def _live_perf_summary(self, now: Optional[float] = None) -> Dict[str, Any]:
         with self._live_auto_lock:
-            summary = live_auto.compute_perf_summary(self._live_perf, self.clock() if now is None else now)
+            summary = live_auto.compute_perf_summary(
+                self._live_perf, self.clock() if now is None else now,
+                default_currency=self._resolve_live_currency(),
+            )
         st = self._live_auto_state
         summary["circuit_breaker"] = {
             "open": bool(st.get("circuit_open")),
@@ -1839,6 +1989,11 @@ class TradingWebApp:
                 self._sync_live_performance(now=now, force=False)
                 snap = self.live_broker.snapshot(force=False)
                 if isinstance(snap, dict) and snap.get("ok") and isinstance(snap.get("account"), dict):
+                    acct_ccy = str(snap["account"].get("currency") or "").strip().upper()
+                    if acct_ccy and self._live_perf.get("currency") != acct_ccy:
+                        with self._live_auto_lock:
+                            self._live_perf["currency"] = acct_ccy
+                            self._persist_live_perf(now)
                     snap_positions = snap.get("positions") or []
                     snap_own = self._own_positions_from_list(snap_positions)
                     self._check_live_target_lock(snap["account"], snap_own, now=now)

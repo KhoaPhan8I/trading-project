@@ -442,7 +442,7 @@ class V320LiveGuardsTests(LiveAutoBase):
         self.assertFalse(any("daily_loss_stop" in r for r in g_floor["reasons"]))
 
     def test_v320_version_and_config_profile_contract(self):
-        self.assertEqual(APP_VERSION, "3.2.0")
+        self.assertTrue(APP_VERSION.startswith("3.2."), APP_VERSION)
         default_cfg = load_config()
         self.assertFalse(default_cfg["safety"]["live_execution_enabled"])
         self.assertEqual(default_cfg["council"]["mode"], "classic")
