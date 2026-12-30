@@ -1,0 +1,15 @@
+# 5 xu hướng AGI trading (12/2026) đã tích hợp
+
+| # | Xu hướng | Cách hiện thực trong ON-CHART AGI | File / vị trí |
+|---|---|---|---|
+| 1 | **Multi-agent investment committee + debate/vote** (TradingAgents-style) | 3 analyst độc lập (Trend/Structure, Momentum/Volatility, Context/Sentiment) chạy song song, phát biểu `stance + confidence + uncertainty + rationale`, được chuẩn hoá thành phiếu bầu hiển thị trên chart; Execution Trader tổng hợp; Risk Manager có quyền phủ quyết; hội đồng mâu thuẫn → không vào lệnh | `bridge/council.py`, `AGIPanel.mqh` (vote bars), `skills/*/SKILL.md` |
+| 2 | **Self-evolving strategy / meta-evolution + outcome journal** (AlgoEvolve / Vibe-Trading) | Mỗi quyết định lưu `decisions.jsonl`; mỗi lệnh đóng (TP/SL/đảo chiều/đóng tay) lưu `outcomes.jsonl` kèm `pnl_r`, `exit_reason` và `lesson` tiếng Việt tự sinh; chu kỳ sau `recall` bài học tương đồng và chèn vào prompt cả analyst và judge; thống kê winrate/streak/total R trong `memory.stats()` | `bridge/memory.py` (`record_decision`, `record_outcome`, `derive_lesson`, `recall`) |
+| 3 | **Persistent memory-controlled agents** (SortinoStreet / KTD-FIN) | Bộ nhớ JSONL **có giới hạn** (200 decisions / 500 outcomes / 300 events), ghi atomically (tmp + replace), thread-safe; `day_state.json` lưu equity đầu ngày/đỉnh ngày; chỉ dùng nến đã đóng và outcome đã chốt → **không lookahead** | `bridge/memory.py`, `bridge/indicators.py` (`CopyRates(...,1,count)` trong EA) |
+| 4 | **Uncertainty-aware perception (news/belief/price decoupling)** | Mỗi analyst trả `confidence` **và** `uncertainty` riêng; judge trả `confidence`/`uncertainty`/`abstain`; Risk Manager veto khi `confidence < 0.55` hoặc `uncertainty > 0.6`; agent bắt buộc nói rõ khi thiếu tin tức (`NEWS: không có tin tức được cung cấp`) và không được bịa; panel hiển thị thước TIN CẬY + % bất định; abstain hiển thị `⚠ ABSTAIN` | `skills/context-sentiment/SKILL.md`, `bridge/risk.py`, `bridge/council.py`, `AGIPanel.mqh` |
+| 5 | **Agentic observability & guardrailed execution** (AI Agent Observability in Finance) | Mọi quyết định audit được trên chart: phiếu từng agent, rationale, veto reasons, model đã dùng, latency, feed sự kiện, nhật ký kết quả; `fcc.attempts` ghi từng model/stage; guardrail deterministic ở bridge + kiểm tra lần 2 trong EA; PAPER mặc định, LIVE xác nhận kép, `ĐÓNG TẤT CẢ` xác nhận 2 bước; bridge/EA không bao giờ tự đổi sang lệnh thật khi offline | `bridge/risk.py`, `bridge/server.py`, `mql5/OnChartAGI.mq5`, `AGIPanel.mqh`, `docs/evidence/*` |
+
+## Pattern cocoloop.cn: `skills/<name>/SKILL.md`
+- Mỗi kỹ năng là một thư mục có `SKILL.md` gồm frontmatter (`name`, `description`) + hướng dẫn vai trò, nguyên tắc grounding, định dạng JSON đầu ra.
+- `bridge/skills_loader.py` nạp skill theo mtime-cache; `council.py` inject body skill vào system prompt của agent tương ứng.
+- 5 skill hiện có: `market-structure`, `momentum-volatility`, `context-sentiment`, `risk-manager`, `execution-trader`.
+- Thêm skill mới: tạo `onchart_agi/skills/<ten>/SKILL.md`, khai báo trong `ANALYSTS` hoặc system prompt của stage tương ứng — không cần sửa loader.

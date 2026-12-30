@@ -1,0 +1,56 @@
+{
+  "host": "127.0.0.1",
+  "port": 8099,
+  "fcc_base_url": "http://127.0.0.1:8082",
+  "fcc_api_key": "test",
+  "fcc_health_timeout_sec": 3.0,
+  "fcc_request_timeout_sec": 25.0,
+  "council_budget_sec": 60.0,
+  "model_cooldown_sec": 180.0,
+  "models": {
+    "analyst": [
+      "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "anthropic/opencode_zen/flint-v1.1-free",
+      "anthropic/kilo/kilo-auto/free",
+      "anthropic/opencode_zen/nemotron-3.5-lightning-free"
+    ],
+    "judge": [
+      "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "anthropic/opencode_zen/flint-v1.1-free",
+      "anthropic/kilo/kilo-auto/free",
+      "anthropic/opencode_zen/nemotron-3.5-lightning-free"
+    ],
+    "risk": [
+      "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "anthropic/opencode_zen/flint-v1.1-free",
+      "anthropic/kilo/kilo-auto/free"
+    ]
+  },
+  "risk": {
+    "max_risk_pct": 0.5,
+    "hard_max_risk_pct": 1.0,
+    "daily_loss_stop_pct": 3.0,
+    "max_positions": 2,
+    "max_spread_points": 60,
+    "max_daily_trades": 10,
+    "min_confidence": 0.55,
+    "max_uncertainty": 0.6,
+    "min_rr": 1.5,
+    "min_sl_atr": 1.0,
+    "max_sl_atr": 3.5,
+    "max_entry_atr": 1.5,
+    "max_lot": 1.0,
+    "min_lot": 0.01,
+    "lot_step": 0.01,
+    "fallback_lot": 0.01,
+    "default_rr": 2.0,
+    "default_sl_atr": 1.5
+  },
+  "memory": {
+    "max_decisions": 200,
+    "max_outcomes": 500,
+    "max_events": 300,
+    "recall_k": 4
+  },
+  "skills_dir": "../skills"
+}

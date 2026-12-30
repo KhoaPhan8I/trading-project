@@ -1,0 +1,244 @@
+"""FCC gateway client (http://127.0.0.1:8082) — Anthropic /v1/messages + /health.
+
+Stdlib only.  Keeps a per-model circuit breaker so a rate-limited / dead model is
+skipped for a cooldown window, then automatically retried.
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+import urllib.error
+import urllib.request
+from typing import Any, Dict, List, Optional, Tuple
+
+
+class FCCError(RuntimeError):
+    pass
+
+
+_OPENER = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+
+
+def extract_json(text: str) -> Optional[Dict[str, Any]]:
+    """Robustly extract the first JSON object from an LLM reply."""
+    if not text:
+        return None
+    t = text.strip()
+    if t.startswith("```"):
+        t = t.strip("`")
+        if t.lower().startswith("json"):
+            t = t[4:]
+    start = t.find("{")
+    if start < 0:
+        return None
+    # walk balanced braces, respecting string literals
+    depth = 0
+    in_str = False
+    escape = False
+    for i in range(start, len(t)):
+        ch = t[i]
+        if in_str:
+            if escape:
+                escape = False
+            elif ch == "\\":
+                escape = True
+            elif ch == '"':
+                in_str = False
+            continue
+        if ch == '"':
+            in_str = True
+        elif ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                candidate = t[start:i + 1]
+                try:
+                    obj = json.loads(candidate)
+                    return obj if isinstance(obj, dict) else None
+                except ValueError:
+                    return None
+    return None
+
+
+class FCCClient:
+    def __init__(
+        self,
+        base_url: str = "http://127.0.0.1:8082",
+        api_key: str = "test",
+        health_timeout: float = 3.0,
+        request_timeout: float = 25.0,
+        cooldown_sec: float = 180.0,
+    ) -> None:
+        self.base_url = base_url.rstrip("/")
+        self.api_key = api_key or "test"
+        self.health_timeout = health_timeout
+        self.request_timeout = request_timeout
+        self.cooldown_sec = cooldown_sec
+        self._lock = threading.Lock()
+        self._tripped: Dict[str, float] = {}  # model -> retry_after epoch
+        self._last_model: str = ""
+
+    # ------------------------- health -------------------------
+    def health(self) -> Dict[str, Any]:
+        t0 = time.time()
+        info: Dict[str, Any] = {"healthy": False, "latency_ms": 0, "error": None, "model": self._last_model}
+        try:
+            req = urllib.request.Request(
+                f"{self.base_url}/health",
+                headers={"Authorization": f"Bearer {self.api_key}"},
+            )
+            with _OPENER.open(req, timeout=self.health_timeout) as resp:
+                raw = resp.read().decode("utf-8", errors="replace")
+                data = json.loads(raw) if raw.strip() else {}
+                info["healthy"] = resp.status == 200 and str(data.get("status", "")).lower() == "healthy"
+                if not info["healthy"]:
+                    info["error"] = f"unexpected health payload: {raw[:120]}"
+        except Exception as exc:  # noqa: BLE001
+            info["error"] = f"{type(exc).__name__}: {exc}"[:200]
+        info["latency_ms"] = int((time.time() - t0) * 1000)
+        return info
+
+    def list_models(self) -> List[str]:
+        try:
+            req = urllib.request.Request(
+                f"{self.base_url}/v1/models",
+                headers={"Authorization": f"Bearer {self.api_key}"},
+            )
+            with _OPENER.open(req, timeout=self.health_timeout) as resp:
+                data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            return [str(m.get("id")) for m in data.get("data", []) if isinstance(m, dict) and m.get("id")]
+        except Exception:  # noqa: BLE001
+            return []
+
+    # ------------------------- circuit breaker -------------------------
+    def _is_tripped(self, model: str) -> bool:
+        with self._lock:
+            until = self._tripped.get(model, 0.0)
+            if until and until <= time.time():
+                self._tripped.pop(model, None)
+                return False
+            return until > time.time()
+
+    def _trip(self, model: str) -> None:
+        with self._lock:
+            self._tripped[model] = time.time() + self.cooldown_sec
+
+    def reset_circuit(self) -> None:
+        with self._lock:
+            self._tripped.clear()
+
+    # ------------------------- inference -------------------------
+    def complete(
+        self,
+        model: str,
+        system: str,
+        user: str,
+        max_tokens: int = 700,
+        temperature: float = 0.2,
+        timeout: Optional[float] = None,
+    ) -> Tuple[str, int]:
+        """Call FCC /v1/messages once. Returns (text, latency_ms) or raises FCCError."""
+        payload = {
+            "model": model,
+            "max_tokens": int(max_tokens),
+            "temperature": float(temperature),
+            "system": system,
+            "messages": [{"role": "user", "content": user}],
+        }
+        data = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+        req = urllib.request.Request(
+            f"{self.base_url}/v1/messages",
+            data=data,
+            method="POST",
+            headers={
+                "Authorization": f"Bearer {self.api_key}",
+                "Content-Type": "application/json",
+                "anthropic-version": "2023-06-01",
+            },
+        )
+        t0 = time.time()
+        try:
+            with _OPENER.open(req, timeout=timeout or self.request_timeout) as resp:
+                raw = json.loads(resp.read().decode("utf-8", errors="replace"))
+        except urllib.error.HTTPError as exc:
+            body = ""
+            try:
+                body = exc.read().decode("utf-8", errors="replace")[:240]
+            except Exception:  # noqa: BLE001
+                pass
+            raise FCCError(f"HTTP {exc.code}: {body}") from exc
+        except Exception as exc:  # noqa: BLE001
+            raise FCCError(f"{type(exc).__name__}: {exc}") from exc
+        latency_ms = int((time.time() - t0) * 1000)
+
+        text = ""
+        if isinstance(raw, dict):
+            content = raw.get("content")
+            if isinstance(content, list):
+                for blk in content:
+                    if isinstance(blk, dict) and blk.get("type") == "text":
+                        text += str(blk.get("text", ""))
+            elif isinstance(raw.get("choices"), list):  # OpenAI-compatible fallback
+                try:
+                    text = str(raw["choices"][0]["message"]["content"] or "")
+                except (KeyError, IndexError, TypeError):
+                    text = ""
+        if not text.strip():
+            raise FCCError("empty completion")
+        return text, latency_ms
+
+    def complete_json(
+        self,
+        models: List[str],
+        system: str,
+        user: str,
+        max_tokens: int = 700,
+        timeout: Optional[float] = None,
+        temperature: float = 0.2,
+    ) -> Dict[str, Any]:
+        """Try each model in order until one returns parseable JSON."""
+        attempts: List[Dict[str, Any]] = []
+        t_all = time.time()
+        seen = set()
+        ordered = [m for m in (models or []) if m and not (m in seen or seen.add(m))]
+        for model in ordered:
+            if self._is_tripped(model):
+                attempts.append({"model": model, "ok": False, "error": "circuit_open"})
+                continue
+            try:
+                text, latency_ms = self.complete(model, system, user, max_tokens=max_tokens,
+                                                 temperature=temperature, timeout=timeout)
+                obj = extract_json(text)
+                if obj is None:
+                    raise FCCError("reply is not valid JSON object")
+                self._last_model = model
+                attempts.append({"model": model, "ok": True, "latency_ms": latency_ms})
+                return {
+                    "ok": True,
+                    "data": obj,
+                    "model_used": model,
+                    "latency_ms": int((time.time() - t_all) * 1000),
+                    "attempts": attempts,
+                    "error": None,
+                }
+            except FCCError as exc:
+                msg = str(exc)
+                attempts.append({"model": model, "ok": False, "error": msg[:200]})
+                # protocol / model errors trip the breaker; parse errors don't necessarily mean dead model,
+                # but repeated garbage should also cool down to try healthy routes.
+                low = msg.lower()
+                if ("http 4" in low or "http 5" in low or "timed out" in low or "timeout" in low
+                        or "urlopen" in low or "empty completion" in low or "not valid json" in low):
+                    self._trip(model)
+                if len(attempts) >= 6:
+                    break
+        return {
+            "ok": False,
+            "data": None,
+            "model_used": "",
+            "latency_ms": int((time.time() - t_all) * 1000),
+            "attempts": attempts,
+            "error": attempts[-1]["error"] if attempts else "no models configured",
+        }

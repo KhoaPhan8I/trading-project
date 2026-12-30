@@ -1,0 +1,19 @@
+TradingView Lightweight Charts™
+Copyright (с) 2025 TradingView, Inc. https://www.tradingview.com/
+
+-------------------------------------------------------------------------------
+Vendored copy for the AGI Trading Terminal web app (trading_web).
+
+Package:   lightweight-charts
+Version:   5.4.0
+File:      lightweight-charts.standalone.production.js (unmodified copy of
+           dist/lightweight-charts.standalone.production.js)
+Source:    https://www.npmjs.com/package/lightweight-charts/v/5.4.0 (npm pack)
+Upstream:  https://github.com/tradingview/lightweight-charts/tree/v5.4.0
+License:   Apache License 2.0 (see LICENSE in this directory)
+NOTICE:    https://github.com/tradingview/lightweight-charts/blob/v5.4.0/NOTICE
+SHA-256:   c46c8cf0ece6dbb2c827220ac3c4f530b839766b3f87ec604c6e4a4587f48cbd
+
+To upgrade: run `npm pack lightweight-charts@<version>` in an empty folder
+outside the repository, copy the standalone production build over this file,
+and update this NOTICE. No package.json or node_modules belongs in the repo.

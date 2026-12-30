@@ -1,0 +1,195 @@
+### 3.2 Gap analysis — what `gold_trading_system` lacks that other assets have
+
+All grep counts below are against the 24 `.py` files in
+`C:/Users/khoa phan/.zcode/workspace/trading-agents/gold_trading_system/` (2026-12-23 snapshot):
+
+| Gap | Evidence in main | Available elsewhere | Severity |
+|---|---|---|---|
+| **DeepSeek is not routed / is blacklisted** despite owner requiring DeepSeek default via FCC :8082 | `config.py` `fast_analyst_models` = kilo nemotron/beam/gemini; `deep_reviewer_models` = beam/nemotron/gemini; `blacklisted_models` contains `anthropic/intern/deepseek-v4-flash-0731`. Live FCC `/v1/models` (Bearer public) lists 16 models including **`anthropic/opencode_zen/deepseek-v4.1-flash-free`**, and a live POST returned **HTTP 200** | FCC server live; nothing to port — config change + test | **P0** |
+| **Fabricated research citations + rubber-stamp gate** | `github_quant_harvester.py` `CURATED_ACADEMIC_PAPERS`: 6 arXiv ids — e.g. `1112.0234` titled "Order Flow Imbalance and Microstructure Price Impact in Gold Futures", but arXiv API says *"Hyperons and massive neutron stars: vector repulsion and SU(3) symmetry"*; `1102.1386` → *"Aubry-Mather Theory for Lorentzian Manifolds"*; `1506.02701` → *"Minimum time generation of SU(2) transformations..."*; `1801.04567` → *"dynamical density functional theory for dense suspensions..."*; `2009.11045` → *"Global solutions to the free boundary value problem of a chemotaxis-Navier-Stokes system"*; `1911.08722` → *"Small cap decoupling inequalities"*. `data/cycle_report.json`: discovered 720 / audited 720 / **passed 720 / rejected 0**, incubating IDs include `model_interchange_modelinterchangeerror`, `models_questionextractionlitemodel` | arXiv API verification; Quant_Trading/quant-research-framework real modules; need candidate name/strategy filter + citation check | **P0** |
+| **Statistical robustness incomplete** | grep: `pbo` 0, `cpcv` 0, `purged` 0, `haircut` 0, `multitest` 0; only `overfit_verifier.py` (DSR + sign permutation + WFO) and `backtest_engine.py` MC | `quant-research-framework/backtester/{pbo,haircut,multitest,bootstrap,dsr,monte_carlo,overfit_report,invariants}.py` + `mc_bar_permutation/` | **P0** |
+| **Conflicting live gate evidence** | `research_gate.json` PASS_CAUTIOUS (PF 1.93, OOS 1.98) vs `latest_oos_backtest.json` NEEDS_TUNING (IS PF 1.76 → OOS PF 0.87, stability 0.49) for the same live system family | Needs PBO/haircut + consistent gate input; evidence in both files | **P0/P1** |
+| **No local data lake / PIT / provenance** | grep `parquet` 0; `data/` has 0 `.npz/.parquet/.csv` cache files (only JSON/SQLite/logs); backtest depends on MT5 `.npz` loader | CNEquity pattern (Parquet + PIT + row-level lineage + MCP), `trading-models/data/XAUUSD_{15m,1h}.csv`, `Quant_Trading/data/historical`, `dca-bot` M1 Exness npz/weeks caches, `forexfactory-scraper` CSV archive | **P1** |
+| **No MCP connector surface** | grep `mcp` 0 in all 24 modules | `metatrader-mcp-server` (account/market/history/order tools + OpenAPI), `mt5-quant` (89 tools), `tradingview-mcp-desktop`/`headless`, `tradingview-indicator-search-mcp`, `stock-data-mcp` pattern | **P1** (read-only only) |
+| **No intermarket macro context** | `macro_calendar.py` only blackouts USD events; no DXY/US10Y/USOIL/COT code | old workspace `confluence_engine.py` (DXY + US10Y + OIL + XAUUSD → score −100…+100), `gold_market_analytics/macro_liquidity/*`, TradingAgents `fred.py`, `polymarket.py` | **P1** |
+| **No Kalman / volume profile / cycle features / ONNX ML** | grep `kalman` 0, `volume_profile` 0, `onnx` 0; strategies are rule-based price/ATR/VWAP/sweep | `Quant_Trading/src/indicators/{kalman,ou_model}.py`, `src/cycles/*`, `src/microstructure/volume_profile.py`, `EA_SCALPER_XAUUSD/MQL5/Models/*.onnx`, `mql5_trading_suite/ONNX_POC/*`, `Include/Kalman_Zero_Lag_Filter.mqh` | **P1** |
+| **News/event replay for backtests** | `macro_calendar.py` live guard only; no historical event archive | `forexfactory-scraper` (incremental CSV cache/validation), `goldbot/backtest/build_news.py` + `docs/backtest-writeup.md` (1,705 high-impact USD events, ±30 min, closes open trades) | **P2** |
+| **Strategy corpus under-used** | `research_hunter.py` has built-in catalog + regex scanners; not wired to `ea_portfolio` (287 unique EAs) / `mql5_trading_suite` (147 mq5) / `XAU-mt5-180-EA-Research` (129 mq5) / `dca-bot` (383 mq5) | catalogs + MQL5 sources exist locally | **P1** |
+| **Persistent agent memory / checkpointing / run cards** | `trade_reflector.py` writes `trade_memory.json`; no graph checkpointing, no hashed run card | `TradingAgents/tradingagents/graph/checkpointer.py`, `memory/{reflection,settlement}.py`, `agents/utils/tradememory_bridge.py`; `Vibe-Trading` Shadow Account hashed run card | **P2** |
+| **Telegram channel ingestion + ops telemetry** | grep `telegram` 0; no latency/drift reports | `forex-gold/backend/src/services/{telegram,channels,analytics,diagnostics}`, `brain`, `feedback`, `dpm`; `Quant_Trading/src/monitoring/*` (trade_journal, performance_dashboard, atr_forecast), `scripts/analyze_*`, weekly reports | **P2** |
+| **TradingView CDP read path unused** | `tradingview_bridge.py` only validates webhooks + optional process inspector; dossier says TV MSIX v3.4.1.0 opens no TCP port by default | `tradingview-mcp-desktop` CDP client + old workspace `smc_stream_daemon.mjs` (uses `getOhlcv/getPineBoxes/getPineLabels`) + `run_247_radar_orchestrator.py` | **P2** (requires explicit TV debug flag) |
+| **Licensing hygiene** | no top-level LICENSE in main repo; embedded copies of third-party repos have their own licenses | `EA_SCALPER_XAUUSD` PolyForm Noncommercial; `published_bots_mql5` commercial products; `systematic-trading-framework` low-trust | **P1 (process)** |
+
+### 3.3 Data-integrity findings (must be fixed before trusting the "self-improving" loop)
+
+1. **Fabricated arXiv citations** — verified live against `http://export.arxiv.org/api/query?id_list=...`:
+   all 6 IDs in `gold_trading_system/github_quant_harvester.py` `CURATED_ACADEMIC_PAPERS` resolve
+   to unrelated physics/math titles. Any "arXiv alpha" generated from this list is fiction.
+2. **Zero rejection in the verification loop** — `data/cycle_report.json` (2026-11-10) shows 720
+   candidates discovered, audited and **all 720 passed**, `rejected_count: 0`, with non-strategy
+   class names (`modelinterchangeerror`, `questionextractionlitemodel`) listed as incubating
+   strategy IDs. This means `overfit_verifier`/`research_gate` is not actually gating the
+   harvester's output; the pipeline is inflating candidates.
+3. **Stale artifacts** — `cycle_report.json` is dated 2026-11-10 while the daemon heartbeat is
+   2026-12-22; `research_gate.json` (PASS_CAUTIOUS) and `latest_oos_backtest.json` (NEEDS_TUNING,
+   OOS PF 0.87) disagree about the same live consensus family; the README still describes "3
+   chiến lược" while `strategies.py` has 11 concrete classes.
+4. **Duplicate/stale code copies** — main workspace root clones + `01_CORE_SYSTEMS` stale copies +
+   old `.zcode/workspace/tradingview mcp/gold_trading_system` partial snapshot; risk of editing
+   the wrong copy (or an agent importing an old module). `04_SHARED_RESOURCES/common/trading_utils.py`
+   is the legacy mock scaffold.
+
+---
+
+## 4. Consolidated target architecture + top 10 actionable integrations
+
+### 4.1 Target architecture (one diagram)
+
+```mermaid
+flowchart TB
+    subgraph DATA["Data Layer (new/extended)"]
+        MT5["MT5 terminal / mt5_bridge.py (authoritative broker data)"]
+        LAKE["Parquet/PIT local lake (data_lake.py - CNEquity pattern)"]
+        CAL["Macro event archive + blackout (macro_calendar.py + forexfactory-scraper cache)"]
+        INTER["Intermarket confluence: DXY, US10Y, USOIL, COT (intermarket_confluence.py)"]
+        TV["TradingView Desktop CDP read-only (optional, tradingview_bridge.py)"]
+        NEWS["News/sentiment analytics (gold_market_analytics ideas)"]
+    end
+
+    subgraph FEATURES["Feature / Model Layer"]
+        IND["Indicators: Wilder ATR/RSI, EMA, VWAP, ADX, FVG, sweeps (data_engine.py)"]
+        KAL["Kalman/OU + cycles + volume profile (port from Quant_Trading)"]
+        EVENT["Event/state-machine models (port from trading-models TME)"]
+        ONNX["Optional ONNX ML inference (EA_SCALPER / mql5_trading_suite POC)"]
+    end
+
+    subgraph STRAT["Strategy & Ensemble"]
+        S["11 gold strategies + GoldConsensusCoordinator (strategies.py)"]
+        CAND["Candidate strategies (research_hunter/harvester -> incubator)"]
+        BAY["Bayesian ensemble + dimmer (bayesian_ensemble.py)"]
+        ARENA["Quant arena + alpha_mutator + trade_reflector"]
+    end
+
+    subgraph AI["AI Hub"]
+        S1["Laya System-1 (:8090) regime probabilities"]
+        S2["FCC System-2 (:8082) - DeepSeek default lane + fallbacks"]
+        GATE["Evidence Grounding Gate + multi-agent debate"]
+        MCP["Read-only MCP server (MT5 account/market/history + research tools)"]
+    end
+
+    subgraph RISK["Risk Governor (fail-closed)"]
+        RG["10-stage GoldRiskGovernor (risk_governor.py) + macro blackout + confluence veto"]
+    end
+
+    subgraph EXEC["Execution & Ledger"]
+        PIPE["pipeline.py: scan -> signal -> risk -> shadow/live"]
+        BRIDGE["mt5_bridge.py order_send + 3-state reconciliation"]
+        LEDGER["ShadowLedgerDB SQLite WAL + idempotency/lease keys"]
+        DAEMON["autonomous_daemon.py 24/7 + webhook :8788"]
+    end
+
+    subgraph VERIFY["Verification & Learning Loop"]
+        HV["harvester/research_hunter with citation+name validation"]
+        ROB["Overfit verifier: DSR, MC, WFO, PBO, CPCV, haircut, bootstrap"]
+        INC["Strategy incubator (shadow paper) -> graduation/decommission"]
+        COORD["self_improving_coordinator"]
+        MON["Dashboard :8788 + trade journal + drift/latency telemetry"]
+    end
+
+    MT5 --> IND
+    LAKE --> IND
+    CAL --> RG
+    INTER --> RISK
+    TV --> IND
+    NEWS --> INTER
+    IND --> S
+    KAL --> S
+    EVENT --> S
+    ONNX --> S
+    HV --> CAND --> ROB --> INC --> BAY --> S
+    S --> BAY --> ARENA --> RG
+    AI --> GATE --> RG
+    S1 --> S2
+    MCP --> AI
+    RG --> PIPE --> BRIDGE --> LEDGER
+    LEDGER --> MON
+    LEDGER --> ARENA
+    COORD --> HV
+    COORD --> ROB
+    COORD --> INC
+```
+
+### 4.2 Top 10 actionable integrations (ranked P0 → P3)
+
+Summary ranking:
+
+| Rank | Prio | Integration | Primary source → target |
+|---|---|---|---|
+| 1 | P0 | DeepSeek default FCC lane | live FCC `anthropic/opencode_zen/deepseek-v4.1-flash-free` → `gold_trading_system/config.py` + `fcc_agents.py` |
+| 2 | P0 | Harvester citation + candidate integrity gate | `github_quant_harvester.py`, `research_hunter.py`, `self_improving_coordinator.py` (self-repair) |
+| 3 | P0 | PBO / CPCV / haircut / bootstrap robustness gates | `repos/quant-research-framework/backtester/*` → `overfit_verifier.py` / new `robustness_gates.py`, `research_gate.py` |
+| 4 | P1 | Read-only MT5 MCP connector | `repos/metatrader-mcp-server/src/metatrader_mcp/server.py` → new `gold_trading_system/mcp_server.py` |
+| 5 | P1 | Intermarket confluence + historical news replay/blackout | `.zcode/workspace/tradingview mcp/confluence_engine.py`, `repos/forexfactory-scraper`, `repos/goldbot/backtest/build_news.py` → `macro_calendar.py`, new `intermarket_confluence.py`, `risk_governor.py` |
+| 6 | P1 | Kalman/OU + cycles + volume-profile features & prop-firm risk ideas | `repos/Quant_Trading/src/{indicators,cycles,microstructure,risk}` → `data_engine.py`, `strategies.py`, `risk_governor.py` |
+| 7 | P1 | EA corpus + ONNX/Kalman MQL5 assets as calibrated candidate/benchmark set | `C:/makemoney/ea_portfolio/*`, `C:/makemoney/projects/mql5_trading_suite/*`, `repos/XAU-mt5-180-EA-Research` → `research_hunter.py`, `backtest_engine.py` |
+| 8 | P2 | Trading-models event/state-machine models + no-lookahead invariant harness | `repos/trading-models/src/tme/{core,models}`, `tests/test_no_lookahead.py` → new `event_models.py`, `tests/test_no_lookahead_invariants.py` |
+| 9 | P2 | TradingView CDP read-only data adapter / SMC stream | `repos/tradingview-mcp-desktop/src/core/data.js`, `.zcode/workspace/tradingview mcp/smc_stream_daemon.mjs` → `tradingview_bridge.py` |
+| 10 | P2 | Local Parquet/PIT data lake with row-level provenance | `github.com/rootSunc/CNEquity` pattern → new `gold_trading_system/data_lake.py` + `data/lake/` |
+
+Detailed cards:
+
+#### 1. [P0] Route DeepSeek as default via local FCC :8082
+- **Source**: live FCC server `http://127.0.0.1:8082` — `/health` healthy; `/v1/models` (Bearer `public`) lists **`anthropic/opencode_zen/deepseek-v4.1-flash-free`**; POST `/v1/messages` with that model returned **HTTP 200** (text `pong`, `stop_reason: end_turn`, usage input 171 / output 15). Existing `gold_trading_system/config.py` `FCCAgentConfig` does not list any DeepSeek in `fast_analyst_models` / `deep_reviewer_models` and blacklists `anthropic/intern/deepseek-v4-flash-0731`.
+- **What to port**: add `default_model: str = "anthropic/opencode_zen/deepseek-v4.1-flash-free"` (or prepend the id to both lane lists); keep current kilo/gemini lanes as ordered fallbacks after DeepSeek; leave the old `intern/deepseek-v4-flash-0731` blacklisted (it was the 502/timeout lane, a different route).
+- **Target path**: `gold_trading_system/config.py` (`FCCAgentConfig`), `gold_trading_system/fcc_agents.py` (`call_fcc_messages`, `conduct_multi_agent_debate`, `review_trade_candidate`), `config/system_config.json` if FCC overrides live there.
+- **Acceptance test/evidence**: unit test in `tests/test_gold_trading_system.py` asserting the first lane/model used by `FCCAgentHub.call_fcc_messages` equals the DeepSeek id; a live probe command that logs `FCC /v1/messages model=anthropic/opencode_zen/deepseek-v4.1-flash-free HTTP 200`; `cli status` shows FCC healthy. Evidence line to capture in report: model id + HTTP status + latency.
+- **Risk**: free-lane rate limits/429 or latency spikes (previous deepseek lane timed out at 16s; keep 40s timeout and fallback order); do not let a DeepSeek outage block `fcc_agents` — circuit-breaker must fall through to existing lanes. Re-verify `GET /v1/models` at deploy because catalog can drift.
+
+#### 2. [P0] Repair harvester citation provenance + candidate classification gate
+- **Source**: `gold_trading_system/github_quant_harvester.py` `CURATED_ACADEMIC_PAPERS` (6 hard-coded arXiv entries; all 6 IDs resolve to unrelated physics/math titles on arXiv API — see §3.3), `gold_trading_system/research_hunter.py` `scan_repository_for_alphas` / `parse_mql5_strategy` (produces non-strategy IDs), `gold_trading_system/self_improving_coordinator.py`, `data/cycle_report.json` (720/720 passed, 0 rejected, junk IDs in `incubating_strategy_ids`).
+- **What to port**: (a) replace fabricated curated entries with real arXiv metadata fetched/validated at runtime (title+abstract+id must match `export.arxiv.org/api/query?id_list=`); (b) add a candidate classifier/allowlist requiring a real strategy name/constructor/entry logic (reject classes ending in `Error`, models/config classes, class names from non-strategy modules); (c) make `overfit_verifier` reject candidates without OOS trades / with p-value not significant / DSR ≤ 0, and record `rejected_count > 0`.
+- **Target path**: `gold_trading_system/github_quant_harvester.py`, `gold_trading_system/research_hunter.py`, `gold_trading_system/self_improving_coordinator.py`, `tests/test_github_quant_harvester.py`, `tests/test_research_hunter.py`, `tests/test_self_improving_coordinator.py`.
+- **Acceptance test/evidence**: a test that fetches/mocks the arXiv API and asserts each curated paper's returned title matches the curated title (all 6 currently fail); a coordinator run on `data/harvested_alphas.json` producing `rejected_count > 0` and no `*error*`/`questionextraction*` IDs in `incubating_strategy_ids`; refreshed `data/cycle_report.json` with a sane passed/rejected ratio.
+- **Risk**: stricter filter may shrink the incubator list to near zero (expected and desirable); existing `data/incubator*.sqlite` may need reset; arXiv API rate limits (cache responses). Don't delete historical data without backup.
+
+#### 3. [P0] Port PBO / CPCV / haircut / bootstrap / multitest robustness gates
+- **Source**: `repos/quant-research-framework/backtester/pbo.py`, `haircut.py`, `multitest.py`, `bootstrap.py`, `monte_carlo.py`, `dsr.py`, `overfit_report.py`, `invariants.py`, `opt_surface.py`; `mc_bar_permutation/` runner; tests under `repos/quant-research-framework/tests/`. Main grep: `pbo` 0, `cpcv` 0, `purged` 0, `haircut` 0, `multitest` 0.
+- **What to port**: PBO (probability of backtest overfitting via combinatorial splits), combinatorial purged cross-validation (CPCV) or at least purged walk-forward, multiple-testing haircut (deflated Sharpe across `n_trials`), bootstrap CI on returns/Sharpe, and an `overfit_report` combining them with existing DSR/MC permutation.
+- **Target path**: `gold_trading_system/overfit_verifier.py` (extend) or new `gold_trading_system/robustness_gates.py`; wire into `gold_trading_system/research_gate.py`, `backtest_engine.py` verdict classifier, `self_improving_coordinator.py`. Add tests in `tests/test_overfit_verifier.py`.
+- **Acceptance test/evidence**: deterministic unit tests on synthetic series: (i) pure-noise trials → high PBO / rejection; (ii) stable synthetic edge → low PBO / pass; (iii) haircut reduces Sharpe when `n_trials` grows; capture `pbo`, `haircut_sharpe`, `bootstrap_ci` in a generated `research_gate.json` / backtest report. Real evidence: rerun on `data/latest_oos_backtest.json` fixture and show it still verdicts `NEEDS_TUNING` / rejects.
+- **Risk**: lookahead/purge bugs in ported splits; runtime cost (cap combinations); Apache-2.0 attribution required (keep NOTICE/header). Do not overwrite main's existing DSR/MC functions — compose them.
+
+#### 4. [P1] Read-only MT5 MCP connector for agents (no raw order tools)
+- **Source**: `repos/metatrader-mcp-server/src/metatrader_mcp/server.py`, `src/metatrader_client/{client_account.py,client_market.py,client_history.py,client_connection.py,client_order.py}`, `src/metatrader_openapi/routers/{accounts,market,history,orders,positions}.py`, `claude-skill/trading/SKILL.md`. Main grep `mcp` = 0.
+- **What to port**: a thin MCP server exposing **read-only** tools mirroring `MT5GoldBridge` (`get_account_info`, `get_symbol_price`, `get_symbol_info`, `get_candles_by_date`, `get_positions`, `get_history_deals`), plus optional `research_hunter`/`backtest` query tools. **Exclude** `order/` tools from the MCP surface unless every call is routed through `GoldRiskGovernor.evaluate` + `MT5GoldBridge.execute` (prefer no order tools at all in v1). Dossier warning stands: original server lets NL place orders with no risk gate.
+- **Target path**: new `gold_trading_system/mcp_server.py` (or `gold_trading_system/mcp/`), reuse `gold_trading_system/mt5_bridge.py` `MT5GoldBridge`; tests new `tests/test_mcp_server.py`.
+- **Acceptance test/evidence**: test enumerating registered MCP tools asserts none of `place_order`, `close_position`, `close_all_positions`, `cancel_*` is exposed; a live read test asserting returned `XAUUSDc` Bid/Ask equals `MT5GoldBridge` quote within tolerance; document MCP client config.
+- **Risk**: MCP server and daemon both attaching to the same MT5 terminal can conflict (MT5 Python API session limits) — use the existing bridge process, or lazy connect with cooldown; read-only must be enforced in code not only tool naming; keep all trading write paths in daemon.
+
+#### 5. [P1] Intermarket confluence + historical news archive & replay blackout
+- **Source**: `.zcode/workspace/tradingview mcp/confluence_engine.py` (`IntermarketConfluenceEngine`: DXY/US10Y/USOIL/XAUUSD from `smc_multi_feed.json` → Net Confluence Score −100…+100, ±50 thresholds), `news_guard.py`; `repos/forexfactory-scraper/src/forexfactory/{incremental.py,normalizer.py,cache_validation.py,date_logic.py,providers/*}` (persistent CSV cache, incremental updates, tz-aware, offline replay); `repos/goldbot/backtest/{build_news.py,engine.py,validate.py}` + `docs/backtest-writeup.md` (1,705 high-impact USD events, no new trades ±30 min, closes open trades); `C:/makemoney/projects/gold_market_analytics/{macro_liquidity,news_sentiment,order_flow}/*` (idea only).
+- **What to port**: (a) a macro-event archive loader (CSV with UTC timestamps, impact, currency) into `macro_calendar.py` and a backtest news-replay hook; (b) a deterministic `IntermarketConfluenceEngine` fed from MT5/cached DXY/US10Y/USOIL bars (not only a TV JSON file) with unit-testable scoring; (c) optional risk-governor veto when confluence conflicts.
+- **Target path**: `gold_trading_system/macro_calendar.py` (archive + replay API), new `gold_trading_system/intermarket_confluence.py`, `gold_trading_system/risk_governor.py` (new optional gate input), `gold_trading_system/backtest_engine.py` (news blackout in simulation), tests `tests/test_macro_calendar.py`.
+- **Acceptance test/evidence**: fixture test: given cached event rows around a bar timestamp, `MacroCalendarGuard` blocks 30 min before/after; intermarket fixture returns score ≥ +50 / ≤ −50 / neutral deterministically; a backtest of a small bar window with news blackout shows fewer/blocked entries vs baseline and logs event ids; evidence file `data/macro_calendar_cache.json` + a committed fixture CSV.
+- **Risk**: external feeds (FF, TV, macro symbols) may be unavailable/rate-limited; decide fail-open (trade) vs fail-closed for missing intermarket data (recommend: missing macro data does not block, but if event cache is stale then risk gate warns); timezone errors can silently shift blackout windows — test UTC explicitly.
+
+#### 6. [P1] Kalman/OU + cycle + volume-profile features and prop-firm risk gates
+- **Source**: `repos/Quant_Trading/src/indicators/kalman.py` (univariate random-walk Kalman filter q/r), `src/indicators/ou_model.py`, `src/indicators/volatility.py`, `src/cycles/{regime.py,causal_dwt.py,spectral.py,goertzel.py,cycle_tracker.py}`, `src/microstructure/{volume_profile.py,liquidity_levels.py,liquidity_race.py,live_marks.py}`, `src/risk/{kill_switch.py,circuit_breaker.py,volatility_breaker.py,kelly.py,drawdown_tracker.py}`, `src/backtest/walk_forward.py`; `repos/regime-trend-research/` (prop-firm daily/max-loss rule research); `repos/backtrader-pullback-window-xauusd/src/strategy/sunrise_ogle_xauusd.py` (4-phase state machine, optional).
+- **What to port**: Kalman/OU trend-regime filter + volume-profile levels into `data_engine.py`; optionally one candidate `KalmanRegimeStrategy` (sibling of `src/strategies/kalman_regime_strategy.py`) fed to incubator/arena, not live consensus by default; prop-firm rule checks (daily loss cap, max loss, trailing DD) into risk governor only if not already equivalent (main has daily loss / loss streak / DD gates — diff first).
+- **Target path**: `gold_trading_system/data_engine.py` (new indicator functions), `gold_trading_system/strategies.py` (candidate strategy class), `gold_trading_system/risk_governor.py` (only missing gates), tests `tests/test_gold_trading_system.py` + new indicator tests.
+- **Acceptance test/evidence**: parity tests comparing Kalman filter output on a fixture series against Quant_Trading's implementation (or hand-computed values), and a `pytest` test for volume-profile POC/VAH/VAL on synthetic bars; strategy candidate must pass research gate (PBO/DSR/WFO) before any live weighting; evidence in incubator SQLite row + gate JSON.
+- **Risk**: strategy/indicator sprawl and overfitting (every new feature looks good in-sample); keep candidates out of live consensus until OOS gate passes; Quant_Trading MIT license permits reuse with attribution; avoid importing its trading/execution layer.
+
+#### 7. [P1] EA corpus + ONNX/Kalman MQL5 assets → hunter/benchmark
+- **Source**: `C:/makemoney/ea_portfolio/MASTER_CATALOG.json` (287 unique EAs, 14 families, 1,182 duplicates, generated 2026-08-27), `PNL_LEADERBOARD.md`, `C:/makemoney/projects/mql5_trading_suite/{EAs,Include/ATR_Trailing_Stop_Engine.mqh,Include/Kalman_Zero_Lag_Filter.mqh,Include/Wavelet_Kalman_Hybrid.mqh,ONNX_POC/POC_OnnxSignal.mq5,mcp/mt5_mcp_extended.py,scripts/*}`, `repos/XAU-mt5-180-EA-Research/{EAs,Backtest,README.md}`, `repos/EA_SCALPER_XAUUSD/MQL5/{Indicators,Models}` (reference only, noncommercial), `repos/xauusd-mtf-quant-strategies/strategies/*` + `results` (basket/cost-stress ideas).
+- **What to port**: (a) an adapter in `research_hunter.py` that reads `MASTER_CATALOG.json` / EA folders into `StrategyCandidate` records with family/name/source/hash metadata, dedup by sha256, and rejects non-strategy names; (b) a benchmark harness in `backtest_engine.py` that can compare candidate results to the leaderboard metrics (PF, DD, Calmar, trade count); (c) evaluate `ONNX_POC`/Kalman MQL5 ideas offline (do not ship MQL5 Market binaries).
+- **Target path**: `gold_trading_system/research_hunter.py` (catalog adapter), `gold_trading_system/backtest_engine.py` (benchmark/report), optional `gold_trading_system/onnx_models/`; tests `tests/test_research_hunter.py`.
+- **Acceptance test/evidence**: unit test ingesting a fixture slice of `MASTER_CATALOG.json` yields exactly the unique EA count (287) with zero duplicates and no `*error*` names; a benchmark run logs ranked candidates vs PNL leaderboard; document license/provenance per EA family.
+- **Risk**: MQL5 Market / published bots are commercial — **do not redistribute source/binaries or publish leaderboards**; `EA_SCALPER_XAUUSD` is PolyForm Noncommercial; running 287+ EAs is compute-heavy (use existing `ea_portfolio/backtest_queue.json` results as prior, not full reruns).
+
+#### 8. [P2] Event/state-machine models (TME) + no-lookahead invariant harness
+- **Source**: `repos/trading-models/src/tme/core/{atr.py,context.py,displacement.py,fvg.py,htf.py,liquidity.py,sessions.py,structure.py,swings.py}`, `src/tme/models/{base.py,ict2022.py,liquidity_sweep.py,po3.py,smt.py,turtle_soup.py}`, `src/tme/{backtest.py,outcome.py,scoring.py,stats.py,types.py}`, `tests/test_no_lookahead.py`, `data/XAUUSD_15m.csv` / `XAUUSD_1h.csv`.
+- **What to port**: (a) the prefix-invariance invariant test pattern applied to `data_engine.detect_fvg_imbalances` / `detect_liquidity_sweeps` / strategies (assert processing a data prefix equals full-series slice up to prefix); (b) optionally one or two event models (liquidity_sweep / turtle_soup) as researcher candidates, not live strategies; (c) load `XAUUSD_15m.csv`/`1h.csv` as offline fixtures for parity tests.
+- **Target path**: new `gold_trading_system/event_models.py` (or extend `data_engine.py` detectors), new `tests/test_no_lookahead_invariants.py`.
+- **Acceptance test/evidence**: `pytest` prefix-invariance test passes for all detectors; event model emits deterministic events with bar index + timestamp; a small fixture backtest matches TME's `outcome.py` semantics.
+- **Risk**: duplicated logic vs existing detectors; license is missing (repo has no LICENSE file) → treat as reference/ideas, don't copy code verbatim without permission; scope creep — keep to invariant tests first.

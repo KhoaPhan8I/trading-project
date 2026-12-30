@@ -1,0 +1,41 @@
+{
+  "timestamp_utc": "2026-12-23T00:36:01.808428+00:00",
+  "cdp_probe": {
+    "targets": {
+      "available": false,
+      "reason": "cdp_unreachable:URLError",
+      "targets": []
+    },
+    "ohlcv": {
+      "available": false,
+      "reason": "cdp_unreachable:URLError",
+      "value": null
+    }
+  },
+  "feed": {
+    "available": false,
+    "reason": "stale_feed",
+    "timestamp": "2026-10-27T14:10:24.569Z",
+    "age_sec": 4875937.239428,
+    "symbol": "EASYMARKETS:OILUSD",
+    "current_price": 101.495,
+    "nearest_order_block": {
+      "high": 101.42,
+      "low": 101.315,
+      "mid": 101.3675,
+      "type": "Bullish_OB_Support"
+    }
+  },
+  "mt5_lake": {
+    "rows": 268762,
+    "last_bar_time": "2026-10-05 20:54:00+00:00",
+    "last_close": 4141.532,
+    "source_file": "C:\\Users\\khoa phan\\orca\\dca-bot\\research_tracks\\trackD\\bars_cache\\Exness-MT5Real25_2026.npz"
+  },
+  "cross_check": {
+    "tv_price": 101.495,
+    "mt5_lake_last_close": 4141.532,
+    "abs_deviation_usd": 4040.0370000000003,
+    "note": "feed is stale (2026-10-27) vs lake 2026-10-05; both are historical snapshots"
+  }
+}
