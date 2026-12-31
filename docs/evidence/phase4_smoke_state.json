@@ -1,0 +1,5709 @@
+{
+ "ok": true,
+ "app": {
+  "name": "AGI Trading Terminal",
+  "version": "2.1.0"
+ },
+ "server_time": "2026-12-25T03:35:24+00:00",
+ "server_epoch": 1798169724.7038956,
+ "uptime_sec": 44,
+ "mode": "PAPER",
+ "safety": {
+  "paper_default": true,
+  "live_requires_double_confirm": true,
+  "live_confirm_phrase": "LIVE READ-ONLY",
+  "live_execution_confirm_phrase": "XAC NHAN LIVE",
+  "live_execution_enabled": false,
+  "live_execution_active": false,
+  "live_session_armed": false,
+  "live_auto_armed": false,
+  "live_auto_active": false,
+  "live_auto_circuit_open": false,
+  "live_auto_magic": 20261224,
+  "live_armed_until": null,
+  "live_armed_remaining_sec": 0,
+  "live_read_only": true,
+  "live_note": "LIVE EXECUTION đang tắt để an toàn. Chế độ LIVE chỉ hiển thị dữ liệu MT5 read-only.",
+  "live_risk_gates": {
+   "symbol_whitelist": [
+    "XAUUSDc",
+    "BTCUSDc"
+   ],
+   "max_risk_pct": 0.5,
+   "hard_max_risk_pct": 1.0,
+   "daily_loss_stop_pct": 3.0,
+   "max_positions": 2,
+   "max_spread_points": 350.0,
+   "max_volume": 1.0
+  },
+  "live_auto_risk_gates": {
+   "symbol_whitelist": [
+    "XAUUSDc",
+    "BTCUSDc"
+   ],
+   "max_risk_pct": 0.5,
+   "hard_max_risk_pct": 1.0,
+   "daily_loss_stop_pct": 3.0,
+   "max_positions": 2,
+   "max_positions_per_symbol": 1,
+   "max_spread_points": 350.0,
+   "max_volume": 1.0,
+   "max_daily_trades": 5,
+   "max_consecutive_losses": 2,
+   "max_errors": 5,
+   "order_retry_cooldown_sec": 60.0,
+   "magic": 20261224
+  },
+  "live_auto_confirm_phrase": "XAC NHAN LIVE"
+ },
+ "live": {
+  "ok": true,
+  "live_execution_enabled": false,
+  "armed": false,
+  "armed_until": null,
+  "armed_remaining_sec": 0,
+  "mode": "PAPER",
+  "confirm_phrase_required": "XAC NHAN LIVE",
+  "risk_gates": {
+   "symbol_whitelist": [
+    "XAUUSDc",
+    "BTCUSDc"
+   ],
+   "max_risk_pct": 0.5,
+   "hard_max_risk_pct": 1.0,
+   "daily_loss_stop_pct": 3.0,
+   "max_positions": 2,
+   "max_spread_points": 350.0,
+   "max_volume": 1.0
+  },
+  "auto": {
+   "ok": true,
+   "enabled": false,
+   "mode": "PAPER",
+   "armed": false,
+   "active": false,
+   "armed_at": null,
+   "armed_at_iso": null,
+   "expires_at": null,
+   "expires_at_iso": null,
+   "remaining_sec": 0,
+   "ttl_sec": 604800,
+   "armed_by": null,
+   "note": "",
+   "last_expired_at": null,
+   "circuit_breaker": {
+    "open": false,
+    "reason": null,
+    "date": null,
+    "tripped_at": null,
+    "locked_for_day": false
+   },
+   "can_arm": false,
+   "arm_blocked_reason": "LIVE EXECUTION đang tắt để an toàn (live_execution_enabled=false).",
+   "status_label": "TẮT",
+   "magic": 20261224,
+   "confirm_phrase_required": "XAC NHAN LIVE",
+   "requires_confirm_auto_risk": true,
+   "risk_gates": {
+    "symbol_whitelist": [
+     "XAUUSDc",
+     "BTCUSDc"
+    ],
+    "max_risk_pct": 0.5,
+    "hard_max_risk_pct": 1.0,
+    "daily_loss_stop_pct": 3.0,
+    "max_positions": 2,
+    "max_positions_per_symbol": 1,
+    "max_spread_points": 350.0,
+    "max_volume": 1.0,
+    "max_daily_trades": 5,
+    "max_consecutive_losses": 2,
+    "max_errors": 5,
+    "order_retry_cooldown_sec": 60.0,
+    "magic": 20261224
+   },
+   "performance": {
+    "closed": 0,
+    "open": 0,
+    "trades": 0,
+    "wins": 0,
+    "losses": 0,
+    "be": 0,
+    "winrate": 0.0,
+    "total_pnl": 0,
+    "total_pnl_r": 0,
+    "total_r": 0,
+    "expectancy_r": 0.0,
+    "expectancy": 0.0,
+    "profit_factor": 0.0,
+    "max_drawdown_r": 0.0,
+    "consecutive_losses": 0,
+    "errors": 0,
+    "today": {
+     "date": "2026-12-25",
+     "trades": 0,
+     "pnl": 0.0,
+     "realized_pnl": 0.0
+    },
+    "today_trades": 0,
+    "today_pnl": 0.0,
+    "day_pl": 0.0,
+    "currency": "",
+    "open_tickets": [],
+    "open_symbols": [],
+    "updated_at": "2026-12-25T03:34:39+00:00",
+    "circuit_breaker": {
+     "open": false,
+     "reason": null,
+     "date": null,
+     "tripped_at": null,
+     "locked_for_day": false
+    }
+   },
+   "audit_tail": [
+    {
+     "id": "au_fd0c2f8ef5",
+     "ts": "2026-12-25T03:34:57+00:00",
+     "event": "live_auto_arm_rejected_disabled",
+     "data": {
+      "reason": "live_execution_enabled=false"
+     }
+    }
+   ]
+  },
+  "live_auto": {
+   "ok": true,
+   "enabled": false,
+   "mode": "PAPER",
+   "armed": false,
+   "active": false,
+   "armed_at": null,
+   "armed_at_iso": null,
+   "expires_at": null,
+   "expires_at_iso": null,
+   "remaining_sec": 0,
+   "ttl_sec": 604800,
+   "armed_by": null,
+   "note": "",
+   "last_expired_at": null,
+   "circuit_breaker": {
+    "open": false,
+    "reason": null,
+    "date": null,
+    "tripped_at": null,
+    "locked_for_day": false
+   },
+   "can_arm": false,
+   "arm_blocked_reason": "LIVE EXECUTION đang tắt để an toàn (live_execution_enabled=false).",
+   "status_label": "TẮT",
+   "magic": 20261224,
+   "confirm_phrase_required": "XAC NHAN LIVE",
+   "requires_confirm_auto_risk": true,
+   "risk_gates": {
+    "symbol_whitelist": [
+     "XAUUSDc",
+     "BTCUSDc"
+    ],
+    "max_risk_pct": 0.5,
+    "hard_max_risk_pct": 1.0,
+    "daily_loss_stop_pct": 3.0,
+    "max_positions": 2,
+    "max_positions_per_symbol": 1,
+    "max_spread_points": 350.0,
+    "max_volume": 1.0,
+    "max_daily_trades": 5,
+    "max_consecutive_losses": 2,
+    "max_errors": 5,
+    "order_retry_cooldown_sec": 60.0,
+    "magic": 20261224
+   },
+   "performance": {
+    "closed": 0,
+    "open": 0,
+    "trades": 0,
+    "wins": 0,
+    "losses": 0,
+    "be": 0,
+    "winrate": 0.0,
+    "total_pnl": 0,
+    "total_pnl_r": 0,
+    "total_r": 0,
+    "expectancy_r": 0.0,
+    "expectancy": 0.0,
+    "profit_factor": 0.0,
+    "max_drawdown_r": 0.0,
+    "consecutive_losses": 0,
+    "errors": 0,
+    "today": {
+     "date": "2026-12-25",
+     "trades": 0,
+     "pnl": 0.0,
+     "realized_pnl": 0.0
+    },
+    "today_trades": 0,
+    "today_pnl": 0.0,
+    "day_pl": 0.0,
+    "currency": "",
+    "open_tickets": [],
+    "open_symbols": [],
+    "updated_at": "2026-12-25T03:34:39+00:00",
+    "circuit_breaker": {
+     "open": false,
+     "reason": null,
+     "date": null,
+     "tripped_at": null,
+     "locked_for_day": false
+    }
+   },
+   "audit_tail": [
+    {
+     "id": "au_fd0c2f8ef5",
+     "ts": "2026-12-25T03:34:57+00:00",
+     "event": "live_auto_arm_rejected_disabled",
+     "data": {
+      "reason": "live_execution_enabled=false"
+     }
+    }
+   ]
+  },
+  "performance": {
+   "closed": 0,
+   "open": 0,
+   "trades": 0,
+   "wins": 0,
+   "losses": 0,
+   "be": 0,
+   "winrate": 0.0,
+   "total_pnl": 0,
+   "total_pnl_r": 0,
+   "total_r": 0,
+   "expectancy_r": 0.0,
+   "expectancy": 0.0,
+   "profit_factor": 0.0,
+   "max_drawdown_r": 0.0,
+   "consecutive_losses": 0,
+   "errors": 0,
+   "today": {
+    "date": "2026-12-25",
+    "trades": 0,
+    "pnl": 0.0,
+    "realized_pnl": 0.0
+   },
+   "today_trades": 0,
+   "today_pnl": 0.0,
+   "day_pl": 0.0,
+   "currency": "",
+   "open_tickets": [],
+   "open_symbols": [],
+   "updated_at": "2026-12-25T03:34:39+00:00",
+   "circuit_breaker": {
+    "open": false,
+    "reason": null,
+    "date": null,
+    "tripped_at": null,
+    "locked_for_day": false
+   }
+  },
+  "audit_tail": [
+   {
+    "id": "au_61151d240b",
+    "ts": "2026-12-24T08:31:45+00:00",
+    "event": "arm_rejected_disabled",
+    "data": {
+     "reason": "live_execution_enabled=false"
+    }
+   },
+   {
+    "id": "au_d07c9c4591",
+    "ts": "2026-12-24T08:35:33+00:00",
+    "event": "arm_rejected_disabled",
+    "data": {
+     "reason": "live_execution_enabled=false"
+    }
+   },
+   {
+    "id": "au_ba3c4fe629",
+    "ts": "2026-12-24T08:35:39+00:00",
+    "event": "arm_rejected_disabled",
+    "data": {
+     "reason": "live_execution_enabled=false"
+    }
+   },
+   {
+    "id": "au_6bb210c601",
+    "ts": "2026-12-24T09:41:15+00:00",
+    "event": "order_rejected_disabled",
+    "data": {
+     "symbol": "XAUUSDc"
+    }
+   },
+   {
+    "id": "au_74d4e07682",
+    "ts": "2026-12-24T09:41:15+00:00",
+    "event": "close_rejected_disabled",
+    "data": {
+     "ticket": 1
+    }
+   },
+   {
+    "id": "au_600002dbb0",
+    "ts": "2026-12-24T09:41:15+00:00",
+    "event": "close_all_rejected_disabled",
+    "data": {}
+   },
+   {
+    "id": "au_574d31b660",
+    "ts": "2026-12-24T09:41:15+00:00",
+    "event": "arm_rejected_disabled",
+    "data": {
+     "reason": "live_execution_enabled=false"
+    }
+   },
+   {
+    "id": "au_fd0c2f8ef5",
+    "ts": "2026-12-25T03:34:57+00:00",
+    "event": "live_auto_arm_rejected_disabled",
+    "data": {
+     "reason": "live_execution_enabled=false"
+    }
+   }
+  ]
+ },
+ "live_auto": {
+  "ok": true,
+  "enabled": false,
+  "mode": "PAPER",
+  "armed": false,
+  "active": false,
+  "armed_at": null,
+  "armed_at_iso": null,
+  "expires_at": null,
+  "expires_at_iso": null,
+  "remaining_sec": 0,
+  "ttl_sec": 604800,
+  "armed_by": null,
+  "note": "",
+  "last_expired_at": null,
+  "circuit_breaker": {
+   "open": false,
+   "reason": null,
+   "date": null,
+   "tripped_at": null,
+   "locked_for_day": false
+  },
+  "can_arm": false,
+  "arm_blocked_reason": "LIVE EXECUTION đang tắt để an toàn (live_execution_enabled=false).",
+  "status_label": "TẮT",
+  "magic": 20261224,
+  "confirm_phrase_required": "XAC NHAN LIVE",
+  "requires_confirm_auto_risk": true,
+  "risk_gates": {
+   "symbol_whitelist": [
+    "XAUUSDc",
+    "BTCUSDc"
+   ],
+   "max_risk_pct": 0.5,
+   "hard_max_risk_pct": 1.0,
+   "daily_loss_stop_pct": 3.0,
+   "max_positions": 2,
+   "max_positions_per_symbol": 1,
+   "max_spread_points": 350.0,
+   "max_volume": 1.0,
+   "max_daily_trades": 5,
+   "max_consecutive_losses": 2,
+   "max_errors": 5,
+   "order_retry_cooldown_sec": 60.0,
+   "magic": 20261224
+  },
+  "performance": {
+   "closed": 0,
+   "open": 0,
+   "trades": 0,
+   "wins": 0,
+   "losses": 0,
+   "be": 0,
+   "winrate": 0.0,
+   "total_pnl": 0,
+   "total_pnl_r": 0,
+   "total_r": 0,
+   "expectancy_r": 0.0,
+   "expectancy": 0.0,
+   "profit_factor": 0.0,
+   "max_drawdown_r": 0.0,
+   "consecutive_losses": 0,
+   "errors": 0,
+   "today": {
+    "date": "2026-12-25",
+    "trades": 0,
+    "pnl": 0.0,
+    "realized_pnl": 0.0
+   },
+   "today_trades": 0,
+   "today_pnl": 0.0,
+   "day_pl": 0.0,
+   "currency": "",
+   "open_tickets": [],
+   "open_symbols": [],
+   "updated_at": "2026-12-25T03:34:39+00:00",
+   "circuit_breaker": {
+    "open": false,
+    "reason": null,
+    "date": null,
+    "tripped_at": null,
+    "locked_for_day": false
+   }
+  },
+  "audit_tail": [
+   {
+    "id": "au_fd0c2f8ef5",
+    "ts": "2026-12-25T03:34:57+00:00",
+    "event": "live_auto_arm_rejected_disabled",
+    "data": {
+     "reason": "live_execution_enabled=false"
+    }
+   }
+  ]
+ },
+ "live_performance": {
+  "closed": 0,
+  "open": 0,
+  "trades": 0,
+  "wins": 0,
+  "losses": 0,
+  "be": 0,
+  "winrate": 0.0,
+  "total_pnl": 0,
+  "total_pnl_r": 0,
+  "total_r": 0,
+  "expectancy_r": 0.0,
+  "expectancy": 0.0,
+  "profit_factor": 0.0,
+  "max_drawdown_r": 0.0,
+  "consecutive_losses": 0,
+  "errors": 0,
+  "today": {
+   "date": "2026-12-25",
+   "trades": 0,
+   "pnl": 0.0,
+   "realized_pnl": 0.0
+  },
+  "today_trades": 0,
+  "today_pnl": 0.0,
+  "day_pl": 0.0,
+  "currency": "",
+  "open_tickets": [],
+  "open_symbols": [],
+  "updated_at": "2026-12-25T03:34:39+00:00",
+  "circuit_breaker": {
+   "open": false,
+   "reason": null,
+   "date": null,
+   "tripped_at": null,
+   "locked_for_day": false
+  }
+ },
+ "evolution": {
+  "ok": true,
+  "enabled": true,
+  "generation": 0,
+  "active_genome": {
+   "min_confidence": 0.55,
+   "max_uncertainty": 0.6,
+   "min_rr": 1.5,
+   "default_sl_atr": 1.5,
+   "risk_pct": 0.5,
+   "vote_min_alignment": 0.5
+  },
+  "lessons": [
+   {
+    "lesson": "Chưa có giao dịch nào (total=0), nên chưa thể đánh giá hiệu quả của genome hiện tại.",
+    "ts": "2026-12-25T03:34:58+00:00",
+    "source": "evolution",
+    "generation": 0
+   },
+   {
+    "lesson": "Không có dữ liệu thắng/thua, expectancy hay drawdown để rút ra bài học định lượng.",
+    "ts": "2026-12-25T03:34:58+00:00",
+    "source": "evolution",
+    "generation": 0
+   },
+   {
+    "lesson": "Bất kỳ tinh chỉnh tham số nào lúc này đều là phỏng đoán, không có bằng chứng.",
+    "ts": "2026-12-25T03:34:58+00:00",
+    "source": "evolution",
+    "generation": 0
+   }
+  ],
+  "pending_suggestions": {},
+  "last_cycle": {
+   "generation": 0,
+   "promoted": false,
+   "reason": "min_samples_not_met",
+   "n": 0,
+   "min_samples": 20,
+   "score_before": -999.0,
+   "score_after": -999.0,
+   "ts": "2026-12-25T03:34:58+00:00"
+  },
+  "last_reflection": {
+   "ts": "2026-12-25T03:34:58+00:00",
+   "ok": true,
+   "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+   "lessons": [
+    "Chưa có giao dịch nào (total=0), nên chưa thể đánh giá hiệu quả của genome hiện tại.",
+    "Không có dữ liệu thắng/thua, expectancy hay drawdown để rút ra bài học định lượng.",
+    "Bất kỳ tinh chỉnh tham số nào lúc này đều là phỏng đoán, không có bằng chứng."
+   ],
+   "suggestions_requested": {},
+   "suggestions_bounded": {},
+   "clamped": [],
+   "summary_vi": "Chưa có dữ liệu giao dịch để học, nên giữ nguyên genome hiện tại và không đề xuất tinh chỉnh cho đến khi có đủ mẫu."
+  },
+  "recent_changes": [
+   {
+    "kind": "reflection",
+    "generation": 0,
+    "ok": true,
+    "reason": "lessons_saved",
+    "lessons": [
+     "Chưa có giao dịch nào (total=0), nên chưa thể đánh giá hiệu quả của genome hiện tại.",
+     "Không có dữ liệu thắng/thua, expectancy hay drawdown để rút ra bài học định lượng.",
+     "Bất kỳ tinh chỉnh tham số nào lúc này đều là phỏng đoán, không có bằng chứng."
+    ],
+    "suggestions_requested": {},
+    "suggestions_bounded": {},
+    "clamped": [],
+    "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+    "params_before": {
+     "min_confidence": 0.55,
+     "max_uncertainty": 0.6,
+     "min_rr": 1.5,
+     "default_sl_atr": 1.5,
+     "risk_pct": 0.5,
+     "vote_min_alignment": 0.5
+    },
+    "params_after": {
+     "min_confidence": 0.55,
+     "max_uncertainty": 0.6,
+     "min_rr": 1.5,
+     "default_sl_atr": 1.5,
+     "risk_pct": 0.5,
+     "vote_min_alignment": 0.5
+    },
+    "n": 0,
+    "score_before": null,
+    "score_after": null,
+    "summary_vi": "Chưa có dữ liệu giao dịch để học, nên giữ nguyên genome hiện tại và không đề xuất tinh chỉnh cho đến khi có đủ mẫu.",
+    "ts": "2026-12-25T03:35:04+00:00"
+   },
+   {
+    "kind": "generation",
+    "generation": 0,
+    "promoted": false,
+    "reason": "min_samples_not_met",
+    "n": 0,
+    "min_samples": 20,
+    "params_before": {
+     "min_confidence": 0.55,
+     "max_uncertainty": 0.6,
+     "min_rr": 1.5,
+     "default_sl_atr": 1.5,
+     "risk_pct": 0.5,
+     "vote_min_alignment": 0.5
+    },
+    "params_after": {
+     "min_confidence": 0.55,
+     "max_uncertainty": 0.6,
+     "min_rr": 1.5,
+     "default_sl_atr": 1.5,
+     "risk_pct": 0.5,
+     "vote_min_alignment": 0.5
+    },
+    "score_before": -999.0,
+    "score_after": -999.0,
+    "metrics_before": {
+     "n": 0,
+     "n_total": 0,
+     "expectancy_r": 0.0,
+     "winrate": 0.0,
+     "profit_factor": 0.0,
+     "score": -999.0,
+     "total_r": 0.0,
+     "max_drawdown_r": 0.0,
+     "skipped": 0
+    },
+    "metrics_after": {
+     "n": 0,
+     "n_total": 0,
+     "expectancy_r": 0.0,
+     "winrate": 0.0,
+     "profit_factor": 0.0,
+     "score": -999.0,
+     "total_r": 0.0,
+     "max_drawdown_r": 0.0,
+     "skipped": 0
+    },
+    "ts": "2026-12-25T03:34:58+00:00"
+   }
+  ],
+  "history_count": 2,
+  "bounds": {
+   "min_confidence": [
+    0.5,
+    0.8
+   ],
+   "max_uncertainty": [
+    0.4,
+    0.75
+   ],
+   "min_rr": [
+    1.2,
+    3.0
+   ],
+   "default_sl_atr": [
+    1.0,
+    3.0
+   ],
+   "risk_pct": [
+    0.25,
+    1.0
+   ],
+   "vote_min_alignment": [
+    0.5,
+    1.0
+   ]
+  },
+  "min_samples": 20,
+  "population_size": 4,
+  "promotion_margin": 0.05,
+  "reflection_every_outcomes": 10,
+  "reflection_interval_sec": 14400.0,
+  "cycle_interval_sec": 1800.0,
+  "hard_max_risk_pct": 1.0,
+  "updated_at": "2026-12-25T03:35:04+00:00",
+  "stats": {
+   "total": 0,
+   "wins": 0,
+   "losses": 0,
+   "be": 0,
+   "winrate": 0.0,
+   "expectancy_r": 0.0,
+   "total_r": 0,
+   "max_drawdown_r": 0.0,
+   "per_symbol": {},
+   "per_regime": {}
+  },
+  "active_metrics": {
+   "n": 0,
+   "n_total": 0,
+   "expectancy_r": 0.0,
+   "winrate": 0.0,
+   "profit_factor": 0.0,
+   "score": -999.0,
+   "total_r": 0.0,
+   "max_drawdown_r": 0.0,
+   "skipped": 0
+  },
+  "samples": 0,
+  "memory_lessons": [
+   {
+    "lesson": "Bất kỳ tinh chỉnh tham số nào lúc này đều là phỏng đoán, không có bằng chứng.",
+    "ts": "2026-12-25T03:34:58+00:00",
+    "source": "evolution",
+    "generation": 0
+   },
+   {
+    "lesson": "Không có dữ liệu thắng/thua, expectancy hay drawdown để rút ra bài học định lượng.",
+    "ts": "2026-12-25T03:34:58+00:00",
+    "source": "evolution",
+    "generation": 0
+   },
+   {
+    "lesson": "Chưa có giao dịch nào (total=0), nên chưa thể đánh giá hiệu quả của genome hiện tại.",
+    "ts": "2026-12-25T03:34:58+00:00",
+    "source": "evolution",
+    "generation": 0
+   }
+  ],
+  "risk_overrides": {
+   "min_confidence": 0.55,
+   "max_uncertainty": 0.6,
+   "min_rr": 1.5,
+   "default_sl_atr": 1.5,
+   "max_risk_pct": 0.5,
+   "risk_pct": 0.5,
+   "vote_min_alignment": 0.5
+  }
+ },
+ "auto": {
+  "enabled": false,
+  "interval_sec": 30,
+  "symbols": [
+   "XAUUSDc"
+  ],
+  "effective_symbols": [
+   "XAUUSDc"
+  ],
+  "auto_execute": true,
+  "next_cycle_at": null,
+  "next_cycle_at_iso": null,
+  "remaining_sec": null,
+  "last_cycle_at": 1798101052.9745398,
+  "last_cycle_at_iso": "2026-12-24T08:30:52+00:00",
+  "last_cycle_symbols": [],
+  "consecutive_failures": 0,
+  "cooldown_until": null,
+  "cooldown_remaining_sec": 0,
+  "backing_off": false,
+  "last_error": null,
+  "evolution": null,
+  "min_interval_sec": 30,
+  "max_interval_sec": 600
+ },
+ "watched": {
+  "symbol": "XAUUSDc",
+  "timeframe": "M5"
+ },
+ "symbols": [
+  {
+   "symbol": "XAUUSDc",
+   "label": "Vàng · XAUUSDc"
+  },
+  {
+   "symbol": "BTCUSDc",
+   "label": "Bitcoin · BTCUSDc"
+  }
+ ],
+ "timeframes": [
+  "M1",
+  "M5",
+  "M15",
+  "M30",
+  "H1",
+  "H4"
+ ],
+ "market": {
+  "symbol": "XAUUSDc",
+  "symbol_label": "Vàng · XAUUSDc",
+  "timeframe": "M5",
+  "source": "MT5_LIVE",
+  "source_label": "MT5 LIVE · Exness-MT5Real25",
+  "quote_source": "MT5_LIVE",
+  "is_live": true,
+  "is_demo": false,
+  "bid": 3636.884,
+  "ask": 3637.084,
+  "mid": 3636.984,
+  "last": 3636.984,
+  "spread": 0.2,
+  "spread_points": 200.0,
+  "point": 0.001,
+  "digits": 3,
+  "change_pct": 1.3611,
+  "bars_count": 300,
+  "forming_last": true,
+  "as_of": "2026-12-25T03:35:22+00:00",
+  "age_sec": 0,
+  "stale": false,
+  "note": "Giá và nến thật đọc trực tiếp từ terminal MetaTrader 5 (read-only).",
+  "fetched_at": "2026-12-25T03:35:22+00:00",
+  "latency_ms": 364,
+  "feed_detail": null,
+  "other_quotes": {
+   "BTCUSDc": {
+    "symbol": "BTCUSDc",
+    "bid": 49248.35,
+    "ask": 49254.75,
+    "mid": 49251.55,
+    "spread_points": 640.0,
+    "point": 0.01,
+    "digits": 2,
+    "source": "MT5_LIVE",
+    "quote_source": "MT5_LIVE",
+    "is_live": true,
+    "is_demo": false
+   }
+  },
+  "cache_age_sec": 0.0
+ },
+ "indicators": {
+  "ema20": [
+   3588.144,
+   3588.214476,
+   3588.462431,
+   3589.14658,
+   3589.744049,
+   3590.541949,
+   3591.569859,
+   3592.702539,
+   3593.720392,
+   3594.522831,
+   3595.526276,
+   3596.827011,
+   3597.898915,
+   3598.780066,
+   3599.867012,
+   3600.363963,
+   3600.608824,
+   3600.916079,
+   3601.262452,
+   3601.635552,
+   3601.77569,
+   3601.959053,
+   3602.28581,
+   3602.590399,
+   3602.973504,
+   3603.346313,
+   3603.635712,
+   3604.049739,
+   3604.391764,
+   3604.642739,
+   3604.779907,
+   3604.892963,
+   3605.043157,
+   3605.291142,
+   3605.405224,
+   3605.590822,
+   3605.916362,
+   3606.412709,
+   3606.851403,
+   3607.255936,
+   3607.68899,
+   3608.221277,
+   3608.979726,
+   3609.634514,
+   3610.266561,
+   3611.268412,
+   3611.948182,
+   3612.241117,
+   3612.754249,
+   3613.532511,
+   3614.131605,
+   3615.07469,
+   3615.779577,
+   3616.417141,
+   3616.882366,
+   3617.47995,
+   3617.96824,
+   3618.429932,
+   3618.885938,
+   3619.390039,
+   3619.779655,
+   3620.157497,
+   3620.54345,
+   3620.692074,
+   3621.0654,
+   3621.65679,
+   3622.24662,
+   3622.865704,
+   3623.124399,
+   3623.51817,
+   3623.566916,
+   3623.601495,
+   3623.296591,
+   3622.786344,
+   3622.24974,
+   3621.917479,
+   3621.646386,
+   3621.258635,
+   3620.884574,
+   3620.620329,
+   3620.292584,
+   3619.992623,
+   3619.75685,
+   3619.454578,
+   3619.001761,
+   3618.517213,
+   3617.944049,
+   3617.44414,
+   3617.054031,
+   3616.685362,
+   3616.394661,
+   3615.760026,
+   3614.977357,
+   3614.811037,
+   3614.764367,
+   3615.293761,
+   3616.025879,
+   3616.469128,
+   3616.935021,
+   3617.73359,
+   3618.304867,
+   3618.823928,
+   3619.292316,
+   3619.728762,
+   3620.278403,
+   3620.362746,
+   3620.587818,
+   3621.022311,
+   3622.046758,
+   3622.983067,
+   3624.081346,
+   3624.873313,
+   3625.225283,
+   3625.352018,
+   3625.599826,
+   3626.079652,
+   3626.607971,
+   3627.206831,
+   3627.831228,
+   3628.437492,
+   3628.730969,
+   3629.140686,
+   3629.726621,
+   3630.023133,
+   3630.287692,
+   3631.04334,
+   3631.763594,
+   3632.443061,
+   3633.102579,
+   3633.615095,
+   3634.026038,
+   3634.366797,
+   3634.800626,
+   3635.399804,
+   3635.981442,
+   3636.88959,
+   3637.518772,
+   3638.130603,
+   3638.770736,
+   3639.537809,
+   3640.203446,
+   3640.55207,
+   3641.152159,
+   3641.721477,
+   3642.084765,
+   3642.534978,
+   3643.132694,
+   3643.86339,
+   3644.686305,
+   3645.425895,
+   3646.323524,
+   3647.564998,
+   3648.313475,
+   3649.185048,
+   3649.859139,
+   3650.338173,
+   3651.202252,
+   3651.485657,
+   3651.684166,
+   3651.939674,
+   3651.8138,
+   3651.619343,
+   3651.660929,
+   3651.942841,
+   3651.921427,
+   3652.10691,
+   3652.099681,
+   3652.165711,
+   3652.503739,
+   3652.905954,
+   3653.286339,
+   3653.267259,
+   3653.270187,
+   3653.245979,
+   3653.106933,
+   3653.181892,
+   3653.456474,
+   3653.642048,
+   3653.726234,
+   3653.70364,
+   3653.823293,
+   3653.889075,
+   3654.073353,
+   3654.393796,
+   3655.04753,
+   3655.469955,
+   3655.910626,
+   3656.128948,
+   3656.067334,
+   3655.736445,
+   3655.362879,
+   3655.133557,
+   3654.977789,
+   3654.724,
+   3654.644571,
+   3654.667374,
+   3654.482005,
+   3654.210957,
+   3653.977818,
+   3653.622312,
+   3652.977996,
+   3652.077997,
+   3651.582188,
+   3651.065598,
+   3650.785827,
+   3650.445272,
+   3650.099818,
+   3650.012978,
+   3649.714789,
+   3649.490429,
+   3649.212102,
+   3648.788283,
+   3648.446351,
+   3648.197746,
+   3647.910913,
+   3647.596541,
+   3647.314489,
+   3646.907395,
+   3646.515357,
+   3646.159895,
+   3645.616286,
+   3645.209877,
+   3644.702937,
+   3644.106562,
+   3643.540127,
+   3643.157258,
+   3642.726376,
+   3642.398531,
+   3641.875528,
+   3641.571573,
+   3641.281328,
+   3641.343201,
+   3641.523373,
+   3641.51448,
+   3641.660625,
+   3641.409613,
+   3641.419459,
+   3641.788178,
+   3641.917303,
+   3642.210703,
+   3642.086065,
+   3642.269487,
+   3642.404774,
+   3641.935843,
+   3641.579287,
+   3641.175259,
+   3640.739139,
+   3640.342745,
+   3640.053055,
+   3639.313336,
+   3638.880542,
+   3638.150109,
+   3638.026385,
+   3637.669967,
+   3637.947589,
+   3638.585152,
+   3639.240757,
+   3639.972399,
+   3640.665885,
+   3641.229324,
+   3641.373389,
+   3641.370494,
+   3641.194924,
+   3641.001978,
+   3640.715885,
+   3640.166277,
+   3639.639679,
+   3639.075519,
+   3638.708137,
+   3638.173552,
+   3637.917785,
+   3637.509139,
+   3637.201983,
+   3636.966461,
+   3636.485274,
+   3635.820391,
+   3635.329877,
+   3634.887699,
+   3634.716584,
+   3634.480529,
+   3634.308002,
+   3634.256478,
+   3634.232528,
+   3634.177144,
+   3633.881892,
+   3633.751236,
+   3633.617785,
+   3633.575234,
+   3633.111783,
+   3632.658185,
+   3632.407215,
+   3632.30748,
+   3632.310577,
+   3632.330617,
+   3632.480463,
+   3632.864324,
+   3633.39315,
+   3633.917136,
+   3634.36598,
+   3634.605792
+  ],
+  "ema50": [
+   3588.144,
+   3588.17302,
+   3588.276744,
+   3588.565735,
+   3588.834529,
+   3589.198744,
+   3589.674676,
+   3590.215394,
+   3590.732045,
+   3591.179651,
+   3591.72394,
+   3592.408648,
+   3593.023289,
+   3593.577317,
+   3594.228912,
+   3594.654641,
+   3594.979361,
+   3595.326641,
+   3595.688459,
+   3596.060677,
+   3596.337003,
+   3596.625787,
+   3596.969482,
+   3597.303384,
+   3597.668467,
+   3598.030018,
+   3598.357664,
+   3598.735128,
+   3599.084378,
+   3599.395853,
+   3599.658095,
+   3599.905503,
+   3600.162934,
+   3600.456427,
+   3600.692998,
+   3600.954214,
+   3601.270088,
+   3601.656673,
+   3602.023823,
+   3602.379712,
+   3602.749253,
+   3603.162145,
+   3603.672845,
+   3604.150577,
+   3604.625887,
+   3605.259617,
+   3605.775162,
+   3606.137861,
+   3606.588494,
+   3607.150749,
+   3607.6477,
+   3608.2903,
+   3608.846602,
+   3609.38101,
+   3609.8485,
+   3610.370402,
+   3610.850268,
+   3611.319513,
+   3611.78612,
+   3612.272115,
+   3612.711679,
+   3613.144437,
+   3613.578381,
+   3613.912719,
+   3614.332298,
+   3614.839855,
+   3615.350057,
+   3615.875427,
+   3616.256077,
+   3616.687564,
+   3616.975503,
+   3617.248228,
+   3617.371827,
+   3617.394069,
+   3617.384577,
+   3617.438554,
+   3617.502571,
+   3617.505412,
+   3617.498572,
+   3617.52255,
+   3617.509077,
+   3617.494721,
+   3617.495595,
+   3617.459807,
+   3617.351579,
+   3617.216772,
+   3617.031761,
+   3616.861692,
+   3616.7239,
+   3616.585042,
+   3616.469275,
+   3616.205029,
+   3615.865303,
+   3615.761997,
+   3615.705487,
+   3615.886566,
+   3616.164779,
+   3616.341846,
+   3616.538676,
+   3616.883042,
+   3617.151628,
+   3617.410584,
+   3617.658875,
+   3617.902644,
+   3618.20058,
+   3618.316792,
+   3618.489703,
+   3618.750891,
+   3619.261797,
+   3619.75655,
+   3620.335313,
+   3620.80832,
+   3621.112661,
+   3621.326125,
+   3621.586041,
+   3621.94102,
+   3622.320863,
+   3622.735574,
+   3623.168022,
+   3623.600531,
+   3623.911059,
+   3624.268782,
+   3624.701105,
+   3625.020277,
+   3625.325403,
+   3625.831152,
+   3626.332127,
+   3626.824906,
+   3627.316792,
+   3627.754722,
+   3628.153752,
+   3628.52435,
+   3628.932101,
+   3629.40896,
+   3629.883393,
+   3630.496476,
+   3631.006261,
+   3631.513584,
+   3632.036659,
+   3632.616594,
+   3633.1621,
+   3633.581782,
+   3634.102222,
+   3634.613116,
+   3635.041464,
+   3635.503054,
+   3636.024934,
+   3636.604544,
+   3637.228052,
+   3637.82507,
+   3638.492753,
+   3639.311038,
+   3639.942919,
+   3640.630059,
+   3641.243115,
+   3641.778248,
+   3642.469729,
+   3642.928877,
+   3643.346176,
+   3643.778365,
+   3644.046586,
+   3644.271112,
+   3644.576402,
+   3644.970307,
+   3645.234923,
+   3645.573514,
+   3645.826749,
+   3646.099935,
+   3646.476996,
+   3646.878957,
+   3647.271939,
+   3647.499942,
+   3647.727317,
+   3647.934716,
+   3648.085747,
+   3648.313521,
+   3648.617501,
+   3648.883677,
+   3649.104945,
+   3649.276869,
+   3649.499737,
+   3649.696374,
+   3649.936673,
+   3650.230843,
+   3650.663281,
+   3651.009152,
+   3651.365538,
+   3651.633674,
+   3651.784589,
+   3651.816291,
+   3651.816201,
+   3651.86086,
+   3651.925062,
+   3651.940275,
+   3652.016735,
+   3652.129176,
+   3652.152385,
+   3652.132135,
+   3652.117659,
+   3652.044221,
+   3651.840801,
+   3651.514809,
+   3651.332738,
+   3651.129807,
+   3651.012089,
+   3650.862987,
+   3650.70436,
+   3650.644895,
+   3650.497331,
+   3650.374259,
+   3650.224994,
+   3650.010759,
+   3649.822023,
+   3649.665709,
+   3649.490034,
+   3649.29866,
+   3649.115771,
+   3648.877506,
+   3648.638819,
+   3648.409179,
+   3648.097133,
+   3647.8325,
+   3647.520912,
+   3647.164837,
+   3646.811667,
+   3646.525719,
+   3646.216201,
+   3645.94435,
+   3645.589944,
+   3645.319123,
+   3645.052647,
+   3644.93023,
+   3644.86375,
+   3644.729093,
+   3644.663207,
+   3644.442101,
+   3644.327234,
+   3644.365029,
+   3644.317146,
+   3644.343846,
+   3644.208871,
+   3644.201151,
+   3644.181106,
+   3643.918357,
+   3643.693794,
+   3643.444508,
+   3643.175939,
+   3642.917157,
+   3642.696915,
+   3642.288644,
+   3641.993756,
+   3641.570903,
+   3641.385809,
+   3641.107306,
+   3641.086824,
+   3641.226242,
+   3641.392625,
+   3641.609503,
+   3641.830855,
+   3642.017175,
+   3642.045599,
+   3642.018046,
+   3641.920358,
+   3641.812462,
+   3641.662875,
+   3641.399429,
+   3641.134236,
+   3640.843325,
+   3640.622724,
+   3640.327519,
+   3640.137734,
+   3639.882411,
+   3639.662865,
+   3639.46938,
+   3639.173091,
+   3638.793911,
+   3638.475326,
+   3638.169902,
+   3637.970729,
+   3637.745916,
+   3637.546821,
+   3637.398593,
+   3637.265511,
+   3637.123765,
+   3636.886637,
+   3636.715005,
+   3636.543828,
+   3636.41156,
+   3636.109499,
+   3635.805166,
+   3635.578414,
+   3635.412986,
+   3635.292477,
+   3635.183791,
+   3635.133604,
+   3635.187619,
+   3635.314261,
+   3635.454683,
+   3635.579205,
+   3635.630373
+  ],
+  "ema20_last": 3634.60579,
+  "ema50_last": 3635.63037,
+  "rsi14": 62.37,
+  "atr14": 3.04939,
+  "adx14": 18.34,
+  "trend": "RANGE",
+  "ready": true,
+  "features": {
+   "bars_count": 299,
+   "ready": true,
+   "last_close": 3638.63,
+   "ema20": 3634.365980195747,
+   "ema50": 3635.5792048590906,
+   "ema200": 3635.7305366489504,
+   "ema20_slope": 2.0353627392432827,
+   "ema50_slope": 0.39541340344248965,
+   "rsi14": 62.36908990253453,
+   "atr14": 3.049388868787897,
+   "atr_pct": 0.08380596182595915,
+   "adx14": 18.341597693802758,
+   "macd": 0.6988265,
+   "macd_signal": -0.4288655,
+   "macd_hist": 1.127692,
+   "bb_upper": 3639.0341392737773,
+   "bb_lower": 3627.4755607262223,
+   "bb_width_pct": 0.3176629266387338,
+   "realized_vol_pct": 0.0428,
+   "vol_ratio": 1.239,
+   "momentum_5_pct": 0.1682,
+   "momentum_10_pct": 0.2734,
+   "swing_high": null,
+   "swing_low": null,
+   "bos": "NONE",
+   "trend": "RANGE",
+   "range_pos": 0.868,
+   "recent_high": 3640.426,
+   "recent_low": 3626.828,
+   "last_bar": {
+    "t": 1798137300.0,
+    "o": 3638.812,
+    "h": 3640.426,
+    "l": 3637.231,
+    "c": 3638.63,
+    "v": 753.0
+   },
+   "point": 0.001,
+   "digits": 3
+  }
+ },
+ "structure": {
+  "ok": true,
+  "closed_bars": 299,
+  "computed_from": "closed_candles",
+  "lookahead": false,
+  "swings": [
+   {
+    "idx": 12,
+    "t": 1798047900.0,
+    "price": 3611.764,
+    "kind": "HIGH",
+    "label": "H",
+    "confirmed_idx": 17
+   },
+   {
+    "idx": 17,
+    "t": 1798049400.0,
+    "price": 3601.181,
+    "kind": "LOW",
+    "label": "L",
+    "confirmed_idx": 22
+   },
+   {
+    "idx": 27,
+    "t": 1798052400.0,
+    "price": 3608.621,
+    "kind": "HIGH",
+    "label": "LH",
+    "confirmed_idx": 32
+   },
+   {
+    "idx": 30,
+    "t": 1798053300.0,
+    "price": 3604.415,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 35
+   },
+   {
+    "idx": 51,
+    "t": 1798059600.0,
+    "price": 3625.117,
+    "kind": "HIGH",
+    "label": "HH",
+    "confirmed_idx": 56
+   },
+   {
+    "idx": 63,
+    "t": 1798066800.0,
+    "price": 3621.209,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 68
+   },
+   {
+    "idx": 68,
+    "t": 1798068300.0,
+    "price": 3629.404,
+    "kind": "HIGH",
+    "label": "HH",
+    "confirmed_idx": 73
+   },
+   {
+    "idx": 74,
+    "t": 1798070100.0,
+    "price": 3615.821,
+    "kind": "LOW",
+    "label": "LL",
+    "confirmed_idx": 79
+   },
+   {
+    "idx": 92,
+    "t": 1798075500.0,
+    "price": 3606.459,
+    "kind": "LOW",
+    "label": "LL",
+    "confirmed_idx": 97
+   },
+   {
+    "idx": 106,
+    "t": 1798079700.0,
+    "price": 3619.568,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 111
+   },
+   {
+    "idx": 110,
+    "t": 1798080900.0,
+    "price": 3635.205,
+    "kind": "HIGH",
+    "label": "HH",
+    "confirmed_idx": 115
+   },
+   {
+    "idx": 114,
+    "t": 1798082100.0,
+    "price": 3625.625,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 119
+   },
+   {
+    "idx": 127,
+    "t": 1798086000.0,
+    "price": 3640.186,
+    "kind": "HIGH",
+    "label": "HH",
+    "confirmed_idx": 132
+   },
+   {
+    "idx": 132,
+    "t": 1798087500.0,
+    "price": 3636.952,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 137
+   },
+   {
+    "idx": 151,
+    "t": 1798093200.0,
+    "price": 3661.765,
+    "kind": "HIGH",
+    "label": "HH",
+    "confirmed_idx": 156
+   },
+   {
+    "idx": 161,
+    "t": 1798096200.0,
+    "price": 3648.267,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 166
+   },
+   {
+    "idx": 171,
+    "t": 1798099200.0,
+    "price": 3658.449,
+    "kind": "HIGH",
+    "label": "LH",
+    "confirmed_idx": 176
+   },
+   {
+    "idx": 174,
+    "t": 1798100100.0,
+    "price": 3650.862,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 179
+   },
+   {
+    "idx": 181,
+    "t": 1798102200.0,
+    "price": 3653.129,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 186
+   },
+   {
+    "idx": 185,
+    "t": 1798103400.0,
+    "price": 3662.637,
+    "kind": "HIGH",
+    "label": "HH",
+    "confirmed_idx": 190
+   },
+   {
+    "idx": 191,
+    "t": 1798105200.0,
+    "price": 3651.227,
+    "kind": "LOW",
+    "label": "LL",
+    "confirmed_idx": 196
+   },
+   {
+    "idx": 195,
+    "t": 1798106400.0,
+    "price": 3655.995,
+    "kind": "HIGH",
+    "label": "LH",
+    "confirmed_idx": 200
+   },
+   {
+    "idx": 201,
+    "t": 1798108200.0,
+    "price": 3642.867,
+    "kind": "LOW",
+    "label": "LL",
+    "confirmed_idx": 206
+   },
+   {
+    "idx": 230,
+    "t": 1798116900.0,
+    "price": 3635.785,
+    "kind": "LOW",
+    "label": "LL",
+    "confirmed_idx": 235
+   },
+   {
+    "idx": 237,
+    "t": 1798119000.0,
+    "price": 3649.092,
+    "kind": "HIGH",
+    "label": "LH",
+    "confirmed_idx": 242
+   },
+   {
+    "idx": 252,
+    "t": 1798123500.0,
+    "price": 3630.829,
+    "kind": "LOW",
+    "label": "LL",
+    "confirmed_idx": 257
+   },
+   {
+    "idx": 258,
+    "t": 1798125300.0,
+    "price": 3648.826,
+    "kind": "HIGH",
+    "label": "LH",
+    "confirmed_idx": 263
+   },
+   {
+    "idx": 267,
+    "t": 1798128000.0,
+    "price": 3631.141,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 272
+   },
+   {
+    "idx": 273,
+    "t": 1798129800.0,
+    "price": 3637.801,
+    "kind": "HIGH",
+    "label": "LH",
+    "confirmed_idx": 278
+   },
+   {
+    "idx": 276,
+    "t": 1798130700.0,
+    "price": 3628.155,
+    "kind": "LOW",
+    "label": "LL",
+    "confirmed_idx": 281
+   },
+   {
+    "idx": 283,
+    "t": 1798132800.0,
+    "price": 3634.997,
+    "kind": "HIGH",
+    "label": "LH",
+    "confirmed_idx": 288
+   },
+   {
+    "idx": 289,
+    "t": 1798134600.0,
+    "price": 3626.828,
+    "kind": "LOW",
+    "label": "LL",
+    "confirmed_idx": 294
+   }
+  ],
+  "swing_highs": [
+   {
+    "idx": 12,
+    "t": 1798047900.0,
+    "price": 3611.764,
+    "kind": "HIGH",
+    "label": "H",
+    "confirmed_idx": 17
+   },
+   {
+    "idx": 27,
+    "t": 1798052400.0,
+    "price": 3608.621,
+    "kind": "HIGH",
+    "label": "LH",
+    "confirmed_idx": 32
+   },
+   {
+    "idx": 51,
+    "t": 1798059600.0,
+    "price": 3625.117,
+    "kind": "HIGH",
+    "label": "HH",
+    "confirmed_idx": 56
+   },
+   {
+    "idx": 68,
+    "t": 1798068300.0,
+    "price": 3629.404,
+    "kind": "HIGH",
+    "label": "HH",
+    "confirmed_idx": 73
+   },
+   {
+    "idx": 110,
+    "t": 1798080900.0,
+    "price": 3635.205,
+    "kind": "HIGH",
+    "label": "HH",
+    "confirmed_idx": 115
+   },
+   {
+    "idx": 127,
+    "t": 1798086000.0,
+    "price": 3640.186,
+    "kind": "HIGH",
+    "label": "HH",
+    "confirmed_idx": 132
+   },
+   {
+    "idx": 151,
+    "t": 1798093200.0,
+    "price": 3661.765,
+    "kind": "HIGH",
+    "label": "HH",
+    "confirmed_idx": 156
+   },
+   {
+    "idx": 171,
+    "t": 1798099200.0,
+    "price": 3658.449,
+    "kind": "HIGH",
+    "label": "LH",
+    "confirmed_idx": 176
+   },
+   {
+    "idx": 185,
+    "t": 1798103400.0,
+    "price": 3662.637,
+    "kind": "HIGH",
+    "label": "HH",
+    "confirmed_idx": 190
+   },
+   {
+    "idx": 195,
+    "t": 1798106400.0,
+    "price": 3655.995,
+    "kind": "HIGH",
+    "label": "LH",
+    "confirmed_idx": 200
+   },
+   {
+    "idx": 237,
+    "t": 1798119000.0,
+    "price": 3649.092,
+    "kind": "HIGH",
+    "label": "LH",
+    "confirmed_idx": 242
+   },
+   {
+    "idx": 258,
+    "t": 1798125300.0,
+    "price": 3648.826,
+    "kind": "HIGH",
+    "label": "LH",
+    "confirmed_idx": 263
+   },
+   {
+    "idx": 273,
+    "t": 1798129800.0,
+    "price": 3637.801,
+    "kind": "HIGH",
+    "label": "LH",
+    "confirmed_idx": 278
+   },
+   {
+    "idx": 283,
+    "t": 1798132800.0,
+    "price": 3634.997,
+    "kind": "HIGH",
+    "label": "LH",
+    "confirmed_idx": 288
+   }
+  ],
+  "swing_lows": [
+   {
+    "idx": 17,
+    "t": 1798049400.0,
+    "price": 3601.181,
+    "kind": "LOW",
+    "label": "L",
+    "confirmed_idx": 22
+   },
+   {
+    "idx": 30,
+    "t": 1798053300.0,
+    "price": 3604.415,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 35
+   },
+   {
+    "idx": 63,
+    "t": 1798066800.0,
+    "price": 3621.209,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 68
+   },
+   {
+    "idx": 74,
+    "t": 1798070100.0,
+    "price": 3615.821,
+    "kind": "LOW",
+    "label": "LL",
+    "confirmed_idx": 79
+   },
+   {
+    "idx": 92,
+    "t": 1798075500.0,
+    "price": 3606.459,
+    "kind": "LOW",
+    "label": "LL",
+    "confirmed_idx": 97
+   },
+   {
+    "idx": 106,
+    "t": 1798079700.0,
+    "price": 3619.568,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 111
+   },
+   {
+    "idx": 114,
+    "t": 1798082100.0,
+    "price": 3625.625,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 119
+   },
+   {
+    "idx": 132,
+    "t": 1798087500.0,
+    "price": 3636.952,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 137
+   },
+   {
+    "idx": 161,
+    "t": 1798096200.0,
+    "price": 3648.267,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 166
+   },
+   {
+    "idx": 174,
+    "t": 1798100100.0,
+    "price": 3650.862,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 179
+   },
+   {
+    "idx": 181,
+    "t": 1798102200.0,
+    "price": 3653.129,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 186
+   },
+   {
+    "idx": 191,
+    "t": 1798105200.0,
+    "price": 3651.227,
+    "kind": "LOW",
+    "label": "LL",
+    "confirmed_idx": 196
+   },
+   {
+    "idx": 201,
+    "t": 1798108200.0,
+    "price": 3642.867,
+    "kind": "LOW",
+    "label": "LL",
+    "confirmed_idx": 206
+   },
+   {
+    "idx": 230,
+    "t": 1798116900.0,
+    "price": 3635.785,
+    "kind": "LOW",
+    "label": "LL",
+    "confirmed_idx": 235
+   },
+   {
+    "idx": 252,
+    "t": 1798123500.0,
+    "price": 3630.829,
+    "kind": "LOW",
+    "label": "LL",
+    "confirmed_idx": 257
+   },
+   {
+    "idx": 267,
+    "t": 1798128000.0,
+    "price": 3631.141,
+    "kind": "LOW",
+    "label": "HL",
+    "confirmed_idx": 272
+   },
+   {
+    "idx": 276,
+    "t": 1798130700.0,
+    "price": 3628.155,
+    "kind": "LOW",
+    "label": "LL",
+    "confirmed_idx": 281
+   },
+   {
+    "idx": 289,
+    "t": 1798134600.0,
+    "price": 3626.828,
+    "kind": "LOW",
+    "label": "LL",
+    "confirmed_idx": 294
+   }
+  ],
+  "events": [
+   {
+    "idx": 36,
+    "t": 1798055100.0,
+    "kind": "BOS",
+    "dir": "BULL",
+    "price": 3608.621,
+    "break_price": 3609.009,
+    "swing_idx": 27,
+    "swing_t": 1798052400.0,
+    "label": "BOS ↑"
+   },
+   {
+    "idx": 65,
+    "t": 1798067400.0,
+    "kind": "BOS",
+    "dir": "BULL",
+    "price": 3625.117,
+    "break_price": 3627.275,
+    "swing_idx": 51,
+    "swing_t": 1798059600.0,
+    "label": "BOS ↑"
+   },
+   {
+    "idx": 72,
+    "t": 1798069500.0,
+    "kind": "CHoCH",
+    "dir": "BEAR",
+    "price": 3621.209,
+    "break_price": 3620.4,
+    "swing_idx": 63,
+    "swing_t": 1798066800.0,
+    "label": "CHoCH ↓"
+   },
+   {
+    "idx": 84,
+    "t": 1798073100.0,
+    "kind": "BOS",
+    "dir": "BEAR",
+    "price": 3615.821,
+    "break_price": 3614.7,
+    "swing_idx": 74,
+    "swing_t": 1798070100.0,
+    "label": "BOS ↓"
+   },
+   {
+    "idx": 108,
+    "t": 1798080300.0,
+    "kind": "CHoCH",
+    "dir": "BULL",
+    "price": 3629.404,
+    "break_price": 3631.779,
+    "swing_idx": 68,
+    "swing_t": 1798068300.0,
+    "label": "CHoCH ↑"
+   },
+   {
+    "idx": 122,
+    "t": 1798084500.0,
+    "kind": "BOS",
+    "dir": "BULL",
+    "price": 3635.205,
+    "break_price": 3635.293,
+    "swing_idx": 110,
+    "swing_t": 1798080900.0,
+    "label": "BOS ↑"
+   },
+   {
+    "idx": 133,
+    "t": 1798087800.0,
+    "kind": "BOS",
+    "dir": "BULL",
+    "price": 3640.186,
+    "break_price": 3641.092,
+    "swing_idx": 127,
+    "swing_t": 1798086000.0,
+    "label": "BOS ↑"
+   },
+   {
+    "idx": 184,
+    "t": 1798103100.0,
+    "kind": "BOS",
+    "dir": "BULL",
+    "price": 3658.449,
+    "break_price": 3661.258,
+    "swing_idx": 171,
+    "swing_t": 1798099200.0,
+    "label": "BOS ↑"
+   },
+   {
+    "idx": 189,
+    "t": 1798104600.0,
+    "kind": "CHoCH",
+    "dir": "BEAR",
+    "price": 3653.129,
+    "break_price": 3652.593,
+    "swing_idx": 181,
+    "swing_t": 1798102200.0,
+    "label": "CHoCH ↓"
+   },
+   {
+    "idx": 199,
+    "t": 1798107600.0,
+    "kind": "BOS",
+    "dir": "BEAR",
+    "price": 3651.227,
+    "break_price": 3650.245,
+    "swing_idx": 191,
+    "swing_t": 1798105200.0,
+    "label": "BOS ↓"
+   },
+   {
+    "idx": 218,
+    "t": 1798113300.0,
+    "kind": "BOS",
+    "dir": "BEAR",
+    "price": 3642.867,
+    "break_price": 3642.791,
+    "swing_idx": 201,
+    "swing_t": 1798108200.0,
+    "label": "BOS ↓"
+   },
+   {
+    "idx": 249,
+    "t": 1798122600.0,
+    "kind": "BOS",
+    "dir": "BEAR",
+    "price": 3635.785,
+    "break_price": 3632.286,
+    "swing_idx": 230,
+    "swing_t": 1798116900.0,
+    "label": "BOS ↓"
+   },
+   {
+    "idx": 275,
+    "t": 1798130400.0,
+    "kind": "BOS",
+    "dir": "BEAR",
+    "price": 3631.141,
+    "break_price": 3629.504,
+    "swing_idx": 267,
+    "swing_t": 1798128000.0,
+    "label": "BOS ↓"
+   },
+   {
+    "idx": 295,
+    "t": 1798136400.0,
+    "kind": "CHoCH",
+    "dir": "BULL",
+    "price": 3634.997,
+    "break_price": 3636.511,
+    "swing_idx": 283,
+    "swing_t": 1798132800.0,
+    "label": "CHoCH ↑"
+   }
+  ],
+  "zones": [
+   {
+    "kind": "DEMAND",
+    "top": 3624.004,
+    "bottom": 3619.568,
+    "start_idx": 63,
+    "start_t": 1798066800.0,
+    "touches": 2,
+    "distance_atr": 5.52,
+    "active": false,
+    "age_bars": 235,
+    "score": 3.0,
+    "swing_label": "HL"
+   },
+   {
+    "kind": "SUPPLY",
+    "top": 3637.801,
+    "bottom": 3631.621,
+    "start_idx": 110,
+    "start_t": 1798080900.0,
+    "touches": 3,
+    "distance_atr": 1.29,
+    "active": false,
+    "age_bars": 188,
+    "score": 6.275,
+    "swing_label": "LH"
+   },
+   {
+    "kind": "DEMAND",
+    "top": 3630.67,
+    "bottom": 3625.625,
+    "start_idx": 114,
+    "start_t": 1798082100.0,
+    "touches": 3,
+    "distance_atr": 3.44,
+    "active": false,
+    "age_bars": 184,
+    "score": 4.58,
+    "swing_label": "LL"
+   },
+   {
+    "kind": "SUPPLY",
+    "top": 3640.186,
+    "bottom": 3638.74,
+    "start_idx": 127,
+    "start_t": 1798086000.0,
+    "touches": 1,
+    "distance_atr": 0.27,
+    "active": false,
+    "age_bars": 171,
+    "score": 4.372,
+    "swing_label": "HH"
+   },
+   {
+    "kind": "DEMAND",
+    "top": 3638.922,
+    "bottom": 3630.829,
+    "start_idx": 132,
+    "start_t": 1798087500.0,
+    "touches": 4,
+    "distance_atr": 1.23,
+    "active": true,
+    "age_bars": 166,
+    "score": 7.939,
+    "swing_label": "HL"
+   },
+   {
+    "kind": "SUPPLY",
+    "top": 3662.637,
+    "bottom": 3653.086,
+    "start_idx": 151,
+    "start_t": 1798093200.0,
+    "touches": 4,
+    "distance_atr": 6.31,
+    "active": false,
+    "age_bars": 147,
+    "score": 6.265,
+    "swing_label": "HH"
+   },
+   {
+    "kind": "DEMAND",
+    "top": 3652.955,
+    "bottom": 3650.862,
+    "start_idx": 174,
+    "start_t": 1798100100.0,
+    "touches": 2,
+    "distance_atr": 4.35,
+    "active": false,
+    "age_bars": 124,
+    "score": 3.38,
+    "swing_label": "LL"
+   },
+   {
+    "kind": "SUPPLY",
+    "top": 3649.092,
+    "bottom": 3641.356,
+    "start_idx": 237,
+    "start_t": 1798119000.0,
+    "touches": 2,
+    "distance_atr": 2.16,
+    "active": false,
+    "age_bars": 61,
+    "score": 4.533,
+    "swing_label": "LH"
+   }
+  ],
+  "bos": "NONE",
+  "trend": "RANGE",
+  "swing_high": null,
+  "swing_low": null,
+  "recent_high": 3640.426,
+  "recent_low": 3626.828,
+  "range_pos": 0.868,
+  "last_close": 3638.63,
+  "atr14": 3.049389,
+  "atr_pct": 0.0838,
+  "atr_ratio": 0.844,
+  "volatility": "NORMAL",
+  "ema20": 3634.36598,
+  "ema50": 3635.579205,
+  "rsi14": 62.37,
+  "adx14": 18.34,
+  "last_event": {
+   "kind": "CHoCH",
+   "dir": "BULL",
+   "t": 1798136400.0,
+   "price": 3634.997,
+   "label": "CHoCH ↑"
+  }
+ },
+ "watchlist": {
+  "ok": true,
+  "items": [
+   {
+    "symbol": "XAUUSDc",
+    "label": "Vàng · XAUUSDc",
+    "timeframe": "M5",
+    "active": true,
+    "digits": 3,
+    "bid": 3636.884,
+    "ask": 3637.084,
+    "spread": 0.2,
+    "spread_points": 200.0,
+    "change_pct": 1.3611,
+    "source": "MT5_LIVE",
+    "source_label": "MT5 LIVE · Exness-MT5Real25",
+    "is_live": true,
+    "is_demo": false,
+    "stale": false,
+    "sparkline": [
+     3635.488,
+     3633.627,
+     3634.284,
+     3634.729,
+     3631.914,
+     3629.504,
+     3630.67,
+     3630.687,
+     3633.091,
+     3632.238,
+     3632.669,
+     3633.767,
+     3634.005,
+     3633.651,
+     3631.077,
+     3632.51,
+     3632.35,
+     3633.171,
+     3628.709,
+     3628.349,
+     3630.023,
+     3631.36,
+     3632.34,
+     3632.521,
+     3633.904,
+     3636.511,
+     3638.417,
+     3638.895,
+     3638.63,
+     3636.884
+    ],
+    "mid": 3636.984,
+    "note": "Giá và nến thật đọc trực tiếp từ terminal MetaTrader 5 (read-only)."
+   },
+   {
+    "symbol": "BTCUSDc",
+    "label": "Bitcoin · BTCUSDc",
+    "timeframe": "M5",
+    "active": false,
+    "digits": 2,
+    "bid": 49248.82,
+    "ask": 49255.22,
+    "spread": 6.4,
+    "spread_points": 640.0,
+    "change_pct": 0.7338,
+    "source": "MT5_LIVE",
+    "source_label": "MT5 LIVE · Exness-MT5Real25",
+    "is_live": true,
+    "is_demo": false,
+    "stale": false,
+    "sparkline": [
+     49477.71,
+     49389.98,
+     49403.38,
+     49295.74,
+     49341.06,
+     49412.23,
+     49415.14,
+     49462.58,
+     49495.75,
+     49520.99,
+     49521.91,
+     49560.47,
+     49446.47,
+     49444.73,
+     49404.69,
+     49465.35,
+     49527.01,
+     49529.23,
+     49461.31,
+     49345.65,
+     49353.92,
+     49346.14,
+     49267.68,
+     49226.64,
+     49226.58,
+     49339.07,
+     49337.78,
+     49201.91,
+     49218.54,
+     49248.82
+    ],
+    "mid": 49252.02,
+    "note": "Giá và nến thật đọc trực tiếp từ terminal MetaTrader 5 (read-only)."
+   }
+  ],
+  "count": 2,
+  "active": "XAUUSDc",
+  "timeframe": "M5",
+  "updated_at": "2026-12-25T03:35:24+00:00"
+ },
+ "account": {
+  "mode": "PAPER",
+  "currency": "USD",
+  "balance": 10000.0,
+  "equity": 10000.0,
+  "floating_pnl": 0,
+  "initial_balance": 10000.0,
+  "live_readonly": {
+   "login": 184131385,
+   "server": "Exness-MT5Real25",
+   "currency": "USC",
+   "balance": 532.7,
+   "equity": 532.8,
+   "margin_free": 532.8,
+   "margin": 0.0,
+   "leverage": 2000000000,
+   "is_demo": false
+  },
+  "live_positions": [
+   {
+    "ticket": 4730845756,
+    "symbol": "XAUUSDc",
+    "side": "BUY",
+    "lot": 0.01,
+    "entry": 3636.758,
+    "price": 3636.884,
+    "sl": 0.0,
+    "tp": 0.0,
+    "profit": 0.1,
+    "swap": 0.0,
+    "time": 1798116618,
+    "magic": 0,
+    "comment": ""
+   }
+  ],
+  "live_orders": [
+   {
+    "ticket": 4729662950,
+    "symbol": "XAUUSDc",
+    "side": "SELL",
+    "type": 3,
+    "volume_current": 0.5,
+    "volume_initial": 0.5,
+    "price_open": 3675.219,
+    "sl": 3676.226,
+    "tp": 0.0,
+    "time_setup": 1798098818,
+    "magic": 0,
+    "comment": ""
+   },
+   {
+    "ticket": 4729991919,
+    "symbol": "XAUUSDc",
+    "side": "SELL",
+    "type": 3,
+    "volume_current": 0.5,
+    "volume_initial": 0.5,
+    "price_open": 3668.568,
+    "sl": 3669.575,
+    "tp": 0.0,
+    "time_setup": 1798103408,
+    "magic": 0,
+    "comment": ""
+   },
+   {
+    "ticket": 4730013095,
+    "symbol": "XAUUSDc",
+    "side": "SELL",
+    "type": 3,
+    "volume_current": 0.5,
+    "volume_initial": 0.5,
+    "price_open": 3672.447,
+    "sl": 3673.454,
+    "tp": 0.0,
+    "time_setup": 1798103610,
+    "magic": 0,
+    "comment": ""
+   },
+   {
+    "ticket": 4732319948,
+    "symbol": "XAUUSDc",
+    "side": "BUY",
+    "type": 2,
+    "volume_current": 0.15,
+    "volume_initial": 0.15,
+    "price_open": 3620.335,
+    "sl": 3617.664,
+    "tp": 0.0,
+    "time_setup": 1798130542,
+    "magic": 0,
+    "comment": ""
+   },
+   {
+    "ticket": 4732326841,
+    "symbol": "XAUUSDc",
+    "side": "BUY",
+    "type": 2,
+    "volume_current": 0.15,
+    "volume_initial": 0.15,
+    "price_open": 3604.848,
+    "sl": 3602.177,
+    "tp": 0.0,
+    "time_setup": 1798130637,
+    "magic": 0,
+    "comment": ""
+   },
+   {
+    "ticket": 4732327541,
+    "symbol": "XAUUSDc",
+    "side": "BUY",
+    "type": 2,
+    "volume_current": 0.15,
+    "volume_initial": 0.15,
+    "price_open": 3578.124,
+    "sl": 3575.453,
+    "tp": 0.0,
+    "time_setup": 1798130652,
+    "magic": 0,
+    "comment": ""
+   },
+   {
+    "ticket": 4732500272,
+    "symbol": "XAUUSDc",
+    "side": "BUY",
+    "type": 2,
+    "volume_current": 0.15,
+    "volume_initial": 0.15,
+    "price_open": 3611.255,
+    "sl": 3608.584,
+    "tp": 0.0,
+    "time_setup": 1798134256,
+    "magic": 0,
+    "comment": ""
+   },
+   {
+    "ticket": 4732504443,
+    "symbol": "XAUUSDc",
+    "side": "BUY",
+    "type": 2,
+    "volume_current": 0.15,
+    "volume_initial": 0.15,
+    "price_open": 3623.915,
+    "sl": 3621.244,
+    "tp": 0.0,
+    "time_setup": 1798134343,
+    "magic": 0,
+    "comment": ""
+   },
+   {
+    "ticket": 4733144840,
+    "symbol": "BTCUSDc",
+    "side": "BUY",
+    "type": 2,
+    "volume_current": 1.0,
+    "volume_initial": 1.0,
+    "price_open": 44261.46,
+    "sl": 0.0,
+    "tp": 0.0,
+    "time_setup": 1798166792,
+    "magic": 0,
+    "comment": ""
+   }
+  ]
+ },
+ "positions": [],
+ "orders": [],
+ "closed_trades": [],
+ "equity_curve": [
+  {
+   "t": 1798086847,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798086862,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798086877,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798086892,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798086907,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798086922,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798086937,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798086952,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798086967,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798086982,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798086997,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087012,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087027,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087042,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087057,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087072,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087087,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087102,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087117,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087132,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087147,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087162,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087177,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087192,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087207,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087222,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087237,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087252,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087267,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087282,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087297,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087312,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087327,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087342,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087357,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087372,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087387,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087402,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087417,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087432,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087447,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087462,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087477,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087492,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087507,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087522,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087537,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087552,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087567,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087582,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087597,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087612,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087627,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087642,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087657,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087672,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087687,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087702,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087717,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087732,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087747,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087762,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087777,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087792,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087807,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087822,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087837,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087852,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087867,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087882,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087897,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087912,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087927,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087942,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087957,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087972,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798087987,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088002,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088017,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088032,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088047,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088062,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088077,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088092,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088107,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088122,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088137,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088152,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088167,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088182,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088197,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088212,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088227,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088242,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088257,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088272,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088287,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088302,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088317,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088332,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088347,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088362,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088377,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088392,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088407,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088422,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088437,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088452,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088467,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088482,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088497,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088512,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088527,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088542,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088557,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088572,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088587,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088602,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088617,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088632,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088647,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088662,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088677,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088692,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088707,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088722,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088737,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088752,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088767,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088782,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088797,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088812,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088827,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088842,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088857,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088872,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088887,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088902,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088917,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088932,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088947,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088962,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088977,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798088992,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089007,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089022,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089037,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089052,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089067,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089082,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089097,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089112,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089127,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089142,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089157,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089172,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089187,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089202,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089217,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089232,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089247,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089262,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089277,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089292,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089307,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089322,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089337,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089352,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089367,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089382,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089397,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089412,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089427,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089442,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089457,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089472,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089487,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089502,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089517,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089532,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089547,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089562,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089577,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089592,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089607,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089622,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089637,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089652,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089667,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089682,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089697,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089712,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089727,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089742,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089757,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089772,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089787,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089802,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089817,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089832,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089847,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089862,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089877,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089892,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089907,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089922,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089937,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089952,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089967,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089982,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798089997,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090012,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090027,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090042,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090057,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090072,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090087,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090102,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090117,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090132,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090147,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090162,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090177,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090192,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090207,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090222,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090237,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090252,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090267,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090282,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090297,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090312,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090327,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090342,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090357,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090372,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090387,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090402,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090417,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090432,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090447,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090462,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090477,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090492,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090507,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090522,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090537,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090552,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090567,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090582,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090597,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090612,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090627,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090642,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090657,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090672,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090687,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090702,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090717,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090732,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090747,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090762,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090777,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090792,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090807,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798090822,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798100939,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798100955,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798100970,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798100985,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101000,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101015,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101030,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101045,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101060,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101075,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101090,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101105,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101120,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101135,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101150,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101166,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101181,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101196,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101211,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101226,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101241,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101256,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101272,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101287,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101302,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101317,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798101332,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798105151,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798105191,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798105208,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798105223,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798105262,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798169695,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798169722,
+   "equity": 10000.0
+  }
+ ],
+ "paper_stats": {
+  "wins": 0,
+  "losses": 0,
+  "winrate": 0.0,
+  "total_closed": 0,
+  "total_pnl": 0,
+  "total_pnl_r": 0,
+  "streak": 0,
+  "avg_r": 0.0,
+  "open_positions": 0,
+  "trades_today": 0,
+  "realized_today": 0.0
+ },
+ "performance": {
+  "decisions": 7,
+  "paper_trades": 0,
+  "wins": 0,
+  "losses": 0,
+  "be": 0,
+  "winrate": 0.0,
+  "total_pnl": 0,
+  "total_pnl_r": 0,
+  "avg_r": 0.0,
+  "avg_pnl": 0.0,
+  "gross_profit": 0,
+  "gross_loss": 0,
+  "profit_factor": 0.0,
+  "profit_factor_label": "—",
+  "largest_win": 0.0,
+  "largest_loss": 0.0,
+  "max_drawdown_abs": 0.0,
+  "max_drawdown_pct": 0.0,
+  "peak_equity": 10000.0,
+  "trough_equity": 10000.0,
+  "equity_points": 600,
+  "streak": 0,
+  "best_win_streak": 0,
+  "worst_loss_streak": 0,
+  "per_symbol": [],
+  "initial_balance": 10000.0
+ },
+ "ask": {
+  "min_interval_sec": 10.0,
+  "last": {
+   "id": "ask_018da41c69",
+   "ts": "2026-12-24T09:39:53+00:00",
+   "question": "Hỏi nhanh lần 2?",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "answer": "**Nhận định:** WAIT — không có tín hiệu đủ chuẩn để vào lệnh paper lúc này. Giá đang nằm ngay trong vùng supply 3653.086–3661.765, ngay dưới EMA20 (3655.49), trong khi cấu trúc vừa gãy CHoCH BEAR tại 3653.129 (bar 298).\n\n**Lý do:**\n- Hội đồng: phe giảm 0.4429 < ngưỡng 0.45, neutral 0.5571 → chưa đủ đồng thuận; confidence 0.35 < min_confidence 0.55, uncertainty 0.62 > max_uncertainty 0.6.\n- Agents: structure=BEAR 0.62 nhưng momentum=NEUTRAL 0.38, context=NEUTRAL 0.40 → thiếu xác nhận từ động lượng/bối cảnh.\n- RSI14 44.71 trung tính; giá trên EMA50 (3651.87) nhưng dưới EMA20 → chưa rõ xu hướng ngắn hạn. BOS gần nhất vẫn là BOS BULL 3658.449 và CHoCH BEAR 3653.129 chồng lấn → chuyển tiếp, dễ nhiễu.\n- Spread 200 points vẫn trong hạn mức (max 350) → không phải trở ngại, nhưng spread rộng tương đối so với ATR 3.42.\n\n**Rủi ro cần chú ý:**\n- Snapshot có số liệu mâu thuẫn: ADX 34.37 (chỉ báo) vs 14.98 (lý do hội đồng); RSI 44.71 vs 45.99; trend=TREND_UP nhưng regime hội đồng=TREND_DOWN; thời điểm hội đồng 08:31:51 cách hiện tại ~68 phút → nhận định có thể đã cũ.\n- Vị thế LIVE MT5 đang có 1 nhưng snapshot không nêu chi tiết (symbol, hướng, khối lượng, entry/SL/TP) → thiếu dữ liệu, không đánh giá được rủi ro danh mục.\n- Các vùng demand/supply đều active=False → chưa có vùng xác nhận.\n- Chế độ PAPER, không có lệnh nào được gửi; app chỉ tư vấn.\n\n**Gợi ý theo dõi:**\n- Chờ giá thoát khỏi supply 3653.086–3661.765 và CHoCH BEAR được xác nhận bằng nến đóng dưới 3653.129 kèm momentum tăng phe giảm ≥ 0.45.\n- Hoặc nếu giá giữ trên EMA50/3651.87 và đóng trên 3655.5 (EMA20), cấu trúc có thể quay lại bull → không short sớm.\n- Cập nhật lại chu kỳ hội đồng (dữ liệu đã ~68 phút) và bổ sung chi tiết vị thế LIVE trước khi ra quyết định tiếp theo.",
+   "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+   "latency_ms": 13462,
+   "ok": true,
+   "error": null,
+   "read_only": true
+  }
+ },
+ "risk": {
+  "limits": {
+   "max_risk_pct": 0.5,
+   "hard_max_risk_pct": 1.0,
+   "daily_loss_stop_pct": 3.0,
+   "max_positions": 2,
+   "max_spread_points": 350,
+   "max_daily_trades": 10,
+   "min_confidence": 0.55,
+   "max_uncertainty": 0.6,
+   "min_rr": 1.5,
+   "min_sl_atr": 1.0,
+   "max_sl_atr": 3.5,
+   "max_entry_atr": 1.5,
+   "max_lot": 1.0,
+   "min_lot": 0.01,
+   "lot_step": 0.01,
+   "fallback_lot": 0.01,
+   "default_rr": 2.0,
+   "default_sl_atr": 1.5,
+   "risk_pct": 0.5,
+   "vote_min_alignment": 0.5
+  },
+  "current": {
+   "daily_loss_pct": 0.0,
+   "open_positions": 0,
+   "trades_today": 0,
+   "spread_points": 200.0,
+   "equity": 10000.0,
+   "daily_loss_ok": true,
+   "max_daily_loss_amount": 300.0,
+   "positions_ok": true,
+   "trades_ok": true,
+   "spread_ok": true
+  },
+  "gates": [
+   {
+    "name": "daily_loss_stop",
+    "label": "Dừng lỗ ngày",
+    "passed": true,
+    "value": 0.0,
+    "limit": 3.0,
+    "unit": "%"
+   },
+   {
+    "name": "spread_filter",
+    "label": "Bộ lọc spread",
+    "passed": true,
+    "value": 200.0,
+    "limit": 350.0,
+    "unit": "pts"
+   },
+   {
+    "name": "max_positions",
+    "label": "Số vị thế tối đa",
+    "passed": true,
+    "value": 0,
+    "limit": 2,
+    "unit": "lệnh"
+   },
+   {
+    "name": "max_daily_trades",
+    "label": "Số lệnh/ngày",
+    "passed": true,
+    "value": 0,
+    "limit": 10,
+    "unit": "lệnh"
+   }
+  ],
+  "latest_checks": [
+   {
+    "name": "equity_positive",
+    "passed": true,
+    "detail": "equity=10000.00"
+   },
+   {
+    "name": "daily_loss_stop",
+    "passed": true,
+    "detail": "daily_loss_pct=0.00% limit=3.00%"
+   },
+   {
+    "name": "spread_filter",
+    "passed": true,
+    "detail": "spread=0.0pts limit=350.0pts"
+   },
+   {
+    "name": "max_positions",
+    "passed": true,
+    "detail": "open=0 limit=2"
+   },
+   {
+    "name": "max_daily_trades",
+    "passed": true,
+    "detail": "trades_today=0 limit=10"
+   }
+  ],
+  "veto_reasons": [],
+  "latest_veto": false
+ },
+ "council": {
+  "status": "done",
+  "running": false,
+  "running_symbols": [],
+  "job_id": null,
+  "job": null,
+  "latest": {
+   "schema_version": "1.0",
+   "id": "dec_1798101111595_657e75",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "created_at": "2026-12-24T08:31:51+00:00",
+   "bar_time": 1798101000,
+   "mode": "PAPER",
+   "action": "WAIT",
+   "side": "NONE",
+   "entry": 0.0,
+   "sl": 0.0,
+   "tp": 0.0,
+   "lot": 0.0,
+   "risk_pct": 0.0,
+   "confidence": 0.35,
+   "uncertainty": 0.62,
+   "abstain": true,
+   "regime": "TREND_DOWN",
+   "votes": {
+    "bull": 0.0,
+    "bear": 0.4429,
+    "neutral": 0.5571,
+    "bull_count": 0,
+    "bear_count": 1,
+    "neutral_count": 2
+   },
+   "council": [
+    {
+     "role": "structure",
+     "title": "Xu hướng / Cấu trúc",
+     "stance": "BEAR",
+     "confidence": 0.62,
+     "uncertainty": 0.38,
+     "rationale": "Giá 3600 dưới EMA20 3602.3, EMA50 3604.6, EMA200 3602.3; EMA20 dưới EMA50, slope -2.273; MACD hist -0.5745; nhưng ADX 14.98 yếu, BOS NONE, RSI 45.99, range_pos 0.41.",
+     "key_factors": [
+      "Giá dưới EMA20/50/200 và EMA20 dưới EMA50",
+      "EMA20 slope âm -2.273, trend=TREND_DOWN, MACD hist -0.5745",
+      "ADX 14.98 thấp, BOS NONE, RSI 45.99 trung tính nên xu hướng còn yếu"
+     ],
+     "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+     "latency_ms": 9194,
+     "ok": true,
+     "error": null
+    },
+    {
+     "role": "momentum",
+     "title": "Động lượng / Biến động",
+     "stance": "NEUTRAL",
+     "confidence": 0.38,
+     "uncertainty": 0.72,
+     "rationale": "ADX 14.98<18, MACD hist -0.57 xung đột momentum5 +0.12%, RSI 46 trung tính; ATR 0.23%, vol_ratio 1.17 thiếu xác nhận → chưa đủ lực xu hướng.",
+     "key_factors": [
+      "ADX 14.98 dưới 18, xu hướng suy yếu dù ema20 slope -2.273",
+      "MACD hist -0.5745 trái dấu momentum_5_pct +0.1195, momentum_10_pct -0.2712 → tín hiệu xung đột",
+      "RSI 45.99 trung tính, range_pos 0.41 giữa biên",
+      "ATR 0.227%, bb_width 0.682%, realized vol 0.1197% – biến động co hẹp",
+      "vol_ratio 1.166 dưới 1.5, thiếu xác nhận dòng tiền"
+     ],
+     "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+     "latency_ms": 46735,
+     "ok": true,
+     "error": null
+    },
+    {
+     "role": "context",
+     "title": "Bối cảnh / Tin tức",
+     "stance": "NEUTRAL",
+     "confidence": 0.4,
+     "uncertainty": 0.45,
+     "rationale": "Không có tin tức, bài học quá khứ hay vị thế mở; ADX thấp (15) và giá quanh EMA200, tín hiệu xu hướng giảm chưa đủ mạnh, nên đứng ngoài.",
+     "key_factors": [
+      "Không có tin tức/sự kiện và chưa có memory_lessons",
+      "ADX14=14.98 thấp, giá 3600 quanh EMA200=3602.3, RSI14=46",
+      "Spread=0, thanh khoản phiên London sáng, không có vị thế mở",
+      "ATR14=8.18 (0.23%), biến động vừa phải; chờ xác nhận phá vỡ"
+     ],
+     "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+     "latency_ms": 33906,
+     "ok": true,
+     "error": null
+    }
+   ],
+   "risk": {
+    "approved": true,
+    "veto": false,
+    "veto_reasons": [],
+    "checks": [
+     {
+      "name": "equity_positive",
+      "passed": true,
+      "detail": "equity=10000.00"
+     },
+     {
+      "name": "daily_loss_stop",
+      "passed": true,
+      "detail": "daily_loss_pct=0.00% limit=3.00%"
+     },
+     {
+      "name": "spread_filter",
+      "passed": true,
+      "detail": "spread=0.0pts limit=350.0pts"
+     },
+     {
+      "name": "max_positions",
+      "passed": true,
+      "detail": "open=0 limit=2"
+     },
+     {
+      "name": "max_daily_trades",
+      "passed": true,
+      "detail": "trades_today=0 limit=10"
+     }
+    ],
+    "caps_applied": [],
+    "risk_pct": 0.0,
+    "lot": 0.0,
+    "rr": 0.0,
+    "risk_amount": 0.0,
+    "effective_risk_pct": 0.0,
+    "llm_veto": false,
+    "llm_reasons": [],
+    "llm_notes": "Đề xuất WAIT hợp lý: hội đồng nghiêng trung tính (bear 0.44 < 0.45, neutral 0.56), độ tin cậy 0.35 < 0.55 và bất định 0.62 > 0.60, ADX yếu, giá quanh EMA200; không có lệnh nên không cần phủ quyết."
+   },
+   "proposed": {
+    "action": "WAIT",
+    "entry": 0.0,
+    "sl": 0.0,
+    "tp": 0.0
+   },
+   "rationale": "Phe giảm 0.4429 dưới ngưỡng 0.45, neutral 0.5571; ADX 14.98 yếu, MACD hist -0.57, RSI 45.99 trung tính, giá quanh EMA200 3602.3; thiếu xác nhận nên đứng ngoài.",
+   "latency_ms": 58597,
+   "fcc": {
+    "healthy": true,
+    "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+    "latency_ms": 58597,
+    "degraded": false,
+    "error": null,
+    "attempts": [
+     {
+      "stage": "structure",
+      "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "ok": true,
+      "latency_ms": 9194
+     },
+     {
+      "stage": "momentum",
+      "model": "anthropic/opencode_zen/flint-v1.1-free",
+      "ok": false,
+      "error": "reply is not valid JSON object"
+     },
+     {
+      "stage": "momentum",
+      "model": "anthropic/kilo/kilo-auto/free",
+      "ok": false,
+      "error": "circuit_open"
+     },
+     {
+      "stage": "momentum",
+      "model": "anthropic/opencode_zen/nemotron-3.5-lightning-free",
+      "ok": false,
+      "error": "TimeoutError: timed out"
+     },
+     {
+      "stage": "momentum",
+      "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "ok": true,
+      "latency_ms": 5044
+     },
+     {
+      "stage": "context",
+      "model": "anthropic/kilo/kilo-auto/free",
+      "ok": false,
+      "error": "reply is not valid JSON object"
+     },
+     {
+      "stage": "context",
+      "model": "anthropic/opencode_zen/nemotron-3.5-lightning-free",
+      "ok": false,
+      "error": "TimeoutError: timed out"
+     },
+     {
+      "stage": "context",
+      "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "ok": true,
+      "latency_ms": 4125
+     },
+     {
+      "stage": "execution",
+      "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "ok": true,
+      "latency_ms": 8505
+     },
+     {
+      "stage": "risk",
+      "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "ok": true,
+      "latency_ms": 3347
+     }
+    ]
+   },
+   "summary_vi": "WAIT — Phe giảm 0.4429 dưới ngưỡng 0.45, neutral 0.5571; ADX 14.98 yếu, MACD hist -0.57, RSI 45.99 trung tính, giá qu",
+   "market_source": "DEMO",
+   "market_source_label": "DEMO (mô phỏng)",
+   "is_demo_data": true,
+   "is_live_data": false,
+   "auto_cycle": true,
+   "job_id": "job_086f10a5d8",
+   "seq": 2,
+   "execution": {
+    "auto": true,
+    "opened": false,
+    "closed": [],
+    "note": "WAIT — không có hành động PAPER"
+   }
+  },
+  "history": [
+   {
+    "ts": "2026-12-24T08:31:51+00:00",
+    "id": "dec_1798101111595_657e75",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "created_at": "2026-12-24T08:31:51+00:00",
+    "action": "WAIT",
+    "side": "NONE",
+    "entry": 0.0,
+    "sl": 0.0,
+    "tp": 0.0,
+    "lot": 0.0,
+    "risk_pct": 0.0,
+    "confidence": 0.35,
+    "uncertainty": 0.62,
+    "regime": "TREND_DOWN",
+    "abstain": true,
+    "veto": false,
+    "veto_reasons": [],
+    "rationale": "Phe giảm 0.4429 dưới ngưỡng 0.45, neutral 0.5571; ADX 14.98 yếu, MACD hist -0.57, RSI 45.99 trung tính, giá quanh EMA200 3602.3; thiếu xác nhận nên đứng ngoài.",
+    "summary_vi": "WAIT — Phe giảm 0.4429 dưới ngưỡng 0.45, neutral 0.5571; ADX 14.98 yếu, MACD hist -0.57, RSI 45.99 trung tính, giá qu",
+    "latency_ms": 58597,
+    "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+    "bar_time": 1798101000,
+    "proposed": {
+     "action": "WAIT",
+     "entry": 0.0,
+     "sl": 0.0,
+     "tp": 0.0
+    },
+    "votes": {
+     "bull": 0.0,
+     "bear": 0.4429,
+     "neutral": 0.5571,
+     "bull_count": 0,
+     "bear_count": 1,
+     "neutral_count": 2
+    },
+    "agents": [
+     {
+      "role": "structure",
+      "title": "Xu hướng / Cấu trúc",
+      "stance": "BEAR",
+      "confidence": 0.62,
+      "uncertainty": 0.38,
+      "rationale": "Giá 3600 dưới EMA20 3602.3, EMA50 3604.6, EMA200 3602.3; EMA20 dưới EMA50, slope -2.273; MACD hist -0.5745; nhưng ADX 14.98 yếu, BOS NONE, RSI 45.99, range_pos 0.41.",
+      "key_factors": [
+       "Giá dưới EMA20/50/200 và EMA20 dưới EMA50",
+       "EMA20 slope âm -2.273, trend=TREND_DOWN, MACD hist -0.5745",
+       "ADX 14.98 thấp, BOS NONE, RSI 45.99 trung tính nên xu hướng còn yếu"
+      ],
+      "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "latency_ms": 9194,
+      "ok": true,
+      "error": null
+     },
+     {
+      "role": "momentum",
+      "title": "Động lượng / Biến động",
+      "stance": "NEUTRAL",
+      "confidence": 0.38,
+      "uncertainty": 0.72,
+      "rationale": "ADX 14.98<18, MACD hist -0.57 xung đột momentum5 +0.12%, RSI 46 trung tính; ATR 0.23%, vol_ratio 1.17 thiếu xác nhận → chưa đủ lực xu hướng.",
+      "key_factors": [
+       "ADX 14.98 dưới 18, xu hướng suy yếu dù ema20 slope -2.273",
+       "MACD hist -0.5745 trái dấu momentum_5_pct +0.1195, momentum_10_pct -0.2712 → tín hiệu xung đột",
+       "RSI 45.99 trung tính, range_pos 0.41 giữa biên",
+       "ATR 0.227%, bb_width 0.682%, realized vol 0.1197% – biến động co hẹp",
+       "vol_ratio 1.166 dưới 1.5, thiếu xác nhận dòng tiền"
+      ],
+      "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "latency_ms": 46735,
+      "ok": true,
+      "error": null
+     },
+     {
+      "role": "context",
+      "title": "Bối cảnh / Tin tức",
+      "stance": "NEUTRAL",
+      "confidence": 0.4,
+      "uncertainty": 0.45,
+      "rationale": "Không có tin tức, bài học quá khứ hay vị thế mở; ADX thấp (15) và giá quanh EMA200, tín hiệu xu hướng giảm chưa đủ mạnh, nên đứng ngoài.",
+      "key_factors": [
+       "Không có tin tức/sự kiện và chưa có memory_lessons",
+       "ADX14=14.98 thấp, giá 3600 quanh EMA200=3602.3, RSI14=46",
+       "Spread=0, thanh khoản phiên London sáng, không có vị thế mở",
+       "ATR14=8.18 (0.23%), biến động vừa phải; chờ xác nhận phá vỡ"
+      ],
+      "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "latency_ms": 33906,
+      "ok": true,
+      "error": null
+     }
+    ],
+    "risk": {
+     "approved": true,
+     "veto": false,
+     "veto_reasons": [],
+     "checks": [
+      {
+       "name": "equity_positive",
+       "passed": true,
+       "detail": "equity=10000.00"
+      },
+      {
+       "name": "daily_loss_stop",
+       "passed": true,
+       "detail": "daily_loss_pct=0.00% limit=3.00%"
+      },
+      {
+       "name": "spread_filter",
+       "passed": true,
+       "detail": "spread=0.0pts limit=350.0pts"
+      },
+      {
+       "name": "max_positions",
+       "passed": true,
+       "detail": "open=0 limit=2"
+      },
+      {
+       "name": "max_daily_trades",
+       "passed": true,
+       "detail": "trades_today=0 limit=10"
+      }
+     ],
+     "caps_applied": [],
+     "rr": 0.0,
+     "risk_amount": 0.0,
+     "effective_risk_pct": 0.0,
+     "llm_veto": false,
+     "llm_reasons": [],
+     "llm_notes": "Đề xuất WAIT hợp lý: hội đồng nghiêng trung tính (bear 0.44 < 0.45, neutral 0.56), độ tin cậy 0.35 < 0.55 và bất định 0.62 > 0.60, ADX yếu, giá quanh EMA200; không có lệnh nên không cần phủ quyết."
+    },
+    "fcc": {
+     "healthy": true,
+     "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+     "latency_ms": 58597,
+     "degraded": false,
+     "error": null
+    },
+    "auto_cycle": true,
+    "market_source": null,
+    "is_demo_data": null,
+    "execution": {
+     "auto": true,
+     "opened": false,
+     "closed": [],
+     "note": "WAIT — không có hành động PAPER"
+    },
+    "outcome": null
+   },
+   {
+    "ts": "2026-12-24T08:30:52+00:00",
+    "id": "dec_1798101052752_1c3182",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "created_at": "2026-12-24T08:30:52+00:00",
+    "action": "WAIT",
+    "side": "NONE",
+    "entry": 0.0,
+    "sl": 0.0,
+    "tp": 0.0,
+    "lot": 0.0,
+    "risk_pct": 0.0,
+    "confidence": 0.35,
+    "uncertainty": 0.6,
+    "regime": "RANGE",
+    "abstain": true,
+    "veto": false,
+    "veto_reasons": [],
+    "rationale": "Hội đồng đồng thuận NEUTRAL 100% (bull 0, bear 0); ADX 16.4 yếu, RSI 48.3 trung tính, MACD hist -1.17 mâu thuẫn momentum, giá kẹt giữa EMA20 3601.7 và EMA50 3597.4, thanh khoản mỏng — không đủ lợi thế để vào lệnh.",
+    "summary_vi": "WAIT — Hội đồng đồng thuận NEUTRAL 100% (bull 0, bear 0); ADX 16.4 yếu, RSI 48.3 trung tính, MACD hist -1.17 mâu thuẫ",
+    "latency_ms": 67046,
+    "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+    "bar_time": 1798100700,
+    "proposed": {
+     "action": "WAIT",
+     "entry": 0.0,
+     "sl": 0.0,
+     "tp": 0.0
+    },
+    "votes": {
+     "bull": 0.0,
+     "bear": 0.0,
+     "neutral": 1.0,
+     "bull_count": 0,
+     "bear_count": 0,
+     "neutral_count": 3
+    },
+    "agents": [
+     {
+      "role": "structure",
+      "title": "Xu hướng / Cấu trúc",
+      "stance": "NEUTRAL",
+      "confidence": 0.42,
+      "uncertainty": 0.58,
+      "rationale": "Giá 3600 trên EMA50 3597.4 và EMA200 3583.7 nhưng dưới EMA20 3601.7; ADX 16.4 yếu, BOS NONE, range_pos 0.344, RSI 48.3 nên cấu trúc nhiễu, thiên range.",
+      "key_factors": [
+       "Giá trên EMA50/EMA200 nhưng dưới EMA20 với slope -1.5664",
+       "ADX 16.376 thấp, BOS NONE, trend RANGE",
+       "range_pos 0.344 trong biên 3592.8-3613.8, RSI 48.319 trung tính"
+      ],
+      "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "latency_ms": 9343,
+      "ok": true,
+      "error": null
+     },
+     {
+      "role": "momentum",
+      "title": "Động lượng / Biến động",
+      "stance": "NEUTRAL",
+      "confidence": 0.35,
+      "uncertainty": 0.72,
+      "rationale": "ADX14=16.38 (<18), trend RANGE; RSI14=48.32 trung tính, MACD hist=-1.17 mâu thuẫn momentum5=+0.047% và momentum10=-0.252%; vol_ratio=0.748 yếu, range_pos=0.344.",
+      "key_factors": [
+       "ADX14=16.38 <18, trend=RANGE: chưa có xu hướng rõ",
+       "RSI14=48.32 trung tính; MACD hist=-1.17 mâu thuẫn momentum5=+0.047% và momentum10=-0.252%",
+       "vol_ratio=0.748 (<1.5) thiếu xác nhận dòng tiền; BB width 0.490%, realized vol 0.093%",
+       "ATR14 0.191% chưa nở rộng; range_pos=0.344, giá ở giữa biên độ"
+      ],
+      "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "latency_ms": 50993,
+      "ok": true,
+      "error": null
+     },
+     {
+      "role": "context",
+      "title": "Bối cảnh / Tin tức",
+      "stance": "NEUTRAL",
+      "confidence": 0.44,
+      "uncertainty": 0.55,
+      "rationale": "Không có tin tức; sáng London đêm Giáng sinh, thanh khoản mỏng. Trend RANGE, ADX yếu, giá kẹt giữa EMA20/50, RSI trung tính, volume thấp — không đủ lợi thế, nên đứng ngoài.",
+      "key_factors": [
+       "Không có tin tức, không có bài học quá khứ để dựa vào",
+       "Phiên London sáng ngày 24/12 (đêm Giáng sinh): thanh khoản có thể mỏng, spread dễ giãn về cuối phiên",
+       "ADX14=16.4 và trend=RANGE: xung lượng yếu, chưa có BOS",
+       "Giá 3600 kẹt giữa EMA20 (3601.7) và EMA50 (3597.4), RSI 48.3 trung tính",
+       "MACD hist -1.17 và slope EMA20 âm: hơi nghiêng bear nhưng chưa xác nhận"
+      ],
+      "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "latency_ms": 46057,
+      "ok": true,
+      "error": null
+     }
+    ],
+    "risk": {
+     "approved": true,
+     "veto": false,
+     "veto_reasons": [],
+     "checks": [
+      {
+       "name": "equity_positive",
+       "passed": true,
+       "detail": "equity=10000.00"
+      },
+      {
+       "name": "daily_loss_stop",
+       "passed": true,
+       "detail": "daily_loss_pct=0.00% limit=3.00%"
+      },
+      {
+       "name": "spread_filter",
+       "passed": true,
+       "detail": "spread=0.0pts limit=350.0pts"
+      },
+      {
+       "name": "max_positions",
+       "passed": true,
+       "detail": "open=0 limit=2"
+      },
+      {
+       "name": "max_daily_trades",
+       "passed": true,
+       "detail": "trades_today=0 limit=10"
+      }
+     ],
+     "caps_applied": [],
+     "rr": 0.0,
+     "risk_amount": 0.0,
+     "effective_risk_pct": 0.0,
+     "llm_veto": false,
+     "llm_reasons": [],
+     "llm_notes": "Đề xuất WAIT, không có lệnh vào; confidence 0.35 dưới ngưỡng 0.55, hội đồng neutral 100%, RANGE/ADX yếu — phù hợp để đứng ngoài. Không có rủi ro cần veto."
+    },
+    "fcc": {
+     "healthy": true,
+     "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+     "latency_ms": 67046,
+     "degraded": false,
+     "error": null
+    },
+    "auto_cycle": true,
+    "market_source": null,
+    "is_demo_data": null,
+    "execution": {
+     "auto": true,
+     "opened": false,
+     "closed": [],
+     "note": "WAIT — không có hành động PAPER"
+    },
+    "outcome": null
+   },
+   {
+    "ts": "2026-12-23T18:58:46+00:00",
+    "id": "dec_1798052326471_12f2cc",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "action": "WAIT",
+    "side": "NONE",
+    "entry": 0.0,
+    "sl": 0.0,
+    "tp": 0.0,
+    "lot": 0.0,
+    "risk_pct": 0.0,
+    "confidence": 0.45,
+    "uncertainty": 0.55,
+    "regime": "TREND_UP",
+    "abstain": true,
+    "veto": false,
+    "veto_reasons": [],
+    "rationale": "Bull chỉ 0.39 < 0.45, neutral 0.61; MACD hist -0.60, vol_ratio 0.59, BOS NONE; RSI 63.7, ADX 31.5, ATR 3.49, spread 200, cuối phiên. Trend tăng nhưng thiếu xác nhận → đứng ngoài.",
+    "latency_ms": 75568,
+    "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+    "bar_time": 1798051800
+   },
+   {
+    "ts": "2026-12-23T18:57:10+00:00",
+    "id": "dec_1798052230887_78e259",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "action": "WAIT",
+    "side": "NONE",
+    "entry": 0.0,
+    "sl": 0.0,
+    "tp": 0.0,
+    "lot": 0.0,
+    "risk_pct": 0.0,
+    "confidence": 0.0,
+    "uncertainty": 1.0,
+    "regime": "TREND_UP",
+    "abstain": true,
+    "veto": true,
+    "veto_reasons": [
+     "Execution Trader không phản hồi hợp lệ — fallback WAIT"
+    ],
+    "rationale": "Execution Trader không phản hồi hợp lệ — fallback WAIT",
+    "latency_ms": 70497,
+    "model_used": "",
+    "bar_time": null
+   },
+   {
+    "ts": "2026-12-23T18:55:47+00:00",
+    "id": "dec_1798052147979_895ffb",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "action": "WAIT",
+    "side": "NONE",
+    "entry": 0.0,
+    "sl": 0.0,
+    "tp": 0.0,
+    "lot": 0.0,
+    "risk_pct": 0.0,
+    "confidence": 0.0,
+    "uncertainty": 1.0,
+    "regime": "TREND_UP",
+    "abstain": true,
+    "veto": true,
+    "veto_reasons": [
+     "Toàn bộ analyst lỗi — fallback WAIT"
+    ],
+    "rationale": "Toàn bộ analyst lỗi — fallback WAIT",
+    "latency_ms": 24020,
+    "model_used": "",
+    "bar_time": null
+   },
+   {
+    "ts": "2026-12-23T18:55:01+00:00",
+    "id": "dec_1798052101496_4d74ce",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "action": "WAIT",
+    "side": "NONE",
+    "entry": 0.0,
+    "sl": 0.0,
+    "tp": 0.0,
+    "lot": 0.0,
+    "risk_pct": 0.0,
+    "confidence": 0.0,
+    "uncertainty": 1.0,
+    "regime": "TREND_UP",
+    "abstain": true,
+    "veto": true,
+    "veto_reasons": [
+     "Execution Trader không phản hồi hợp lệ — fallback WAIT"
+    ],
+    "rationale": "Execution Trader không phản hồi hợp lệ — fallback WAIT",
+    "latency_ms": 15192,
+    "model_used": "",
+    "bar_time": null
+   },
+   {
+    "ts": "2026-12-23T18:53:56+00:00",
+    "id": "dec_1798052036912_b518ab",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "action": "WAIT",
+    "side": "NONE",
+    "entry": 0.0,
+    "sl": 0.0,
+    "tp": 0.0,
+    "lot": 0.0,
+    "risk_pct": 0.0,
+    "confidence": 0.0,
+    "uncertainty": 1.0,
+    "regime": "TREND_UP",
+    "abstain": true,
+    "veto": true,
+    "veto_reasons": [
+     "Execution Trader không phản hồi hợp lệ — fallback WAIT"
+    ],
+    "rationale": "Execution Trader không phản hồi hợp lệ — fallback WAIT",
+    "latency_ms": 68076,
+    "model_used": "",
+    "bar_time": null
+   }
+  ],
+  "history_limit": 50,
+  "auto_cycle": {
+   "enabled": false,
+   "interval_sec": 30,
+   "symbols": [
+    "XAUUSDc"
+   ],
+   "effective_symbols": [
+    "XAUUSDc"
+   ],
+   "auto_execute": true,
+   "next_cycle_at": null,
+   "next_cycle_at_iso": null,
+   "remaining_sec": null,
+   "last_cycle_at": 1798101052.9745398,
+   "last_cycle_at_iso": "2026-12-24T08:30:52+00:00",
+   "last_cycle_symbols": [],
+   "consecutive_failures": 0,
+   "cooldown_until": null,
+   "cooldown_remaining_sec": 0,
+   "backing_off": false,
+   "last_error": null,
+   "evolution": null,
+   "min_interval_sec": 30,
+   "max_interval_sec": 600
+  },
+  "fcc": {
+   "healthy": true,
+   "latency_ms": 3,
+   "error": null,
+   "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free"
+  },
+  "pending_jobs": 0,
+  "models": {
+   "analyst": [
+    "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+    "anthropic/opencode_zen/flint-v1.1-free",
+    "anthropic/kilo/kilo-auto/free",
+    "anthropic/opencode_zen/nemotron-3.5-lightning-free"
+   ],
+   "judge": [
+    "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+    "anthropic/opencode_zen/flint-v1.1-free",
+    "anthropic/kilo/kilo-auto/free",
+    "anthropic/opencode_zen/nemotron-3.5-lightning-free"
+   ],
+   "risk": [
+    "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+    "anthropic/opencode_zen/flint-v1.1-free",
+    "anthropic/kilo/kilo-auto/free"
+   ]
+  },
+  "activity": [
+   {
+    "ts": "2026-12-24T09:39:53+00:00",
+    "time": "16:39:53",
+    "level": "info",
+    "text": "AGI đã trả lời câu hỏi về XAUUSDc: **Nhận định:** WAIT — không có tín hiệu đủ chuẩn để vào lệnh paper lúc này. Giá đang nằm ngay trong vùng supply 3653.086",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-24T09:39:38+00:00",
+    "time": "16:39:38",
+    "level": "info",
+    "text": "Hỏi AGI (XAUUSDc M5): Hỏi nhanh lần 2?",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-24T09:39:37+00:00",
+    "time": "16:39:37",
+    "level": "info",
+    "text": "AGI đã trả lời câu hỏi về XAUUSDc: **Nhận định:** XAUUSDc đang trong trạng thái **giằng co/chuyển tiếp** — xu hướng khung lớn được hệ thống gắn nhãn `TREND",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-24T09:39:20+00:00",
+    "time": "16:39:20",
+    "level": "info",
+    "text": "Hỏi AGI (XAUUSDc M5): Phân tích XAUUSDc bây giờ: cấu trúc, xu hướng và rủi ro chính?",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-24T08:31:51+00:00",
+    "time": "15:31:51",
+    "level": "info",
+    "text": "Hội đồng xong XAUUSDc M5: WAIT — Phe giảm 0.4429 dưới ngưỡng 0.45, neutral 0.5571; ADX 14.98 yếu, MACD hist -0.57, RSI 45.99 trung tính, giá qu · AUTO: WAIT — không có hành động PAPER",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-24T08:31:51+00:00",
+    "time": "15:31:51",
+    "level": "info",
+    "text": "HỘI ĐỒNG XAUUSDc M5: WAIT — Phe giảm 0.4429 dưới ngưỡng 0.45, neutral 0.5571; ADX 14.98 yếu, MACD hist -0.57, RSI 45.99 trung tính, giá qu",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-24T08:31:34+00:00",
+    "time": "15:31:34",
+    "level": "info",
+    "text": "Cấu hình auto-cycle: TẮT mỗi 30s",
+    "symbol": ""
+   },
+   {
+    "ts": "2026-12-24T08:30:52+00:00",
+    "time": "15:30:52",
+    "level": "info",
+    "text": "Bắt đầu chạy hội đồng AGI XAUUSDc M5 (AUTO)",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-24T08:30:52+00:00",
+    "time": "15:30:52",
+    "level": "info",
+    "text": "Hội đồng xong XAUUSDc M5: WAIT — Hội đồng đồng thuận NEUTRAL 100% (bull 0, bear 0); ADX 16.4 yếu, RSI 48.3 trung tính, MACD hist -1.17 mâu thuẫ · AUTO: WAIT — không có hành động PAPER",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-24T08:30:52+00:00",
+    "time": "15:30:52",
+    "level": "info",
+    "text": "HỘI ĐỒNG XAUUSDc M5: WAIT — Hội đồng đồng thuận NEUTRAL 100% (bull 0, bear 0); ADX 16.4 yếu, RSI 48.3 trung tính, MACD hist -1.17 mâu thuẫ",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-24T08:29:45+00:00",
+    "time": "15:29:45",
+    "level": "info",
+    "text": "Bắt đầu chạy hội đồng AGI XAUUSDc M5 (AUTO)",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-24T08:29:15+00:00",
+    "time": "15:29:15",
+    "level": "info",
+    "text": "Cấu hình auto-cycle: BẬT mỗi 30s",
+    "symbol": ""
+   },
+   {
+    "ts": "2026-12-23T18:58:46+00:00",
+    "time": "01:58:46",
+    "level": "info",
+    "text": "Hội đồng xong XAUUSDc M5: WAIT — Bull chỉ 0.39 < 0.45, neutral 0.61; MACD hist -0.60, vol_ratio 0.59, BOS NONE; RSI 63.7, ADX 31.5, ATR 3.49, s",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-23T18:58:46+00:00",
+    "time": "01:58:46",
+    "level": "info",
+    "text": "HỘI ĐỒNG XAUUSDc M5: WAIT — Bull chỉ 0.39 < 0.45, neutral 0.61; MACD hist -0.60, vol_ratio 0.59, BOS NONE; RSI 63.7, ADX 31.5, ATR 3.49, s",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-23T18:57:30+00:00",
+    "time": "01:57:30",
+    "level": "info",
+    "text": "Bắt đầu chạy hội đồng AGI XAUUSDc M5",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-23T18:57:10+00:00",
+    "time": "01:57:10",
+    "level": "info",
+    "text": "Hội đồng xong XAUUSDc M5: WAIT — Execution Trader không phản hồi hợp lệ — fallback WAIT",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-23T18:57:10+00:00",
+    "time": "01:57:10",
+    "level": "warn",
+    "text": "Execution Trader lỗi (TimeoutError: timed out) — WAIT XAUUSDc M5",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-23T18:56:00+00:00",
+    "time": "01:56:00",
+    "level": "info",
+    "text": "Bắt đầu chạy hội đồng AGI XAUUSDc M5",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-23T18:55:47+00:00",
+    "time": "01:55:47",
+    "level": "info",
+    "text": "Hội đồng xong XAUUSDc M5: WAIT — Toàn bộ analyst lỗi — fallback WAIT",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-23T18:55:47+00:00",
+    "time": "01:55:47",
+    "level": "error",
+    "text": "Hội đồng lỗi toàn bộ — fallback WAIT XAUUSDc M5",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-23T18:55:23+00:00",
+    "time": "01:55:23",
+    "level": "info",
+    "text": "Bắt đầu chạy hội đồng AGI XAUUSDc M5",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-23T18:55:01+00:00",
+    "time": "01:55:01",
+    "level": "info",
+    "text": "Hội đồng xong XAUUSDc M5: WAIT — Execution Trader không phản hồi hợp lệ — fallback WAIT",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-23T18:55:01+00:00",
+    "time": "01:55:01",
+    "level": "warn",
+    "text": "Execution Trader lỗi (circuit_open) — WAIT XAUUSDc M5",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-23T18:54:46+00:00",
+    "time": "01:54:46",
+    "level": "info",
+    "text": "Bắt đầu chạy hội đồng AGI XAUUSDc M5",
+    "symbol": "XAUUSDc"
+   },
+   {
+    "ts": "2026-12-23T18:53:56+00:00",
+    "time": "01:53:56",
+    "level": "info",
+    "text": "Hội đồng xong XAUUSDc M5: WAIT — Execution Trader không phản hồi hợp lệ — fallback WAIT",
+    "symbol": "XAUUSDc"
+   }
+  ]
+ },
+ "journal": {
+  "paper_trades": [],
+  "memory_outcomes": [],
+  "memory_lessons": [],
+  "lessons": [
+   {
+    "ts": "2026-12-22T19:44:04+00:00",
+    "symbol": "XAUUSDc",
+    "side": "SELL",
+    "playbook": "TREND_PULLBACK",
+    "pnl_usc": -32.0,
+    "lesson": "Never sell into a fresh swept-low reclaim; wait for CHoCH / regime flip before shorting.",
+    "root_cause": "Counter-sweep SELL right after a swept-low bullish rejection; liquidity reversal ran the stop.",
+    "source": "dca-bot/agi_memory.jsonl"
+   },
+   {
+    "ts": "2026-12-22T19:07:31+00:00",
+    "symbol": "XAUUSDc",
+    "side": "SELL",
+    "playbook": "TREND_PULLBACK",
+    "pnl_usc": -32.0,
+    "lesson": "Require stronger playbook quality and ML p_win before repeating TREND_PULLBACK SELL in CHOP.",
+    "root_cause": "TREND_PULLBACK SELL stopped out in CHOP; momentum did not resume in the intended direction.",
+    "source": "dca-bot/agi_memory.jsonl"
+   },
+   {
+    "ts": "2026-12-22T14:51:16+00:00",
+    "symbol": "BTCUSDc",
+    "side": "SELL",
+    "playbook": "TREND_PULLBACK",
+    "pnl_usc": -28.6,
+    "lesson": "Never sell into a fresh swept-low reclaim; wait for CHoCH / regime flip before shorting.",
+    "root_cause": "Counter-sweep SELL right after a swept-low bullish rejection; liquidity reversal ran the stop.",
+    "source": "dca-bot/agi_memory.jsonl"
+   },
+   {
+    "ts": "2026-12-22T14:30:45+00:00",
+    "symbol": "BTCUSDc",
+    "side": "SELL",
+    "playbook": "TREND_PULLBACK",
+    "pnl_usc": -28.78,
+    "lesson": "Never sell into a fresh swept-low reclaim; wait for CHoCH / regime flip before shorting.",
+    "root_cause": "Counter-sweep SELL right after a swept-low bullish rejection; liquidity reversal ran the stop.",
+    "source": "dca-bot/agi_memory.jsonl"
+   },
+   {
+    "ts": "2026-12-22T14:15:10+00:00",
+    "symbol": "BTCUSDc",
+    "side": "SELL",
+    "playbook": "TREND_PULLBACK",
+    "pnl_usc": -24.63,
+    "lesson": "Never sell into a fresh swept-low reclaim; wait for CHoCH / regime flip before shorting.",
+    "root_cause": "Counter-sweep SELL right after a swept-low bullish rejection; liquidity reversal ran the stop.",
+    "source": "dca-bot/agi_memory.jsonl"
+   },
+   {
+    "ts": "2026-12-22T12:46:04+00:00",
+    "symbol": "BTCUSDc",
+    "side": "BUY",
+    "playbook": "VOL_BREAKOUT",
+    "pnl_usc": -34.9,
+    "lesson": "Never buy into a fresh swept-high rejection; wait for a bullish CHoCH before buying.",
+    "root_cause": "Counter-sweep BUY right after a swept-high bearish rejection; liquidity reversal ran the stop.",
+    "source": "dca-bot/agi_memory.jsonl"
+   },
+   {
+    "ts": "2026-12-22T12:44:29+00:00",
+    "symbol": "XAUUSDc",
+    "side": "SELL",
+    "playbook": "DISCRETIONARY",
+    "pnl_usc": 62.3,
+    "lesson": "Favor DISCRETIONARY SELL when momentum expansion and HTF bias agree.",
+    "root_cause": "Strong momentum (-1.58 ATR) with aligned structure carried the SELL trade to target.",
+    "source": "dca-bot/agi_memory.jsonl"
+   },
+   {
+    "ts": "2026-12-22T12:40:02+00:00",
+    "symbol": "XAUUSDc",
+    "side": "SELL",
+    "playbook": "DISCRETIONARY",
+    "pnl_usc": 51.6,
+    "lesson": "Keep DISCRETIONARY SELL active in VOL_SQUEEZE when ML and council confidence agree.",
+    "root_cause": "DISCRETIONARY SELL won in VOL_SQUEEZE; structure and bias stayed aligned through the hold.",
+    "source": "dca-bot/agi_memory.jsonl"
+   },
+   {
+    "ts": "2026-12-22T11:58:45+00:00",
+    "symbol": "BTCUSDc",
+    "side": "BUY",
+    "playbook": "VOL_BREAKOUT",
+    "pnl_usc": -34.84,
+    "lesson": "Never buy into a fresh swept-high rejection; wait for a bullish CHoCH before buying.",
+    "root_cause": "Counter-sweep BUY right after a swept-high bearish rejection; liquidity reversal ran the stop.",
+    "source": "dca-bot/agi_memory.jsonl"
+   },
+   {
+    "ts": "2026-12-22T11:56:46+00:00",
+    "symbol": "BTCUSDc",
+    "side": "BUY",
+    "playbook": "TREND_PULLBACK",
+    "pnl_usc": -28.13,
+    "lesson": "Require stronger playbook quality and ML p_win before repeating TREND_PULLBACK BUY in TREND_UP.",
+    "root_cause": "TREND_PULLBACK BUY stopped out in TREND_UP; momentum did not resume in the intended direction.",
+    "source": "dca-bot/agi_memory.jsonl"
+   }
+  ],
+  "stats": {
+   "decisions": 7,
+   "outcomes": 0,
+   "wins": 0,
+   "losses": 0,
+   "winrate": 0.0,
+   "total_pnl_r": 0,
+   "streak": 0
+  },
+  "paper_stats": {
+   "wins": 0,
+   "losses": 0,
+   "winrate": 0.0,
+   "total_pnl": 0,
+   "total_pnl_r": 0,
+   "streak": 0
+  },
+  "dca_memory_count": 34,
+  "dca_council_feed_lines": 353
+ },
+ "systems": {
+  "dca_bot": {
+   "dir": "C:\\Users\\khoa phan\\orca\\dca-bot",
+   "available": true,
+   "symbols": {
+    "XAUUSDc": {
+     "lane": "xau_scalper",
+     "telemetry_present": true,
+     "state_present": true,
+     "fresh": true,
+     "age_sec": 0,
+     "ts": "2026-12-25T03:35:22.681949+00:00",
+     "version": "v11-agi",
+     "equity": 532.8,
+     "effective_lot": 0.02,
+     "open_slots": 0,
+     "pending_slots": 0,
+     "entry_block": null,
+     "lane_realized_today": 0.0,
+     "lane_floating": 0.0,
+     "signal": {
+      "side": null,
+      "reason": "council VETO: deterministic fallback VETO: ML p_win 0.389 < 0.500",
+      "m5_close": 3638.63,
+      "atr14": 2.9092857142857156,
+      "ema20": 3634.365980195747,
+      "ema50": 3635.5791946145278,
+      "mom_atr": 2.162042720353534,
+      "m15_close": 3638.417,
+      "m15_ema200": 3624.432192398669
+     },
+     "regime": "SWEEP_REVERSAL_DOWN",
+     "htf_bias": "BULL",
+     "council": {
+      "judge_decision": "VETO",
+      "side": "SELL",
+      "confidence": 0.0,
+      "model_used": "deterministic_fallback",
+      "judge_rationale": "deterministic fallback VETO: ML p_win 0.389 < 0.500",
+      "fallback": true,
+      "ts": "2026-12-24T18:40:39.370413+00:00",
+      "regime": "SWEEP_REVERSAL_DOWN"
+     },
+     "ml": {
+      "p_win_long": 0.5615,
+      "p_win_short": 0.3885,
+      "edge": 0.173,
+      "model_loaded": true
+     },
+     "state": {
+      "date": "2026-12-25",
+      "trades": 0,
+      "realized": 0.0,
+      "day_peak_realized": 0.0,
+      "blocked_until": 0.0
+     }
+    },
+    "BTCUSDc": {
+     "lane": "btc_scalper",
+     "telemetry_present": true,
+     "state_present": true,
+     "fresh": true,
+     "age_sec": 1,
+     "ts": "2026-12-25T03:35:21.685243+00:00",
+     "version": "v11-agi",
+     "equity": 532.8,
+     "effective_lot": 0.02,
+     "open_slots": 0,
+     "pending_slots": 0,
+     "entry_block": null,
+     "lane_realized_today": 0.0,
+     "lane_floating": 0.0,
+     "signal": {
+      "side": null,
+      "reason": "council VETO: No playbook candidate (PLAYBOOK_CANDIDATE NONE) forces VETO; CHOP regime, sub-0.50 p_win_long 0.4459, and price under EMA20/EMA50 confirm no",
+      "m5_close": 49218.54,
+      "atr14": 114.50928571428449,
+      "ema20": 49334.155859305014,
+      "ema50": 49277.1261779261,
+      "mom_atr": -0.4291355036709432,
+      "m15_close": 49201.91,
+      "m15_ema200": 47909.09165417334
+     },
+     "regime": "CHOP",
+     "htf_bias": "BULL",
+     "council": {
+      "judge_decision": "VETO",
+      "side": "BUY",
+      "confidence": 0.22,
+      "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "judge_rationale": "No playbook candidate (PLAYBOOK_CANDIDATE NONE) forces VETO; CHOP regime, sub-0.50 p_win_long 0.4459, and price under EMA20/EMA50 confirm no valid edge.",
+      "fallback": false,
+      "ts": "2026-12-25T03:35:17.449252+00:00",
+      "regime": "CHOP"
+     },
+     "ml": {
+      "p_win_long": 0.4459,
+      "p_win_short": 0.3852,
+      "edge": 0.0607,
+      "model_loaded": true
+     },
+     "state": {
+      "date": "2026-12-25",
+      "trades": 0,
+      "realized": 0.0,
+      "day_peak_realized": 0.0,
+      "blocked_until": 0.0
+     }
+    }
+   },
+   "council_feed": {
+    "count_last_read": 10,
+    "total_lines": 353,
+    "last": {
+     "ts": "2026-12-25T03:35:17.449252+00:00",
+     "symbol": "BTCUSDc",
+     "judge_decision": "VETO",
+     "side": "BUY",
+     "confidence": 0.22,
+     "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+     "fallback": false,
+     "regime": "CHOP",
+     "judge_rationale": "No playbook candidate (PLAYBOOK_CANDIDATE NONE) forces VETO; CHOP regime, sub-0.50 p_win_long 0.4459, and price under EMA20/EMA50 confirm no valid edge."
+    }
+   },
+   "memory": {
+    "recent": [
+     {
+      "ts": "2026-12-22T19:44:04+00:00",
+      "symbol": "XAUUSDc",
+      "side": "SELL",
+      "playbook": "TREND_PULLBACK",
+      "pnl_usc": -32.0,
+      "lesson": "Never sell into a fresh swept-low reclaim; wait for CHoCH / regime flip before shorting.",
+      "root_cause": "Counter-sweep SELL right after a swept-low bullish rejection; liquidity reversal ran the stop.",
+      "source": "dca-bot/agi_memory.jsonl"
+     },
+     {
+      "ts": "2026-12-22T19:07:31+00:00",
+      "symbol": "XAUUSDc",
+      "side": "SELL",
+      "playbook": "TREND_PULLBACK",
+      "pnl_usc": -32.0,
+      "lesson": "Require stronger playbook quality and ML p_win before repeating TREND_PULLBACK SELL in CHOP.",
+      "root_cause": "TREND_PULLBACK SELL stopped out in CHOP; momentum did not resume in the intended direction.",
+      "source": "dca-bot/agi_memory.jsonl"
+     },
+     {
+      "ts": "2026-12-22T14:51:16+00:00",
+      "symbol": "BTCUSDc",
+      "side": "SELL",
+      "playbook": "TREND_PULLBACK",
+      "pnl_usc": -28.6,
+      "lesson": "Never sell into a fresh swept-low reclaim; wait for CHoCH / regime flip before shorting.",
+      "root_cause": "Counter-sweep SELL right after a swept-low bullish rejection; liquidity reversal ran the stop.",
+      "source": "dca-bot/agi_memory.jsonl"
+     },
+     {
+      "ts": "2026-12-22T14:30:45+00:00",
+      "symbol": "BTCUSDc",
+      "side": "SELL",
+      "playbook": "TREND_PULLBACK",
+      "pnl_usc": -28.78,
+      "lesson": "Never sell into a fresh swept-low reclaim; wait for CHoCH / regime flip before shorting.",
+      "root_cause": "Counter-sweep SELL right after a swept-low bullish rejection; liquidity reversal ran the stop.",
+      "source": "dca-bot/agi_memory.jsonl"
+     },
+     {
+      "ts": "2026-12-22T14:15:10+00:00",
+      "symbol": "BTCUSDc",
+      "side": "SELL",
+      "playbook": "TREND_PULLBACK",
+      "pnl_usc": -24.63,
+      "lesson": "Never sell into a fresh swept-low reclaim; wait for CHoCH / regime flip before shorting.",
+      "root_cause": "Counter-sweep SELL right after a swept-low bullish rejection; liquidity reversal ran the stop.",
+      "source": "dca-bot/agi_memory.jsonl"
+     },
+     {
+      "ts": "2026-12-22T12:46:04+00:00",
+      "symbol": "BTCUSDc",
+      "side": "BUY",
+      "playbook": "VOL_BREAKOUT",
+      "pnl_usc": -34.9,
+      "lesson": "Never buy into a fresh swept-high rejection; wait for a bullish CHoCH before buying.",
+      "root_cause": "Counter-sweep BUY right after a swept-high bearish rejection; liquidity reversal ran the stop.",
+      "source": "dca-bot/agi_memory.jsonl"
+     },
+     {
+      "ts": "2026-12-22T12:44:29+00:00",
+      "symbol": "XAUUSDc",
+      "side": "SELL",
+      "playbook": "DISCRETIONARY",
+      "pnl_usc": 62.3,
+      "lesson": "Favor DISCRETIONARY SELL when momentum expansion and HTF bias agree.",
+      "root_cause": "Strong momentum (-1.58 ATR) with aligned structure carried the SELL trade to target.",
+      "source": "dca-bot/agi_memory.jsonl"
+     },
+     {
+      "ts": "2026-12-22T12:40:02+00:00",
+      "symbol": "XAUUSDc",
+      "side": "SELL",
+      "playbook": "DISCRETIONARY",
+      "pnl_usc": 51.6,
+      "lesson": "Keep DISCRETIONARY SELL active in VOL_SQUEEZE when ML and council confidence agree.",
+      "root_cause": "DISCRETIONARY SELL won in VOL_SQUEEZE; structure and bias stayed aligned through the hold.",
+      "source": "dca-bot/agi_memory.jsonl"
+     },
+     {
+      "ts": "2026-12-22T11:58:45+00:00",
+      "symbol": "BTCUSDc",
+      "side": "BUY",
+      "playbook": "VOL_BREAKOUT",
+      "pnl_usc": -34.84,
+      "lesson": "Never buy into a fresh swept-high rejection; wait for a bullish CHoCH before buying.",
+      "root_cause": "Counter-sweep BUY right after a swept-high bearish rejection; liquidity reversal ran the stop.",
+      "source": "dca-bot/agi_memory.jsonl"
+     },
+     {
+      "ts": "2026-12-22T11:56:46+00:00",
+      "symbol": "BTCUSDc",
+      "side": "BUY",
+      "playbook": "TREND_PULLBACK",
+      "pnl_usc": -28.13,
+      "lesson": "Require stronger playbook quality and ML p_win before repeating TREND_PULLBACK BUY in TREND_UP.",
+      "root_cause": "TREND_PULLBACK BUY stopped out in TREND_UP; momentum did not resume in the intended direction.",
+      "source": "dca-bot/agi_memory.jsonl"
+     }
+    ],
+    "count_last_read": 10,
+    "count": 34
+   },
+   "logs": {
+    "xau": {
+     "file": "xau_scalper.log",
+     "size": 3093318,
+     "age_sec": 41,
+     "tail": [
+      "2026-12-25 10:14:37 [INFO] heartbeat | flat | flat/no signal",
+      "2026-12-25 10:19:39 [INFO] heartbeat | flat | flat/no signal",
+      "2026-12-25 10:24:40 [INFO] heartbeat | flat | flat/no signal",
+      "2026-12-25 10:29:41 [INFO] heartbeat | flat | flat/no signal",
+      "2026-12-25 10:34:41 [INFO] heartbeat | flat | flat/no signal"
+     ]
+    },
+    "btc": {
+     "file": "btc_scalper.log",
+     "size": 3377551,
+     "age_sec": 22,
+     "tail": [
+      "2026-12-25 10:24:59 [INFO] council VETO BUY conf=0.35 lotx=0.50 model=anthropic/opencode_zen/deepseek-v4.1-flash-free | Candidate BUY is overridden by rule: ML p_win_long 0.4394 < 0.50. Sweep-reclaim and HTF bull bias are valid but not enou",
+      "2026-12-25 10:29:48 [INFO] heartbeat | flat | flat/no signal",
+      "2026-12-25 10:30:00 [INFO] council VETO BUY conf=0.35 lotx=0.50 model=anthropic/opencode_zen/deepseek-v4.1-flash-free | Candidate BUY is overridden by rule: ML p_win_long 0.4394 < 0.50. Sweep-reclaim and HTF bull bias are valid but not enou",
+      "2026-12-25 10:34:49 [INFO] heartbeat | flat | flat/no signal",
+      "2026-12-25 10:34:59 [INFO] council VETO BUY conf=0.35 lotx=0.50 model=anthropic/opencode_zen/deepseek-v4.1-flash-free | Candidate BUY is overridden by rule: ML p_win_long 0.4394 < 0.50. Sweep-reclaim and HTF bull bias are valid but not enou"
+     ]
+    }
+   },
+   "errors": [],
+   "council_cache_entries": 200,
+   "council_latest_by_symbol": {
+    "XAUUSDc": {
+     "ts": "2026-12-24T18:40:39.370413+00:00",
+     "judge_decision": "VETO",
+     "side": "SELL",
+     "confidence": 0.0,
+     "model_used": "deterministic_fallback",
+     "fallback": true,
+     "regime": "SWEEP_REVERSAL_DOWN",
+     "judge_rationale": "deterministic fallback VETO: ML p_win 0.389 < 0.500",
+     "bull_thesis": "Upside case limited: SELL candidate vetoed by deterministic gates.",
+     "bear_thesis": "Downside/risk case: ML p_win 0.389 < 0.500"
+    },
+    "BTCUSDc": {
+     "ts": "2026-12-25T03:35:17.449252+00:00",
+     "judge_decision": "VETO",
+     "side": "BUY",
+     "confidence": 0.22,
+     "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+     "fallback": false,
+     "regime": "CHOP",
+     "judge_rationale": "No playbook candidate (PLAYBOOK_CANDIDATE NONE) forces VETO; CHOP regime, sub-0.50 p_win_long 0.4459, and price under EMA20/EMA50 confirm no valid edge.",
+     "bull_thesis": "HTF_BIAS is BULL and price sits just under EMA20 (49334.16) with EMA50 (49277.13) below as support; M5 close 49218.54 is holding above swing_low 49167.01, and ML edge for longs is 0.0607 (p_win_long 0.4459 > p_win_short 0.3852). A reclaim o",
+     "bear_thesis": "REGIME is CHOP with Hurst 0.436, price is below both EMA20 (49334.16) and EMA50 (49277.13), and the bear FVG 49253.09-49277.13 caps upside. ADX 21.79 shows no trend; a break of swing_low 49167.01 targets lower, and p_win_long 0.4459 is belo"
+    }
+   },
+   "council_feed_lines": 353,
+   "council_feed_recent": [
+    {
+     "ts": "2026-12-25T02:15:09.137522+00:00",
+     "symbol": "BTCUSDc",
+     "judge_decision": "VETO",
+     "side": "SELL",
+     "confidence": 0.3,
+     "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+     "fallback": false,
+     "regime": "SWEEP_REVERSAL_DOWN",
+     "judge_rationale": "Candidate is SMC_SWEEP_REVERSAL SELL at 0.77 quality, but ML p_win_short=0.3715 is below the 0.50 minimum and regime is counter-sweep versus HTF_BULL; rule requires VETO despite preferred EXECUTE_MARKET."
+    },
+    {
+     "ts": "2026-12-25T02:20:06.820124+00:00",
+     "symbol": "BTCUSDc",
+     "judge_decision": "VETO",
+     "side": "SELL",
+     "confidence": 0.3,
+     "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+     "fallback": false,
+     "regime": "SWEEP_REVERSAL_DOWN",
+     "judge_rationale": "Candidate sell quality 0.77 and sweep rejection at 49572.27 are valid, but ML p_win_short 0.3813 is below the required 0.50 minimum, so the setup is vetoed."
+    },
+    {
+     "ts": "2026-12-25T02:25:06.916949+00:00",
+     "symbol": "BTCUSDc",
+     "judge_decision": "VETO",
+     "side": "SELL",
+     "confidence": 0.8,
+     "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+     "fallback": false,
+     "regime": "SWEEP_REVERSAL_DOWN",
+     "judge_rationale": "Candidate SELL quality 0.77 is overridden by ML p_win_short 0.3941 < 0.50, which mandates VETO despite the 49572.27 sweep rejection and bearish M5 close."
+    },
+    {
+     "ts": "2026-12-25T02:30:13.200842+00:00",
+     "symbol": "BTCUSDc",
+     "judge_decision": "VETO",
+     "side": "BUY",
+     "confidence": 0.2,
+     "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+     "fallback": false,
+     "regime": "TREND_UP",
+     "judge_rationale": "Rule requires VETO when ML p_win_long < 0.50: 0.367 fails decisively, edge -0.0206 is negative, and all three prior TREND_PULLBACK BUY episodes in TREND_UP were stopped out. Quality 0.8 does not override the ML gate."
+    },
+    {
+     "ts": "2026-12-25T02:35:14.434841+00:00",
+     "symbol": "BTCUSDc",
+     "judge_decision": "VETO",
+     "side": "BUY",
+     "confidence": 0.82,
+     "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+     "fallback": false,
+     "regime": "TREND_UP",
+     "judge_rationale": "VETO per rule: ML p_win_long 0.3679 < 0.50, negative edge -0.0204, and three prior TREND_PULLBACK BUY stop-outs. Setup quality and trend align but model/memory do not support entry."
+    },
+    {
+     "ts": "2026-12-25T02:40:10.312932+00:00",
+     "symbol": "BTCUSDc",
+     "judge_decision": "VETO",
+     "side": "BUY",
+     "confidence": 0.0,
+     "model_used": "deterministic_fallback",
+     "fallback": true,
+     "regime": "TREND_UP",
+     "judge_rationale": "deterministic fallback VETO: ML p_win 0.374 < 0.500"
+    },
+    {
+     "ts": "2026-12-25T02:55:12.004365+00:00",
+     "symbol": "BTCUSDc",
+     "judge_decision": "VETO",
+     "side": "BUY",
+     "confidence": 0.28,
+     "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+     "fallback": false,
+     "regime": "CHOP",
+     "judge_rationale": "PLAYBOOK_CANDIDATE=NONE forces VETO by rule. CHOP regime, Hurst 0.431, ML p_win_long 0.4209 below 0.50, and negative memory adjustment leave no qualifying long setup."
+    },
+    {
+     "ts": "2026-12-25T03:10:13.319115+00:00",
+     "symbol": "BTCUSDc",
+     "judge_decision": "VETO",
+     "side": "BUY",
+     "confidence": 0.9,
+     "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+     "fallback": false,
+     "regime": "SWEEP_REVERSAL_UP",
+     "judge_rationale": "PLAYBOOK_CANDIDATE=NONE mandates VETO. ML p_win_long 0.488 is also below 0.50, and recent losses warn against low-quality TREND_PULLBACK BUYs."
+    },
+    {
+     "ts": "2026-12-25T03:20:23.373707+00:00",
+     "symbol": "BTCUSDc",
+     "judge_decision": "VETO",
+     "side": "BUY",
+     "confidence": 0.35,
+     "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+     "fallback": false,
+     "regime": "SWEEP_REVERSAL_UP",
+     "judge_rationale": "Candidate BUY is overridden by rule: ML p_win_long 0.4394 < 0.50. Sweep-reclaim and HTF bull bias are valid but not enough to execute under current model threshold."
+    },
+    {
+     "ts": "2026-12-25T03:35:17.449252+00:00",
+     "symbol": "BTCUSDc",
+     "judge_decision": "VETO",
+     "side": "BUY",
+     "confidence": 0.22,
+     "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+     "fallback": false,
+     "regime": "CHOP",
+     "judge_rationale": "No playbook candidate (PLAYBOOK_CANDIDATE NONE) forces VETO; CHOP regime, sub-0.50 p_win_long 0.4459, and price under EMA20/EMA50 confirm no valid edge."
+    }
+   ]
+  },
+  "gold_daemon": {
+   "available": true,
+   "runtime_dir": "C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\sander",
+   "heartbeat": {
+    "status": "RUNNING_AUTONOMOUS_LIVE_100PCT",
+    "pid": 40392,
+    "execution_mode": "live_unlocked",
+    "magic_number": 20261019,
+    "last_heartbeat_utc": "2026-12-23T14:01:40.240661+00:00",
+    "age_sec": 135222,
+    "fresh": false,
+    "metrics": {
+     "cycles_completed": 170,
+     "guardian_checks_completed": 486,
+     "live_orders_placed": 2,
+     "live_positions_modified": 24,
+     "last_error": ""
+    },
+    "mt5_account": {
+     "connected": true,
+     "login": 184131385,
+     "server": "Exness-MT5Real25",
+     "currency": "USC",
+     "balance": 0.22,
+     "equity": 0.22,
+     "margin_free": 0.22,
+     "open_positions_count": 0,
+     "open_positions": []
+    },
+    "live_gold_quote": {
+     "symbol": "XAUUSDc",
+     "bid": 3575.719,
+     "ask": 3575.919,
+     "spread_points": 200.0
+    },
+    "last_cycle_summary": {
+     "timestamp_utc": "2026-12-23T14:01:24.051714+00:00",
+     "symbol": "XAUUSDc",
+     "bid": 3576.192,
+     "ask": 3576.392,
+     "spread_points": 200.0,
+     "detected_regime": "EXTREME_VOLATILITY_CAUTION",
+     "m15_rsi14": 26.71,
+     "m15_atr14": 6.796,
+     "candidate_strategy": "gold_session_breakout_v4_1",
+     "candidate_action": "SELL",
+     "candidate_confidence": 0.82,
+     "risk_approved": false,
+     "risk_venue": "BLOCKED",
+     "risk_rejected_reasons": [
+      "G10_LIVE_EQUITY_TOO_LOW: Live broker equity (0.22 USC) < minimum required (20.00)."
+     ],
+     "executed_ticket": 0
+    },
+    "last_guardian_actions": [
+     {
+      "ticket": 4724559280,
+      "direction": "SELL",
+      "volume": 0.1,
+      "magic": 0,
+      "entry_price": 3584.8,
+      "old_sl": 0.0,
+      "new_sl": 3614.016,
+      "old_tp": 0.0,
+      "new_tp": 3576.23,
+      "reason": "DISASTER_SL(3614.016)+SET_MISSING_TP(3576.230)",
+      "modified_ok": true,
+      "retcode": 10009,
+      "comment": "ok"
+     }
+    ]
+   },
+   "status_file": {
+    "timestamp_utc": "2026-12-23T11:03:27.343181+00:00",
+    "execution_mode": "live_unlocked",
+    "portfolio_risk_state": {
+     "daily_realized_pnl_usc": 0,
+     "current_effective_equity_usc": 2600.4,
+     "peak_effective_equity_usc": 2600.4,
+     "consecutive_losses": 0,
+     "open_live_positions": 2,
+     "open_shadow_positions": 0
+    }
+   },
+   "db": {
+    "available": true,
+    "path": "C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\sander\\data\\gold_trading_state.db",
+    "live_executions": [
+     {
+      "symbol": "XAUUSDc",
+      "action": "SELL",
+      "lot": 0.01,
+      "price": 3588.885,
+      "sl": 3597.517,
+      "tp": 3576.135,
+      "retcode": 10009,
+      "executed_at": "2026-12-23T13:43:21.650487+00:00"
+     },
+     {
+      "symbol": "XAUUSDc",
+      "action": "SELL",
+      "lot": 0.01,
+      "price": 3601.76,
+      "sl": 3607.427,
+      "tp": 3591.102,
+      "retcode": 10009,
+      "executed_at": "2026-12-23T12:45:34.769546+00:00"
+     },
+     {
+      "symbol": "XAUUSDc",
+      "action": "SELL",
+      "lot": 0.01,
+      "price": 3598.594,
+      "sl": 3605.513,
+      "tp": 3589.113,
+      "retcode": 10009,
+      "executed_at": "2026-12-23T12:30:35.254248+00:00"
+     }
+    ],
+    "audit_events": [
+     {
+      "created_at": "2026-12-23T14:01:24.052879+00:00",
+      "event_type": "TRADING_CYCLE",
+      "symbol": "XAUUSDc",
+      "action": "SELL",
+      "approved": false,
+      "venue": "BLOCKED",
+      "summary": "gold_session_breakout_v4_1 | lot=0.0"
+     },
+     {
+      "created_at": "2026-12-23T14:00:57.854376+00:00",
+      "event_type": "TRADING_CYCLE",
+      "symbol": "XAUUSDc",
+      "action": "SELL",
+      "approved": false,
+      "venue": "BLOCKED",
+      "summary": "gold_session_breakout_v4_1 | lot=0.0"
+     },
+     {
+      "created_at": "2026-12-23T14:00:44.245565+00:00",
+      "event_type": "TRADING_CYCLE",
+      "symbol": "XAUUSDc",
+      "action": "SELL",
+      "approved": false,
+      "venue": "BLOCKED",
+      "summary": "gold_session_breakout_v4_1 | lot=0.0"
+     },
+     {
+      "created_at": "2026-12-23T14:00:04.962382+00:00",
+      "event_type": "TRADING_CYCLE",
+      "symbol": "XAUUSDc",
+      "action": "SELL",
+      "approved": false,
+      "venue": "BLOCKED",
+      "summary": "gold_session_breakout_v4_1 | lot=0.0"
+     },
+     {
+      "created_at": "2026-12-23T13:59:37.814357+00:00",
+      "event_type": "TRADING_CYCLE",
+      "symbol": "XAUUSDc",
+      "action": "SELL",
+      "approved": false,
+      "venue": "BLOCKED",
+      "summary": "gold_session_breakout_v4_1 | lot=0.0"
+     },
+     {
+      "created_at": "2026-12-23T13:59:11.596101+00:00",
+      "event_type": "TRADING_CYCLE",
+      "symbol": "XAUUSDc",
+      "action": "SELL",
+      "approved": false,
+      "venue": "BLOCKED",
+      "summary": "gold_session_breakout_v4_1 | lot=0.0"
+     },
+     {
+      "created_at": "2026-12-23T13:58:43.836561+00:00",
+      "event_type": "TRADING_CYCLE",
+      "symbol": "XAUUSDc",
+      "action": "SELL",
+      "approved": false,
+      "venue": "BLOCKED",
+      "summary": "gold_session_breakout_v4_1 | lot=0.0"
+     },
+     {
+      "created_at": "2026-12-23T13:58:29.041835+00:00",
+      "event_type": "TRADING_CYCLE",
+      "symbol": "XAUUSDc",
+      "action": "SELL",
+      "approved": false,
+      "venue": "BLOCKED",
+      "summary": "gold_session_breakout_v4_1 | lot=0.0"
+     }
+    ],
+    "error": null,
+    "shadow_open": 0
+   },
+   "errors": []
+  },
+  "services": {
+   "fcc": {
+    "name": "fcc",
+    "url": "http://127.0.0.1:8082/health",
+    "healthy": true,
+    "latency_ms": 6,
+    "error": null,
+    "detail": {
+     "status": "healthy",
+     "service": null,
+     "models": null,
+     "pending_jobs": null,
+     "fcc_healthy": null
+    },
+    "http_status": 200
+   },
+   "laya": {
+    "name": "laya",
+    "url": "http://127.0.0.1:8090/health",
+    "healthy": true,
+    "latency_ms": 4,
+    "error": null,
+    "detail": {
+     "status": "ok",
+     "service": null,
+     "models": 2,
+     "pending_jobs": null,
+     "fcc_healthy": null
+    },
+    "http_status": 200
+   },
+   "bridge": {
+    "name": "bridge",
+    "url": "http://127.0.0.1:8099/health",
+    "healthy": false,
+    "latency_ms": 1210,
+    "error": "URLError: <urlopen error timed out>",
+    "detail": null
+   }
+  },
+  "mt5": {
+   "python": "C:\\Python314\\python.exe",
+   "available": true,
+   "source": "MT5_LIVE",
+   "error": null,
+   "read_only": true,
+   "orders": [
+    {
+     "ticket": 4729662950,
+     "symbol": "XAUUSDc",
+     "side": "SELL",
+     "type": 3,
+     "volume_current": 0.5,
+     "volume_initial": 0.5,
+     "price_open": 3675.219,
+     "sl": 3676.226,
+     "tp": 0.0,
+     "time_setup": 1798098818,
+     "magic": 0,
+     "comment": ""
+    },
+    {
+     "ticket": 4729991919,
+     "symbol": "XAUUSDc",
+     "side": "SELL",
+     "type": 3,
+     "volume_current": 0.5,
+     "volume_initial": 0.5,
+     "price_open": 3668.568,
+     "sl": 3669.575,
+     "tp": 0.0,
+     "time_setup": 1798103408,
+     "magic": 0,
+     "comment": ""
+    },
+    {
+     "ticket": 4730013095,
+     "symbol": "XAUUSDc",
+     "side": "SELL",
+     "type": 3,
+     "volume_current": 0.5,
+     "volume_initial": 0.5,
+     "price_open": 3672.447,
+     "sl": 3673.454,
+     "tp": 0.0,
+     "time_setup": 1798103610,
+     "magic": 0,
+     "comment": ""
+    },
+    {
+     "ticket": 4732319948,
+     "symbol": "XAUUSDc",
+     "side": "BUY",
+     "type": 2,
+     "volume_current": 0.15,
+     "volume_initial": 0.15,
+     "price_open": 3620.335,
+     "sl": 3617.664,
+     "tp": 0.0,
+     "time_setup": 1798130542,
+     "magic": 0,
+     "comment": ""
+    },
+    {
+     "ticket": 4732326841,
+     "symbol": "XAUUSDc",
+     "side": "BUY",
+     "type": 2,
+     "volume_current": 0.15,
+     "volume_initial": 0.15,
+     "price_open": 3604.848,
+     "sl": 3602.177,
+     "tp": 0.0,
+     "time_setup": 1798130637,
+     "magic": 0,
+     "comment": ""
+    },
+    {
+     "ticket": 4732327541,
+     "symbol": "XAUUSDc",
+     "side": "BUY",
+     "type": 2,
+     "volume_current": 0.15,
+     "volume_initial": 0.15,
+     "price_open": 3578.124,
+     "sl": 3575.453,
+     "tp": 0.0,
+     "time_setup": 1798130652,
+     "magic": 0,
+     "comment": ""
+    },
+    {
+     "ticket": 4732500272,
+     "symbol": "XAUUSDc",
+     "side": "BUY",
+     "type": 2,
+     "volume_current": 0.15,
+     "volume_initial": 0.15,
+     "price_open": 3611.255,
+     "sl": 3608.584,
+     "tp": 0.0,
+     "time_setup": 1798134256,
+     "magic": 0,
+     "comment": ""
+    },
+    {
+     "ticket": 4732504443,
+     "symbol": "XAUUSDc",
+     "side": "BUY",
+     "type": 2,
+     "volume_current": 0.15,
+     "volume_initial": 0.15,
+     "price_open": 3623.915,
+     "sl": 3621.244,
+     "tp": 0.0,
+     "time_setup": 1798134343,
+     "magic": 0,
+     "comment": ""
+    },
+    {
+     "ticket": 4733144840,
+     "symbol": "BTCUSDc",
+     "side": "BUY",
+     "type": 2,
+     "volume_current": 1.0,
+     "volume_initial": 1.0,
+     "price_open": 44261.46,
+     "sl": 0.0,
+     "tp": 0.0,
+     "time_setup": 1798166792,
+     "magic": 0,
+     "comment": ""
+    }
+   ]
+  },
+  "collected_at": "2026-12-25T03:35:22+00:00",
+  "errors": []
+ },
+ "errors": []
+}

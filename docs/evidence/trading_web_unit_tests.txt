@@ -1,0 +1,33 @@
+test_demo_bars_deterministic_and_anchored (test_trading_web.AdapterTests.test_demo_bars_deterministic_and_anchored) ... ok
+test_existing_systems_missing_dir_does_not_crash (test_trading_web.AdapterTests.test_existing_systems_missing_dir_does_not_crash) ... ok
+test_existing_systems_reads_fixture_files_and_tolerates_missing (test_trading_web.AdapterTests.test_existing_systems_reads_fixture_files_and_tolerates_missing) ... ok
+test_market_fallback_chain_mt5_offline_to_feed_snapshot_then_demo (test_trading_web.AdapterTests.test_market_fallback_chain_mt5_offline_to_feed_snapshot_then_demo) ... ok
+test_real_machine_adapters_read_only_when_present (test_trading_web.AdapterTests.test_real_machine_adapters_read_only_when_present) ... ok
+test_auto_cycle_config (test_trading_web.CouncilMockTests.test_auto_cycle_config) ... ok
+test_council_mock_approved_then_paper_flow (test_trading_web.CouncilMockTests.test_council_mock_approved_then_paper_flow) ... ok
+test_manual_paper_order_validation (test_trading_web.CouncilMockTests.test_manual_paper_order_validation) ... ok
+test_paper_tp_and_sl_auto_close (test_trading_web.CouncilMockTests.test_paper_tp_and_sl_auto_close) ... ok
+test_api_health_state_candles (test_trading_web.HttpEndpointTests.test_api_health_state_candles) ... C:\Users\khoa phan\AppData\Local\Python\pythoncore-3.14-64\Lib\tempfile.py:484: ResourceWarning: Implicitly cleaning up <HTTPError 404: 'Not Found'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+ok
+test_http_council_job_and_paper_flow (test_trading_web.HttpEndpointTests.test_http_council_job_and_paper_flow) ... C:\Users\khoa phan\AppData\Local\Python\pythoncore-3.14-64\Lib\tempfile.py:484: ResourceWarning: Implicitly cleaning up <HTTPError 400: 'Bad Request'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+ok
+test_static_pages (test_trading_web.HttpEndpointTests.test_static_pages) ... ok
+test_live_fcc_council_smoke (test_trading_web.LiveSmokeTests.test_live_fcc_council_smoke) ... skipped 'live smoke disabled (set TRADING_WEB_LIVE_SMOKE=1)'
+test_market_source_live_or_labelled_fallback (test_trading_web.LiveSmokeTests.test_market_source_live_or_labelled_fallback) ... skipped 'live smoke disabled (set TRADING_WEB_LIVE_SMOKE=1)'
+test_fcc_offline_fail_closed_wait (test_trading_web.OfflineAndSafetyTests.test_fcc_offline_fail_closed_wait) ... ok
+test_live_mode_requires_double_confirm_and_stays_read_only (test_trading_web.OfflineAndSafetyTests.test_live_mode_requires_double_confirm_and_stays_read_only) ... ok
+test_state_safety_flags (test_trading_web.OfflineAndSafetyTests.test_state_safety_flags) ... ok
+test_council_veto_when_execution_opposes_majority (test_trading_web.RiskVetoMockTests.test_council_veto_when_execution_opposes_majority) ... ok
+test_deterministic_daily_loss_stop_veto (test_trading_web.RiskVetoMockTests.test_deterministic_daily_loss_stop_veto) ... ok
+test_deterministic_spread_filter_veto_direct (test_trading_web.RiskVetoMockTests.test_deterministic_spread_filter_veto_direct) ... ok
+test_candles_demo_endpoint (test_trading_web.StateAndSchemaTests.test_candles_demo_endpoint) ... ok
+test_health_schema (test_trading_web.StateAndSchemaTests.test_health_schema) ... ok
+test_state_schema (test_trading_web.StateAndSchemaTests.test_state_schema) ... ok
+test_unknown_symbol_rejected (test_trading_web.StateAndSchemaTests.test_unknown_symbol_rejected) ... ok
+
+----------------------------------------------------------------------
+Ran 24 tests in 2.677s
+
+OK (skipped=2)

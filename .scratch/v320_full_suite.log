@@ -1,0 +1,663 @@
+test_mapping (trading_web.tests.test_chart_model.ChartModelTests.test_mapping) ... ok
+test_phase7_cursor_activity_and_registry_drawables (trading_web.tests.test_chart_model.ChartModelTests.test_phase7_cursor_activity_and_registry_drawables) ... ok
+test_candles_payload_carries_aligned_series (trading_web.tests.test_chart_series.ChartSeriesTests.test_candles_payload_carries_aligned_series) ... ok
+test_series_end_at_the_scalar_values (trading_web.tests.test_chart_series.ChartSeriesTests.test_series_end_at_the_scalar_values) ... ok
+test_short_history_is_all_none (trading_web.tests.test_chart_series.ChartSeriesTests.test_short_history_is_all_none) ... ok
+test_auto_close_closes_positions_and_records_outcome (trading_web.tests.test_phase2.AutoLoopTests.test_auto_close_closes_positions_and_records_outcome) ... ok
+test_auto_config_bounds_and_persistence (trading_web.tests.test_phase2.AutoLoopTests.test_auto_config_bounds_and_persistence) ... ok
+test_auto_hold_keeps_the_position (trading_web.tests.test_phase2.AutoLoopTests.test_auto_hold_keeps_the_position) ... ok
+test_auto_tick_opens_paper_position_and_exposes_state (trading_web.tests.test_phase2.AutoLoopTests.test_auto_tick_opens_paper_position_and_exposes_state) ... ok
+test_no_overlapping_council_runs (trading_web.tests.test_phase2.AutoLoopTests.test_no_overlapping_council_runs) ... ok
+test_offline_fcc_backoff_and_cooldown (trading_web.tests.test_phase2.AutoLoopTests.test_offline_fcc_backoff_and_cooldown) ... ok
+test_persistence_restores_paper_positions_equity_verdict_and_memory (trading_web.tests.test_phase2.AutoLoopTests.test_persistence_restores_paper_positions_equity_verdict_and_memory) ... ok
+test_sl_tp_auto_close_links_decision_outcome (trading_web.tests.test_phase2.AutoLoopTests.test_sl_tp_auto_close_links_decision_outcome) ... ok
+test_evaluate_live_order_is_deterministic (trading_web.tests.test_phase2.LiveBrokerAdapterTests.test_evaluate_live_order_is_deterministic) ... ok
+test_live_audit_log_atomic_tail (trading_web.tests.test_phase2.LiveBrokerAdapterTests.test_live_audit_log_atomic_tail) ... ok
+test_live_broker_wraps_mt5_subprocess_protocol (trading_web.tests.test_phase2.LiveBrokerAdapterTests.test_live_broker_wraps_mt5_subprocess_protocol) ... ok
+test_disabled_endpoints_return_403 (trading_web.tests.test_phase2.LiveDisabledTests.test_disabled_endpoints_return_403) ... ok
+test_env_enables_live_only_when_explicit (trading_web.tests.test_phase2.LiveDisabledTests.test_env_enables_live_only_when_explicit) ... ok
+test_arm_requires_phrase_flags_and_live_mode (trading_web.tests.test_phase2.LiveEnabledTests.test_arm_requires_phrase_flags_and_live_mode) ... ok
+test_readonly_snapshot_positions_and_orders (trading_web.tests.test_phase2.LiveEnabledTests.test_readonly_snapshot_positions_and_orders) ... ok
+test_risk_gates_reject_and_mock_broker_executes (trading_web.tests.test_phase2.LiveEnabledTests.test_risk_gates_reject_and_mock_broker_executes) ... ok
+test_token_and_mode_required_for_orders (trading_web.tests.test_phase2.LiveEnabledTests.test_token_and_mode_required_for_orders) ... ok
+test_http_auto_live_gate_and_state (trading_web.tests.test_phase2.Phase2HttpTests.test_http_auto_live_gate_and_state) ... [trading-web] 30/Dec/2026 11:11:07 "POST /api/control/auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:07 "POST /api/control/auto HTTP/1.1" 400 -
+C:\Python314\Lib\tempfile.py:484: ResourceWarning: Implicitly cleaning up <HTTPError 400: 'Bad Request'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+[trading-web] 30/Dec/2026 11:11:07 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:07 "POST /api/control/live/arm HTTP/1.1" 403 -
+C:\Python314\Lib\tempfile.py:484: ResourceWarning: Implicitly cleaning up <HTTPError 403: 'Forbidden'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+[trading-web] 30/Dec/2026 11:11:07 "POST /api/control/live/order HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:07 "POST /api/control/live/close HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:07 "POST /api/control/live/close_all HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:07 "GET /api/live/status HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:07 "GET /api/live/positions HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:07 "GET /api/council/history?limit=50 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:07 "GET /api/live/audit HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:07 "GET /static/app.js HTTP/1.1" 200 -
+ok
+test_existing_systems_counts_agi_memory_and_feed_lines (trading_web.tests.test_phase2.TransparencyAndAdaptersTests.test_existing_systems_counts_agi_memory_and_feed_lines) ... ok
+test_memory_full_decision_and_outcome_link (trading_web.tests.test_phase2.TransparencyAndAdaptersTests.test_memory_full_decision_and_outcome_link) ... ok
+test_compute_performance_stats_and_symbols (trading_web.tests.test_phase3.PerformanceTests.test_compute_performance_stats_and_symbols) ... ok
+test_profit_factor_infinite_and_empty (trading_web.tests.test_phase3.PerformanceTests.test_profit_factor_infinite_and_empty) ... ok
+test_ask_endpoint_mocked_fcc_prompt_grounded_and_readonly (trading_web.tests.test_phase3.Phase3HttpTests.test_ask_endpoint_mocked_fcc_prompt_grounded_and_readonly) ... [trading-web] 30/Dec/2026 11:11:10 "GET /api/ask/history?limit=10 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:10 "POST /api/control/ask HTTP/1.1" 429 -
+C:\Python314\Lib\tempfile.py:484: ResourceWarning: Implicitly cleaning up <HTTPError 429: 'Too Many Requests'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+[trading-web] 30/Dec/2026 11:11:10 "POST /api/control/ask HTTP/1.1" 202 -
+[trading-web] 30/Dec/2026 11:11:10 "POST /api/control/ask HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:10 "POST /api/control/ask HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:10 "GET /api/ask/status?job_id=missing HTTP/1.1" 404 -
+C:\Python314\Lib\tempfile.py:484: ResourceWarning: Implicitly cleaning up <HTTPError 404: 'Not Found'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+[trading-web] 30/Dec/2026 11:11:10 "GET /api/ask/status HTTP/1.1" 400 -
+ok
+test_ask_http_202_and_fail_closed_offline (trading_web.tests.test_phase3.Phase3HttpTests.test_ask_http_202_and_fail_closed_offline) ... [trading-web] 30/Dec/2026 11:11:10 "POST /api/control/ask HTTP/1.1" 202 -
+ok
+test_journal_filters_pagination_and_csv (trading_web.tests.test_phase3.Phase3HttpTests.test_journal_filters_pagination_and_csv) ... [trading-web] 30/Dec/2026 11:11:10 "GET /api/journal?limit=2&page=1 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:10 "GET /api/journal?limit=2&page=2 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:10 "GET /api/journal?symbol=BTCUSDc HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:10 "GET /api/journal?action=WAIT HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:10 "GET /api/journal?outcome=WIN HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:10 "GET /api/journal?outcome=PENDING HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:10 "GET /api/journal?q=BTCUSDc HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:10 "GET /api/journal.csv?outcome=WIN HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:10 "GET /api/journal.csv HTTP/1.1" 200 -
+ok
+test_safety_live_disabled_and_ask_never_trades (trading_web.tests.test_phase3.Phase3HttpTests.test_safety_live_disabled_and_ask_never_trades) ... [trading-web] 30/Dec/2026 11:11:10 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:10 "POST /api/control/live/order HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:10 "POST /api/control/live/close HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:10 "POST /api/control/live/close_all HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:10 "POST /api/control/live/arm HTTP/1.1" 403 -
+ok
+test_stream_sse_once (trading_web.tests.test_phase3.Phase3HttpTests.test_stream_sse_once) ... [trading-web] 30/Dec/2026 11:11:11 "GET /api/stream?once=1&interval=0.25 HTTP/1.1" 200 -
+ok
+test_structure_watchlist_state_shape (trading_web.tests.test_phase3.Phase3HttpTests.test_structure_watchlist_state_shape) ... [trading-web] 30/Dec/2026 11:11:11 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:11 "GET /api/structure?symbol=XAUUSDc&timeframe=M5&source=demo HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:11 "GET /api/structure?symbol=NOPE&timeframe=M5 HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:11 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=120&source=demo HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:11 "GET /api/watchlist HTTP/1.1" 200 -
+ok
+test_systems_endpoint_aggregate (trading_web.tests.test_phase3.Phase3HttpTests.test_systems_endpoint_aggregate) ... [trading-web] 30/Dec/2026 11:11:12 "GET /api/systems HTTP/1.1" 200 -
+ok
+test_bos_and_choch_detection (trading_web.tests.test_phase3.StructureTests.test_bos_and_choch_detection) ... ok
+test_closed_bars_drops_forming_last (trading_web.tests.test_phase3.StructureTests.test_closed_bars_drops_forming_last) ... ok
+test_compute_structure_shape_and_no_lookahead (trading_web.tests.test_phase3.StructureTests.test_compute_structure_shape_and_no_lookahead) ... ok
+test_fractal_swings_confirmed_and_labelled (trading_web.tests.test_phase3.StructureTests.test_fractal_swings_confirmed_and_labelled) ... ok
+test_aggregate_cards_exposure_and_feeds (trading_web.tests.test_phase3.SystemsAggregateTests.test_aggregate_cards_exposure_and_feeds) ... ok
+test_missing_files_defensive (trading_web.tests.test_phase3.SystemsAggregateTests.test_missing_files_defensive) ... ok
+test_autonomous_evolution_tick_async_reflection_and_toggle (trading_web.tests.test_phase4.EvolutionAppTests.test_autonomous_evolution_tick_async_reflection_and_toggle) ... ok
+test_evolution_timer_cycle_runs_with_enough_samples (trading_web.tests.test_phase4.EvolutionAppTests.test_evolution_timer_cycle_runs_with_enough_samples) ... ok
+test_overrides_applied_to_risk_limits_and_council_verdict (trading_web.tests.test_phase4.EvolutionAppTests.test_overrides_applied_to_risk_limits_and_council_verdict) ... ok
+test_cycle_promotes_better_mutant_and_persists (trading_web.tests.test_phase4.EvolutionUnitTests.test_cycle_promotes_better_mutant_and_persists) ... ok
+test_evaluator_replay_recency_and_min_sample_guard (trading_web.tests.test_phase4.EvolutionUnitTests.test_evaluator_replay_recency_and_min_sample_guard) ... C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-x10-live\trading_web\tests\test_phase4.py:830: ResourceWarning: unclosed file <_io.TextIOWrapper name='C:\\Users\\khoa phan\\AppData\\Roaming\\orca\\acp-temp\\antigravity\\run-c0Hikh\\tw_evo_fg57ia_x\\evolution_history.jsonl' mode='r' encoding='utf-8'>
+  row = json.loads(open(hist, "r", encoding="utf-8").read().splitlines()[-1])
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_generated_mutants_respect_bounds_seeded (trading_web.tests.test_phase4.EvolutionUnitTests.test_generated_mutants_respect_bounds_seeded) ... ok
+test_genome_bounds_validation_and_overrides (trading_web.tests.test_phase4.EvolutionUnitTests.test_genome_bounds_validation_and_overrides) ... ok
+test_mutation_is_bounded_and_deterministic (trading_web.tests.test_phase4.EvolutionUnitTests.test_mutation_is_bounded_and_deterministic) ... ok
+test_pending_suggestion_promoted_only_by_evaluator (trading_web.tests.test_phase4.EvolutionUnitTests.test_pending_suggestion_promoted_only_by_evaluator) ... ok
+test_reflection_fail_closed_when_offline_or_error (trading_web.tests.test_phase4.EvolutionUnitTests.test_reflection_fail_closed_when_offline_or_error) ... ok
+test_reflection_mocked_fcc_parsing_bounds_memory_and_fail_closed (trading_web.tests.test_phase4.EvolutionUnitTests.test_reflection_mocked_fcc_parsing_bounds_memory_and_fail_closed) ... C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-x10-live\trading_web\tests\test_phase4.py:927: ResourceWarning: unclosed file <_io.TextIOWrapper name='C:\\Users\\khoa phan\\AppData\\Roaming\\orca\\acp-temp\\antigravity\\run-c0Hikh\\tw_evo_vhgifp7v\\evolution_history.jsonl' mode='r' encoding='utf-8'>
+  encoding="utf-8").read().splitlines() if l.strip()]
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_arm_disabled_returns_403_and_audits (trading_web.tests.test_phase4.LiveAutoArmTests.test_arm_disabled_returns_403_and_audits) ... ok
+test_arm_persistence_disarm_and_phrase (trading_web.tests.test_phase4.LiveAutoArmTests.test_arm_persistence_disarm_and_phrase) ... ok
+test_arm_persists_across_restart_and_expires (trading_web.tests.test_phase4.LiveAutoArmTests.test_arm_persists_across_restart_and_expires) ... ok
+test_circuit_breaker_blocks_arm_and_resets (trading_web.tests.test_phase4.LiveAutoArmTests.test_circuit_breaker_blocks_arm_and_resets) ... ok
+test_buy_opens_mock_live_order_with_own_magic_sl_tp (trading_web.tests.test_phase4.LiveAutoExecutionTests.test_buy_opens_mock_live_order_with_own_magic_sl_tp) ... ok
+test_close_only_own_magic_never_touches_other_ea (trading_web.tests.test_phase4.LiveAutoExecutionTests.test_close_only_own_magic_never_touches_other_ea) ... ok
+test_consecutive_losses_circuit_breaker_stops (trading_web.tests.test_phase4.LiveAutoExecutionTests.test_consecutive_losses_circuit_breaker_stops) ... ok
+test_daily_loss_circuit_breaker_locks_and_disarms (trading_web.tests.test_phase4.LiveAutoExecutionTests.test_daily_loss_circuit_breaker_locks_and_disarms) ... ok
+test_dedupe_blocks_duplicate_same_symbol_entry (trading_web.tests.test_phase4.LiveAutoExecutionTests.test_dedupe_blocks_duplicate_same_symbol_entry) ... ok
+test_disarm_and_expiry_stop_orders (trading_web.tests.test_phase4.LiveAutoExecutionTests.test_disarm_and_expiry_stop_orders) ... ok
+test_evaluate_live_auto_entry_and_hard_risk_cap (trading_web.tests.test_phase4.LiveAutoExecutionTests.test_evaluate_live_auto_entry_and_hard_risk_cap) ... ok
+test_fcc_offline_blocks_live_auto_order (trading_web.tests.test_phase4.LiveAutoExecutionTests.test_fcc_offline_blocks_live_auto_order) ... ok
+test_live_performance_win_and_deal_history (trading_web.tests.test_phase4.LiveAutoExecutionTests.test_live_performance_win_and_deal_history) ... ok
+test_other_magic_position_does_not_block_or_get_closed (trading_web.tests.test_phase4.LiveAutoExecutionTests.test_other_magic_position_does_not_block_or_get_closed) ... ok
+test_paper_mode_still_opens_paper_not_live (trading_web.tests.test_phase4.LiveAutoExecutionTests.test_paper_mode_still_opens_paper_not_live) ... ok
+test_retry_cooldown_prevents_tight_loop (trading_web.tests.test_phase4.LiveAutoExecutionTests.test_retry_cooldown_prevents_tight_loop) ... ok
+test_risk_veto_blocks_entry_and_audits_reasons (trading_web.tests.test_phase4.LiveAutoExecutionTests.test_risk_veto_blocks_entry_and_audits_reasons) ... ok
+test_too_many_errors_trips_circuit_breaker (trading_web.tests.test_phase4.LiveAutoExecutionTests.test_too_many_errors_trips_circuit_breaker) ... ok
+test_live_auto_and_evolution_endpoints (trading_web.tests.test_phase4.LiveAutoHttpTests.test_live_auto_and_evolution_endpoints) ... [trading-web] 30/Dec/2026 11:11:18 "GET /api/live/auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:18 "POST /api/control/live/auto/arm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:18 "GET /api/live/status HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:18 "POST /api/control/live/auto/disarm HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:18 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:18 "GET /api/evolution HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:18 "POST /api/control/evolution/cycle HTTP/1.1" 200 -
+ok
+test_council_run_projects_signal_and_plan_into_chart_registry (trading_web.tests.test_phase4_chart_interaction.Test1SignalDetectionAndSMC.test_council_run_projects_signal_and_plan_into_chart_registry) ... ok
+test_mtf_confluence_and_agent_sync_marks_zones_on_chart (trading_web.tests.test_phase4_chart_interaction.Test1SignalDetectionAndSMC.test_mtf_confluence_and_agent_sync_marks_zones_on_chart) ... ok
+test_session_liquidity_detection (trading_web.tests.test_phase4_chart_interaction.Test1SignalDetectionAndSMC.test_session_liquidity_detection) ... ok
+test_smc_detectors_fvg_ob_liquidity_sweep_and_sr (trading_web.tests.test_phase4_chart_interaction.Test1SignalDetectionAndSMC.test_smc_detectors_fvg_ob_liquidity_sweep_and_sr) ... ok
+test_auto_reconcile_mitigates_consumes_and_expires_on_new_bars (trading_web.tests.test_phase4_chart_interaction.Test2ChartManipulationAndLifecycle.test_auto_reconcile_mitigates_consumes_and_expires_on_new_bars) ... ok
+test_bearish_lifecycle_and_bounded_registry_eviction (trading_web.tests.test_phase4_chart_interaction.Test2ChartManipulationAndLifecycle.test_bearish_lifecycle_and_bounded_registry_eviction) ... ok
+test_programmatic_navigation_crud_and_dedup (trading_web.tests.test_phase4_chart_interaction.Test2ChartManipulationAndLifecycle.test_programmatic_navigation_crud_and_dedup) ... ok
+test_entry_sl_tp_position_size_rr_projection_and_modification (trading_web.tests.test_phase4_chart_interaction.Test3TradePreparationProjection.test_entry_sl_tp_position_size_rr_projection_and_modification) ... ok
+test_only_view_rejects_post_put_patch_delete_and_serves_readonly_get (trading_web.tests.test_phase4_chart_interaction.Test7OnlyViewHttpAndPersistence.test_only_view_rejects_post_put_patch_delete_and_serves_readonly_get) ... ok
+test_persistence_reload_survives_restart (trading_web.tests.test_phase4_chart_interaction.Test7OnlyViewHttpAndPersistence.test_persistence_reload_survives_restart) ... ok
+test_known_drawdown_sequence (trading_web.tests.test_phase4_followup.EvaluatorFollowupTests.test_known_drawdown_sequence) ... ok
+test_legacy_rows_are_unscored_not_zeros_and_in_reflection_prompt (trading_web.tests.test_phase4_followup.EvaluatorFollowupTests.test_legacy_rows_are_unscored_not_zeros_and_in_reflection_prompt) ... ok
+test_mixed_symbols_and_regimes_buckets_sum_to_totals (trading_web.tests.test_phase4_followup.EvaluatorFollowupTests.test_mixed_symbols_and_regimes_buckets_sum_to_totals) ... ok
+test_production_shaped_legacy_sample_expected_numbers (trading_web.tests.test_phase4_followup.EvaluatorFollowupTests.test_production_shaped_legacy_sample_expected_numbers) ... ok
+test_http_429_persists_status (trading_web.tests.test_phase4_followup.FallbackDiagnosticsTests.test_http_429_persists_status) ... ok
+test_invalid_json_reply_persists_type_message_and_raw_excerpt (trading_web.tests.test_phase4_followup.FallbackDiagnosticsTests.test_invalid_json_reply_persists_type_message_and_raw_excerpt) ... ok
+test_normal_decision_row_has_no_fallback_diag (trading_web.tests.test_phase4_followup.FallbackDiagnosticsTests.test_normal_decision_row_has_no_fallback_diag) ... ok
+test_timeout_raises_and_persists_error_type_and_message (trading_web.tests.test_phase4_followup.FallbackDiagnosticsTests.test_timeout_raises_and_persists_error_type_and_message) ... ok
+test_evolution_live_auto_panel_shows_all_block_reasons (trading_web.tests.test_phase4_followup.LiveWordingAndViewOnlyTests.test_evolution_live_auto_panel_shows_all_block_reasons) ... C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-x10-live\trading_web\tests\test_phase4_followup.py:527: ResourceWarning: unclosed file <_io.TextIOWrapper name='C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\superchart-x10-live\\trading_web\\static\\app.js' mode='r' encoding='utf-8'>
+  self.js = open(os.path.join(static, "app.js"), encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-x10-live\trading_web\tests\test_phase4_followup.py:528: ResourceWarning: unclosed file <_io.TextIOWrapper name='C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\superchart-x10-live\\trading_web\\static\\superchart.js' mode='r' encoding='utf-8'>
+  self.sc = open(os.path.join(static, "superchart.js"), encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-x10-live\trading_web\tests\test_phase4_followup.py:529: ResourceWarning: unclosed file <_io.TextIOWrapper name='C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\superchart-x10-live\\trading_web\\static\\index.html' mode='r' encoding='utf-8'>
+  self.html = open(os.path.join(static, "index.html"), encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_evolution_polish_score_sentinel_and_processed_wording (trading_web.tests.test_phase4_followup.LiveWordingAndViewOnlyTests.test_evolution_polish_score_sentinel_and_processed_wording) ... ok
+test_footer_live_state_is_rendered_from_state_never_hardcoded_off (trading_web.tests.test_phase4_followup.LiveWordingAndViewOnlyTests.test_footer_live_state_is_rendered_from_state_never_hardcoded_off) ... ok
+test_live_wording_follows_execution_enabled_and_page_is_view_only (trading_web.tests.test_phase4_followup.LiveWordingAndViewOnlyTests.test_live_wording_follows_execution_enabled_and_page_is_view_only) ... ok
+test_page_has_no_trading_control (trading_web.tests.test_phase4_followup.LiveWordingAndViewOnlyTests.test_page_has_no_trading_control)
+Superchart page is view-only: every backend call is a GET on the viewer route table (docs/PHASE6_LOOP.md §4), ... ok
+test_paper_currency_header_uses_account_currency_and_usd_equivalent (trading_web.tests.test_phase4_followup.LiveWordingAndViewOnlyTests.test_paper_currency_header_uses_account_currency_and_usd_equivalent) ... ok
+test_phase6b_activity_feed_and_ai_cursor_are_wired (trading_web.tests.test_phase4_followup.LiveWordingAndViewOnlyTests.test_phase6b_activity_feed_and_ai_cursor_are_wired)
+D4/D5: the page polls activity/control read-only and draws the AI cursor itself (not only the API). ... ok
+test_phase6b_d7_legend_and_attribution_lane (trading_web.tests.test_phase4_followup.LiveWordingAndViewOnlyTests.test_phase6b_d7_legend_and_attribution_lane)
+D7: the price-pane legend is compact (two rows of five, tight rows) and stays clear of the attribution ... C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-x10-live\trading_web\tests\test_phase4_followup.py:591: ResourceWarning: unclosed file <_io.TextIOWrapper name='C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\superchart-x10-live\\trading_web\\static\\styles.css' mode='r' encoding='utf-8'>
+  css, html, sc = (open(os.path.join(ROOT, "trading_web", "static", n), encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-x10-live\trading_web\tests\test_phase4_followup.py:591: ResourceWarning: unclosed file <_io.TextIOWrapper name='C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\superchart-x10-live\\trading_web\\static\\index.html' mode='r' encoding='utf-8'>
+  css, html, sc = (open(os.path.join(ROOT, "trading_web", "static", n), encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-x10-live\trading_web\tests\test_phase4_followup.py:591: ResourceWarning: unclosed file <_io.TextIOWrapper name='C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\superchart-x10-live\\trading_web\\static\\superchart.js' mode='r' encoding='utf-8'>
+  css, html, sc = (open(os.path.join(ROOT, "trading_web", "static", n), encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+ok
+test_live_closed_trade_writes_outcome_row_marked_live_with_features (trading_web.tests.test_phase4_followup.OutcomeFeatureFollowupTests.test_live_closed_trade_writes_outcome_row_marked_live_with_features) ... ok
+test_paper_outcome_keeps_features_after_decision_evicted (trading_web.tests.test_phase4_followup.OutcomeFeatureFollowupTests.test_paper_outcome_keeps_features_after_decision_evicted) ... ok
+test_paper_currency_fallback_config_and_cent_equivalent (trading_web.tests.test_phase4_followup.PaperCurrencyTests.test_paper_currency_fallback_config_and_cent_equivalent) ... ok
+test_paper_currency_follows_live_account_and_usd_equivalent_without_mutating_values (trading_web.tests.test_phase4_followup.PaperCurrencyTests.test_paper_currency_follows_live_account_and_usd_equivalent_without_mutating_values) ... ok
+test_evaluate_live_auto_entry_stale_data_gate (trading_web.tests.test_phase4_followup.StaleMarketFollowupTests.test_evaluate_live_auto_entry_stale_data_gate) ... ok
+test_fresh_market_behaviour_unchanged (trading_web.tests.test_phase4_followup.StaleMarketFollowupTests.test_fresh_market_behaviour_unchanged) ... ok
+test_live_auto_block_reasons_list_paper_disarmed_stale (trading_web.tests.test_phase4_followup.StaleMarketFollowupTests.test_live_auto_block_reasons_list_paper_disarmed_stale) ... ok
+test_stale_market_skips_council_no_llm_no_decision_state_flags_and_live_refuses (trading_web.tests.test_phase4_followup.StaleMarketFollowupTests.test_stale_market_skips_council_no_llm_no_decision_state_flags_and_live_refuses) ... ok
+test_sizing_across_2_3_and_5_digit_symbols_and_fallback_flagging (trading_web.tests.test_phase5_execution.DynamicSymbolSpecSizingTests.test_sizing_across_2_3_and_5_digit_symbols_and_fallback_flagging) ... ok
+test_audit_lead_3_restart_persistent_equity_curve_and_max_drawdown (trading_web.tests.test_phase5_execution.HashChainTamperAndPersistentDrawdownTests.test_audit_lead_3_restart_persistent_equity_curve_and_max_drawdown)
+Audit Lead #3 regression test: equity curve & peak-to-trough drawdown survive server restart. ... ok
+test_verify_chain_catches_edited_deleted_truncated_and_reordered_lines (trading_web.tests.test_phase5_execution.HashChainTamperAndPersistentDrawdownTests.test_verify_chain_catches_edited_deleted_truncated_and_reordered_lines) ... ok
+test_all_11_gates_pass_on_clean_order_and_return_11_gate_checks (trading_web.tests.test_phase5_execution.Independent11RiskGatesTests.test_all_11_gates_pass_on_clean_order_and_return_11_gate_checks) ... ok
+test_gate_01_risk_per_trade_and_min_rr (trading_web.tests.test_phase5_execution.Independent11RiskGatesTests.test_gate_01_risk_per_trade_and_min_rr) ... ok
+test_gate_02_max_daily_loss (trading_web.tests.test_phase5_execution.Independent11RiskGatesTests.test_gate_02_max_daily_loss) ... ok
+test_gate_03_max_drawdown_from_persistent_ledger (trading_web.tests.test_phase5_execution.Independent11RiskGatesTests.test_gate_03_max_drawdown_from_persistent_ledger) ... ok
+test_gate_04_max_open_positions (trading_web.tests.test_phase5_execution.Independent11RiskGatesTests.test_gate_04_max_open_positions) ... ok
+test_gate_05_max_exposure_volume_and_aggregate_risk (trading_web.tests.test_phase5_execution.Independent11RiskGatesTests.test_gate_05_max_exposure_volume_and_aggregate_risk) ... ok
+test_gate_06_max_spread (trading_web.tests.test_phase5_execution.Independent11RiskGatesTests.test_gate_06_max_spread) ... ok
+test_gate_07_slippage_protection (trading_web.tests.test_phase5_execution.Independent11RiskGatesTests.test_gate_07_slippage_protection) ... ok
+test_gate_08_margin_protection (trading_web.tests.test_phase5_execution.Independent11RiskGatesTests.test_gate_08_margin_protection) ... ok
+test_gate_09_duplicate_order_protection_idempotency_decision_and_same_bar (trading_web.tests.test_phase5_execution.Independent11RiskGatesTests.test_gate_09_duplicate_order_protection_idempotency_decision_and_same_bar) ... ok
+test_gate_10_emergency_stop_and_circuit_breaker (trading_web.tests.test_phase5_execution.Independent11RiskGatesTests.test_gate_10_emergency_stop_and_circuit_breaker) ... ok
+test_gate_11_broker_disconnected_market_closed_and_stale_data (trading_web.tests.test_phase5_execution.Independent11RiskGatesTests.test_gate_11_broker_disconnected_market_closed_and_stale_data) ... ok
+test_mt5_adapter_forbids_magic_0_defaults_unarmed_and_protects_foreign_tickets (trading_web.tests.test_phase5_execution.MT5ScopedAdapterAndReadOnlySmokeTests.test_mt5_adapter_forbids_magic_0_defaults_unarmed_and_protects_foreign_tickets) ... ok
+test_readonly_mt5_probe_smoke_test (trading_web.tests.test_phase5_execution.MT5ScopedAdapterAndReadOnlySmokeTests.test_readonly_mt5_probe_smoke_test)
+Strictly READ-ONLY live MT5 probe smoke test (skips cleanly if MT5 terminal unavailable). ... ok
+test_broker_rejection_handled_cleanly_never_marked_open (trading_web.tests.test_phase5_execution.Test4TradeExecutionTests.test_broker_rejection_handled_cleanly_never_marked_open) ... ok
+test_market_order_advances_only_after_broker_confirmation (trading_web.tests.test_phase5_execution.Test4TradeExecutionTests.test_market_order_advances_only_after_broker_confirmation) ... ok
+test_partial_fill_handling (trading_web.tests.test_phase5_execution.Test4TradeExecutionTests.test_partial_fill_handling) ... ok
+test_pending_order_submit_cancel_and_bar_trigger (trading_web.tests.test_phase5_execution.Test4TradeExecutionTests.test_pending_order_submit_cancel_and_bar_trigger) ... ok
+test_modify_sl_tp_chart_never_lies_before_broker_confirmation (trading_web.tests.test_phase5_execution.Test5PositionManagementTests.test_modify_sl_tp_chart_never_lies_before_broker_confirmation) ... ok
+test_partial_close_and_live_pnl_sync (trading_web.tests.test_phase5_execution.Test5PositionManagementTests.test_partial_close_and_live_pnl_sync) ... ok
+test_broker_side_sl_and_tp_reconciliation (trading_web.tests.test_phase5_execution.Test6ClosingTests.test_broker_side_sl_and_tp_reconciliation) ... ok
+test_full_close_after_partial_close_no_double_counting (trading_web.tests.test_phase5_execution.Test6ClosingTests.test_full_close_after_partial_close_no_double_counting) ... ok
+test_audit_lead_1_per_symbol_frozen_xauusdc_blocked_when_btcusdc_is_fresh (trading_web.tests.test_phase5_execution.Test8FailureRecoveryAndStalenessTests.test_audit_lead_1_per_symbol_frozen_xauusdc_blocked_when_btcusdc_is_fresh)
+Audit Lead #1 regression test: weekend fresh BTCUSDc must NEVER mask frozen XAUUSDc. ... ok
+test_broker_disconnect_enters_safe_state_and_preserves_open_positions (trading_web.tests.test_phase5_execution.Test8FailureRecoveryAndStalenessTests.test_broker_disconnect_enters_safe_state_and_preserves_open_positions) ... ok
+test_reconcile_adopts_unknown_magic_20261224_and_ignores_magic_0 (trading_web.tests.test_phase5_execution.Test8FailureRecoveryAndStalenessTests.test_reconcile_adopts_unknown_magic_20261224_and_ignores_magic_0) ... ok
+test_timeout_after_broker_accept_reconciles_without_duplicate_order (trading_web.tests.test_phase5_execution.Test8FailureRecoveryAndStalenessTests.test_timeout_after_broker_accept_reconciles_without_duplicate_order) ... ok
+test_timeout_before_accept_reconciles_absent_to_order_rejected (trading_web.tests.test_phase5_execution.Test8FailureRecoveryAndStalenessTests.test_timeout_before_accept_reconciles_absent_to_order_rejected) ... ok
+test_mandatory_section7_fields_and_strict_transitions (trading_web.tests.test_phase5_execution.TradeStateMachineAndLedgerFieldTests.test_mandatory_section7_fields_and_strict_transitions) ... ok
+test_simulated_venue_never_disguised_as_live (trading_web.tests.test_phase5_execution.TradeStateMachineAndLedgerFieldTests.test_simulated_venue_never_disguised_as_live) ... ok
+test_active_objects_stay_bounded_and_keys_are_stable_over_many_cycles (trading_web.tests.test_phase6_chart_analysis.BoundedChartAnalysisTests.test_active_objects_stay_bounded_and_keys_are_stable_over_many_cycles) ... ok
+test_identical_bars_update_in_place_without_creating_objects (trading_web.tests.test_phase6_chart_analysis.BoundedChartAnalysisTests.test_identical_bars_update_in_place_without_creating_objects) ... ok
+test_latest_decision_supersedes_earlier_unfilled_signal_and_plan (trading_web.tests.test_phase6_chart_analysis.BoundedChartAnalysisTests.test_latest_decision_supersedes_earlier_unfilled_signal_and_plan) ... ok
+test_registry_lifecycle_is_authoritative_and_absent_objects_expire (trading_web.tests.test_phase6_chart_analysis.BoundedChartAnalysisTests.test_registry_lifecycle_is_authoritative_and_absent_objects_expire) ... ok
+test_cycle_publishes_analysis_and_views_reflect_latest_cycle (trading_web.tests.test_phase6_chart_analysis.ChartAnalysisLoopTests.test_cycle_publishes_analysis_and_views_reflect_latest_cycle) ... [trading-web] 30/Dec/2026 11:11:27 "GET /api/chart/objects?symbol=XAUUSDc&state=active HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:27 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:27 "GET /api/chart/activity?symbol=XAUUSDc&limit=200 HTTP/1.1" 200 -
+ok
+test_second_cycle_on_same_bars_creates_no_objects (trading_web.tests.test_phase6_chart_analysis.ChartAnalysisLoopTests.test_second_cycle_on_same_bars_creates_no_objects) ... ok
+test_every_action_needs_its_confirmation_and_is_audited (trading_web.tests.test_phase6_control_plane.ControlAuditTests.test_every_action_needs_its_confirmation_and_is_audited) ... [trading-web] 30/Dec/2026 11:11:28 "POST /api/control/pause HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/pause HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/resume HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/resume HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/emergency_stop HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/emergency_stop HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/emergency_release HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/emergency_release HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/risk_limits HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/risk_limits HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/live/arm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/live/arm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/live/disarm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/live/disarm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/live/auto/arm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/live/auto/arm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/live/auto/disarm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/live/auto/disarm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/live/order HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/live/order HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/live/close HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/live/close HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/live/close_all HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/live/close_all HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/auto HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/auto HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/mode HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/mode HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/workspace HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/workspace HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/council/run HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/council/run HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/ask HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/ask HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/paper/order HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/paper/order HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/paper/close HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/paper/close HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/paper/reset HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/paper/reset HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/evolution/cycle HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/evolution/cycle HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/evolution/reflect HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/evolution/reflect HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "GET /api/control/audit?limit=1000 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/pause HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:28 "GET /api/control/audit?limit=1 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/pause HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "GET /api/control/audit?limit=1000 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/pause HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:28 "GET /api/control/audit?limit=1 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/emergency_release HTTP/1.1" 409 -
+[trading-web] 30/Dec/2026 11:11:28 "GET /api/control/audit?limit=1 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:28 "GET /api/control/audit?limit=1 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/live/arm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:28 "GET /api/control/audit?limit=1 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:28 "GET /api/control/audit?limit=3 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:28 "GET /api/control/audit?limit=1000 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:28 "GET /api/control/audit?limit=1000 HTTP/1.1" 200 -
+ok
+test_emergency_stop_blocks_every_new_order_until_released (trading_web.tests.test_phase6_control_plane.ControlHoldTests.test_emergency_stop_blocks_every_new_order_until_released) ... [trading-web] 30/Dec/2026 11:11:28 "POST /api/control/auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:28 "POST /api/control/emergency_stop HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:29 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:29 "GET /api/health HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:29 "GET /api/control/status HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:29 "POST /api/control/pause HTTP/1.1" 409 -
+[trading-web] 30/Dec/2026 11:11:29 "POST /api/control/resume HTTP/1.1" 409 -
+[trading-web] 30/Dec/2026 11:11:29 "POST /api/control/emergency_stop HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:29 "POST /api/control/emergency_release HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:29 "POST /api/control/emergency_release HTTP/1.1" 409 -
+ok
+test_pause_arriving_mid_cycle_still_blocks_the_order (trading_web.tests.test_phase6_control_plane.ControlHoldTests.test_pause_arriving_mid_cycle_still_blocks_the_order) ... [trading-web] 30/Dec/2026 11:11:29 "GET /api/control/status HTTP/1.1" 200 -
+ok
+test_pause_holds_the_loop_and_resume_releases_it (trading_web.tests.test_phase6_control_plane.ControlHoldTests.test_pause_holds_the_loop_and_resume_releases_it) ... [trading-web] 30/Dec/2026 11:11:29 "POST /api/control/auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:29 "POST /api/control/pause HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:29 "POST /api/control/pause HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:29 "POST /api/control/pause HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /api/health HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /api/control/status HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "POST /api/control/resume HTTP/1.1" 200 -
+ok
+test_risk_limits_are_validated_persisted_and_enforced (trading_web.tests.test_phase6_control_plane.ControlHoldTests.test_risk_limits_are_validated_persisted_and_enforced) ... [trading-web] 30/Dec/2026 11:11:30 "GET /api/control/risk_limits HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "POST /api/control/risk_limits HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:30 "POST /api/control/risk_limits HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:30 "POST /api/control/risk_limits HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:30 "POST /api/control/risk_limits HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:30 "POST /api/control/risk_limits HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:30 "POST /api/control/risk_limits HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:30 "POST /api/control/risk_limits HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:30 "POST /api/control/risk_limits HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:30 "POST /api/control/risk_limits HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:30 "POST /api/control/risk_limits HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:30 "POST /api/control/risk_limits HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:30 "POST /api/control/risk_limits HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:30 "POST /api/control/risk_limits HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:30 "POST /api/control/risk_limits HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /api/control/risk_limits HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "POST /api/control/paper/reset HTTP/1.1" 200 -
+ok
+test_emergency_stop_blocks_live_orders_before_any_broker_call (trading_web.tests.test_phase6_control_plane.ControlPlaneLiveTests.test_emergency_stop_blocks_live_orders_before_any_broker_call) ... [trading-web] 30/Dec/2026 11:11:30 "POST /api/control/live/arm HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:30 "POST /api/control/emergency_stop HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:31 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/control/emergency_release HTTP/1.1" 200 -
+ok
+test_live_arm_disarm_keep_their_own_gate_and_default_to_disarmed (trading_web.tests.test_phase6_control_plane.ControlPlaneLiveTests.test_live_arm_disarm_keep_their_own_gate_and_default_to_disarmed) ... [trading-web] 30/Dec/2026 11:11:31 "GET /api/control/status HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:31 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/control/live/arm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/control/live/arm HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/control/live/arm HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:31 "GET /api/control/status HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:31 "GET /api/control/audit?limit=1 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/control/live/close_all HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/control/live/disarm HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:31 "GET /api/control/status HTTP/1.1" 200 -
+ok
+test_every_mutating_route_outside_the_control_plane_is_read_only (trading_web.tests.test_phase6_control_plane.RouteTableTests.test_every_mutating_route_outside_the_control_plane_is_read_only) ... [trading-web] 30/Dec/2026 11:11:31 "POST /api/auto HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/mode HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/config HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/council/run HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/ask HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/live/arm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/live/disarm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/live/order HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/live/close HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/live/close_all HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/live/auto/arm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/live/auto-arm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/live/auto/disarm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/live/auto-disarm HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/paper/order HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/paper/close HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/paper/reset HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/evolution/cycle HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/evolution/reflect HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/chart HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "PUT /api/chart HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "PATCH /api/chart HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "DELETE /api/chart HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/chart/objects HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "PUT /api/chart/objects HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "PATCH /api/chart/objects HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "DELETE /api/chart/objects HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/chart/activity HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "PUT /api/chart/activity HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "PATCH /api/chart/activity HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "DELETE /api/chart/activity HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/chart/viewport HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "PUT /api/chart/viewport HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "PATCH /api/chart/viewport HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "DELETE /api/chart/viewport HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:31 "PUT /api/control/pause HTTP/1.1" 405 -
+[trading-web] 30/Dec/2026 11:11:31 "PUT /api/control/risk_limits HTTP/1.1" 405 -
+[trading-web] 30/Dec/2026 11:11:31 "PUT /api/state HTTP/1.1" 405 -
+[trading-web] 30/Dec/2026 11:11:31 "PUT / HTTP/1.1" 405 -
+[trading-web] 30/Dec/2026 11:11:31 "PATCH /api/control/pause HTTP/1.1" 405 -
+[trading-web] 30/Dec/2026 11:11:31 "PATCH /api/control/risk_limits HTTP/1.1" 405 -
+[trading-web] 30/Dec/2026 11:11:31 "PATCH /api/state HTTP/1.1" 405 -
+[trading-web] 30/Dec/2026 11:11:31 "PATCH / HTTP/1.1" 405 -
+[trading-web] 30/Dec/2026 11:11:31 "DELETE /api/control/pause HTTP/1.1" 405 -
+[trading-web] 30/Dec/2026 11:11:31 "DELETE /api/control/risk_limits HTTP/1.1" 405 -
+[trading-web] 30/Dec/2026 11:11:31 "DELETE /api/state HTTP/1.1" 405 -
+[trading-web] 30/Dec/2026 11:11:31 "DELETE / HTTP/1.1" 405 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/nope HTTP/1.1" 404 -
+[trading-web] 30/Dec/2026 11:11:31 "POST /api/control/nope HTTP/1.1" 404 -
+[trading-web] 30/Dec/2026 11:11:31 "POST / HTTP/1.1" 405 -
+[trading-web] 30/Dec/2026 11:11:31 code 501, message Unsupported method ('OPTIONS')
+[trading-web] 30/Dec/2026 11:11:31 "OPTIONS /api/control/pause HTTP/1.1" 501 -
+ok
+test_get_routes_answer_a_read_only_viewer (trading_web.tests.test_phase6_control_plane.RouteTableTests.test_get_routes_answer_a_read_only_viewer) ... [trading-web] 30/Dec/2026 11:11:32 "GET / HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /index.html HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /favicon.ico HTTP/1.1" 204 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /static/app.js HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/health HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/stream?once=1 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/structure?symbol=XAUUSDc&timeframe=M5 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/watchlist HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/ask/history HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/ask/status?job_id=nope HTTP/1.1" 404 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=60 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/council/latest HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/council/status?job_id=nope HTTP/1.1" 404 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/council/history HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/live/status HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/live/positions HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/live/audit HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/decisions/nope HTTP/1.1" 404 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/journal HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/journal.csv HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/systems HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/evolution HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/live/auto HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/live/auto/status HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/live/auto-status HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/chart/objects HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/chart/activity HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/chart/viewport HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/control/status HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/control/risk_limits HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/control/audit HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/nope HTTP/1.1" 404 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/control/nope HTTP/1.1" 404 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /nope HTTP/1.1" 404 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/control/status HTTP/1.1" 200 -
+ok
+test_get_state_cannot_change_what_the_agent_works_on (trading_web.tests.test_phase6_control_plane.RouteTableTests.test_get_state_cannot_change_what_the_agent_works_on) ... [trading-web] 30/Dec/2026 11:11:32 "GET /api/state?symbol=BTCUSDc HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/state?timeframe=H1 HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:32 "GET /api/state?symbol=BTCUSDc&timeframe=H1 HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:32 "POST /api/control/workspace HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:33 "GET /api/state HTTP/1.1" 200 -
+ok
+test_route_table_lists_every_get_route_of_the_server (trading_web.tests.test_phase6_control_plane.RouteTableTests.test_route_table_lists_every_get_route_of_the_server) ... ok
+test_end_to_end_cycles_over_http (trading_web.tests.test_phase6_execution_engine.EngineHttpTests.test_end_to_end_cycles_over_http) ... [trading-web] 30/Dec/2026 11:11:33 "GET /api/health HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:33 "GET /api/chart/activity?limit=1 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:33 "GET /api/chart/activity?limit=200&since_seq=0 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:33 "GET /api/chart/objects?symbol=XAUUSDc&timeframe=M5 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:33 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:33 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:33 "GET /api/chart/activity?limit=200&since_seq=23 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:34 "GET /api/chart/activity?limit=200&since_seq=24 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:34 "GET /api/state HTTP/1.1" 200 -
+ok
+test_state_keeps_the_renderer_fields_from_the_ledger_view (trading_web.tests.test_phase6_execution_engine.EngineStateTests.test_state_keeps_the_renderer_fields_from_the_ledger_view) ... ok
+test_broker_disconnect_safe_lock_and_recovery (trading_web.tests.test_phase6_execution_engine.EngineTradeTests.test_broker_disconnect_safe_lock_and_recovery) ... ok
+test_broker_reject_is_reported_not_traded (trading_web.tests.test_phase6_execution_engine.EngineTradeTests.test_broker_reject_is_reported_not_traded) ... ok
+test_broker_side_sl_close_records_the_loss (trading_web.tests.test_phase6_execution_engine.EngineTradeTests.test_broker_side_sl_close_records_the_loss) ... ok
+test_broker_side_tp_close_through_engine (trading_web.tests.test_phase6_execution_engine.EngineTradeTests.test_broker_side_tp_close_through_engine) ... ok
+test_close_is_delivered_once_across_a_restart (trading_web.tests.test_phase6_execution_engine.EngineTradeTests.test_close_is_delivered_once_across_a_restart) ... ok
+test_idempotent_retry_does_not_duplicate_the_position (trading_web.tests.test_phase6_execution_engine.EngineTradeTests.test_idempotent_retry_does_not_duplicate_the_position) ... ok
+test_legacy_paper_state_is_adopted_not_replayed (trading_web.tests.test_phase6_execution_engine.EngineTradeTests.test_legacy_paper_state_is_adopted_not_replayed) ... ok
+test_order_goes_through_engine_and_ledger_with_mandatory_fields (trading_web.tests.test_phase6_execution_engine.EngineTradeTests.test_order_goes_through_engine_and_ledger_with_mandatory_fields) ... ok
+test_risk_rejected_order_is_not_a_trade (trading_web.tests.test_phase6_execution_engine.EngineTradeTests.test_risk_rejected_order_is_not_a_trade) ... ok
+test_broker_tp_fires_before_the_council_can_vote (trading_web.tests.test_phase6_exits.BrokerEnforcedTests.test_broker_tp_fires_before_the_council_can_vote) ... ok
+test_min_rr_is_enforced_at_validate_and_risk_check (trading_web.tests.test_phase6_exits.BrokerEnforcedTests.test_min_rr_is_enforced_at_validate_and_risk_check) ... ok
+test_plan_rr_is_checked_at_validate_and_stored_in_the_ledger (trading_web.tests.test_phase6_exits.BrokerEnforcedTests.test_plan_rr_is_checked_at_validate_and_stored_in_the_ledger) ... ok
+test_second_order_is_another_bar_when_the_clock_crosses_a_boundary_after_the_first_fill (trading_web.tests.test_phase6_exits.HelperClockRaceTests.test_second_order_is_another_bar_when_the_clock_crosses_a_boundary_after_the_first_fill) ... ok
+test_daily_loss_stop_closes_open_positions (trading_web.tests.test_phase6_exits.RiskGateExitTests.test_daily_loss_stop_closes_open_positions) ... ok
+test_max_drawdown_closes_open_positions (trading_web.tests.test_phase6_exits.RiskGateExitTests.test_max_drawdown_closes_open_positions) ... ok
+test_no_breach_no_exit (trading_web.tests.test_phase6_exits.RiskGateExitTests.test_no_breach_no_exit) ... ok
+test_break_against_the_position_on_h1_closes_it (trading_web.tests.test_phase6_exits.StructureRuleTests.test_break_against_the_position_on_h1_closes_it) ... ok
+test_break_against_the_position_on_the_working_timeframe_closes_it (trading_web.tests.test_phase6_exits.StructureRuleTests.test_break_against_the_position_on_the_working_timeframe_closes_it) ... ok
+test_break_in_the_position_direction_keeps_it (trading_web.tests.test_phase6_exits.StructureRuleTests.test_break_in_the_position_direction_keeps_it) ... ok
+test_break_the_entry_already_saw_does_not_close (trading_web.tests.test_phase6_exits.StructureRuleTests.test_break_the_entry_already_saw_does_not_close) ... ok
+test_every_analyst_failing_is_an_agent_error_safe_state_then_recovers (trading_web.tests.test_phase6_failure_safety.AgentErrorTests.test_every_analyst_failing_is_an_agent_error_safe_state_then_recovers) ... ok
+test_judge_failing_is_an_agent_error_safe_state_without_an_order (trading_web.tests.test_phase6_failure_safety.AgentErrorTests.test_judge_failing_is_an_agent_error_safe_state_without_an_order) ... ok
+test_agent_error_and_an_in_cycle_exception_are_visible_over_http (trading_web.tests.test_phase6_failure_safety.FailureHttpTests.test_agent_error_and_an_in_cycle_exception_are_visible_over_http) ... [trading-web] 30/Dec/2026 11:11:48 "GET /api/chart/activity?limit=200 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:48 "GET /api/state HTTP/1.1" 200 -
+Traceback (most recent call last):
+  File "C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-x10-live\trading_web\agent_loop.py", line 120, in run_cycle
+    outcome, m = getattr(self, "_stage_" + stage.lower())(ctx)
+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^
+  File "C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-x10-live\trading_web\agent_loop.py", line 245, in _stage_analyze
+    res = app.chart_controller.sync_market_analysis(
+        ctx["symbol"], ctx["tf"], snap["bars"], mtf_bars=ctx.get("mtf_bars"),
+        point=float(snap["point"]), digits=int(snap["digits"]))
+  File "C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-x10-live\trading_web\tests\test_phase6_failure_safety.py", line 421, in boom
+    raise RuntimeError("simulated analysis failure")
+RuntimeError: simulated analysis failure
+[trading-web] 30/Dec/2026 11:11:48 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:48 "GET /api/chart/activity?limit=200 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:48 "GET /api/state HTTP/1.1" 200 -
+ok
+test_broker_disconnect_is_visible_over_http_and_recovers (trading_web.tests.test_phase6_failure_safety.FailureHttpTests.test_broker_disconnect_is_visible_over_http_and_recovers) ... [trading-web] 30/Dec/2026 11:11:49 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:49 "GET /api/chart/activity?limit=200 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:49 "GET /api/state HTTP/1.1" 200 -
+ok
+test_stale_data_at_the_tick_is_visible_over_http (trading_web.tests.test_phase6_failure_safety.FailureHttpTests.test_stale_data_at_the_tick_is_visible_over_http) ... [trading-web] 30/Dec/2026 11:11:49 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:49 "GET /api/chart/activity?limit=200 HTTP/1.1" 200 -
+ok
+test_fcc_offline_at_the_tick_is_a_visible_safe_state_with_bounded_retries (trading_web.tests.test_phase6_failure_safety.FccOfflineTests.test_fcc_offline_at_the_tick_is_a_visible_safe_state_with_bounded_retries) ... ok
+test_resume_cannot_bypass_a_broker_lock (trading_web.tests.test_phase6_failure_safety.OperatorResumeTests.test_resume_cannot_bypass_a_broker_lock) ... ok
+test_submit_timeout_after_accept_is_adopted_by_reconciliation_not_resubmitted (trading_web.tests.test_phase6_failure_safety.SubmitTimeoutTests.test_submit_timeout_after_accept_is_adopted_by_reconciliation_not_resubmitted) ... ok
+test_submit_timeout_before_accept_is_closed_by_reconciliation_and_not_retried (trading_web.tests.test_phase6_failure_safety.SubmitTimeoutTests.test_submit_timeout_before_accept_is_closed_by_reconciliation_and_not_retried) ... ok
+test_live_auto_status_arm_and_order_follow_the_traded_symbols (trading_web.tests.test_phase6_freshness.LiveAutoFreshnessTests.test_live_auto_status_arm_and_order_follow_the_traded_symbols) ... ok
+test_loop_pauses_at_observe_with_stale_data_on_the_traded_symbol (trading_web.tests.test_phase6_freshness.TradedSymbolFreshnessTests.test_loop_pauses_at_observe_with_stale_data_on_the_traded_symbol) ... ok
+test_risk_gate_judges_freshness_on_the_traded_symbol (trading_web.tests.test_phase6_freshness.TradedSymbolFreshnessTests.test_risk_gate_judges_freshness_on_the_traded_symbol) ... ok
+test_tick_pauses_naming_the_traded_symbol_and_no_order_is_created (trading_web.tests.test_phase6_freshness.TradedSymbolFreshnessTests.test_tick_pauses_naming_the_traded_symbol_and_no_order_is_created) ... ok
+test_stage_events_readable_over_http_with_since_seq_and_state_block (trading_web.tests.test_phase6_loop_stages.LoopStageHttpTests.test_stage_events_readable_over_http_with_since_seq_and_state_block) ... [trading-web] 30/Dec/2026 11:11:52 "GET /api/chart/activity?limit=200 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:52 "GET /api/chart/activity?since_seq=23&limit=50 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:52 "GET /api/chart/activity?since_seq=4&limit=200 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:53 "GET /api/state HTTP/1.1" 200 -
+ok
+test_cycle_emits_eleven_stage_events_in_order_with_monotonic_seq (trading_web.tests.test_phase6_loop_stages.LoopStageTests.test_cycle_emits_eleven_stage_events_in_order_with_monotonic_seq) ... ok
+test_cycle_publishes_ai_cursor_and_view_events (trading_web.tests.test_phase6_loop_stages.LoopStageTests.test_cycle_publishes_ai_cursor_and_view_events) ... ok
+test_exception_inside_cycle_fails_closed_into_safe_lock_then_recovers (trading_web.tests.test_phase6_loop_stages.LoopStageTests.test_exception_inside_cycle_fails_closed_into_safe_lock_then_recovers) ... Traceback (most recent call last):
+  File "C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-x10-live\trading_web\agent_loop.py", line 120, in run_cycle
+    outcome, m = getattr(self, "_stage_" + stage.lower())(ctx)
+                 ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^
+  File "C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-x10-live\trading_web\agent_loop.py", line 245, in _stage_analyze
+    res = app.chart_controller.sync_market_analysis(
+        ctx["symbol"], ctx["tf"], snap["bars"], mtf_bars=ctx.get("mtf_bars"),
+        point=float(snap["point"]), digits=int(snap["digits"]))
+  File "C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-x10-live\trading_web\tests\test_phase6_loop_stages.py", line 176, in boom
+    raise RuntimeError("chart analysis exploded")
+RuntimeError: chart analysis exploded
+ok
+test_manual_cycle_on_stale_market_still_validates_but_never_executes (trading_web.tests.test_phase6_loop_stages.LoopStageTests.test_manual_cycle_on_stale_market_still_validates_but_never_executes) ... ok
+test_paused_loop_blocks_every_new_order_and_survives_restart (trading_web.tests.test_phase6_loop_stages.LoopStageTests.test_paused_loop_blocks_every_new_order_and_survives_restart) ... ok
+test_stale_auto_cycle_pauses_after_observe_and_skips_the_rest (trading_web.tests.test_phase6_loop_stages.LoopStageTests.test_stale_auto_cycle_pauses_after_observe_and_skips_the_rest) ... ok
+test_closed_losing_trades_give_a_drawdown_that_survives_a_reload (trading_web.tests.test_phase6_performance.PerformanceLedgerTests.test_closed_losing_trades_give_a_drawdown_that_survives_a_reload) ... ok
+test_scored_counts_and_evolution_stats_come_from_the_ledger (trading_web.tests.test_phase6_performance.PerformanceLedgerTests.test_scored_counts_and_evolution_stats_come_from_the_ledger) ... ok
+test_drawn_set_follows_registry_through_create_update_delete (trading_web.tests.test_phase6b_sync.SyncHarness.test_drawn_set_follows_registry_through_create_update_delete) ... ok
+test_events_are_ordered_persisted_and_paged_by_since_seq (trading_web.tests.test_phase7_activity.ActivityFeedTests.test_events_are_ordered_persisted_and_paged_by_since_seq) ... ok
+test_live_magic_marker_lifecycle_emits_events (trading_web.tests.test_phase7_activity.ActivityFeedTests.test_live_magic_marker_lifecycle_emits_events) ... ok
+test_object_crud_emits_drawn_updated_removed (trading_web.tests.test_phase7_activity.ActivityFeedTests.test_object_crud_emits_drawn_updated_removed) ... ok
+test_viewport_cursor_update_is_persisted (trading_web.tests.test_phase7_activity.ActivityFeedTests.test_viewport_cursor_update_is_persisted) ... ok
+test_controller_crud_reaches_the_viewer_object_view_and_event_stream (trading_web.tests.test_phase7_activity.Item47ObjectSyncTests.test_controller_crud_reaches_the_viewer_object_view_and_event_stream) ... [trading-web] 30/Dec/2026 11:11:57 "GET /api/chart/objects?symbol=XAUUSDc&timeframe=M5 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:57 "GET /api/chart/activity?since_seq=0&limit=200 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:57 "GET /api/chart/objects?symbol=XAUUSDc&timeframe=M5 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:57 "GET /api/chart/objects?symbol=XAUUSDc&timeframe=M5 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:57 "GET /api/chart/objects?symbol=XAUUSDc&timeframe=M5 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:57 "GET /api/chart/objects?symbol=XAUUSDc&timeframe=M5&state=active HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:57 "GET /api/chart/activity?since_seq=0&limit=200 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:57 "GET /api/chart/viewport HTTP/1.1" 200 -
+ok
+test_order_rejected_and_close_emit_events (trading_web.tests.test_phase7_activity.PaperOrderActivityTests.test_order_rejected_and_close_emit_events) ... ok
+test_paper_cycle_emits_focus_object_and_fill_events (trading_web.tests.test_phase7_activity.PaperOrderActivityTests.test_paper_cycle_emits_focus_object_and_fill_events) ... [trading-web] 30/Dec/2026 11:11:57 "GET /api/chart/activity?since_seq=16&limit=200 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:57 "GET /api/chart/activity?since_seq=0&limit=200 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:57 "GET /api/chart/activity?since_seq=23 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:57 "GET /api/chart/viewport HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:11:57 "GET /api/chart/objects?symbol=XAUUSDc HTTP/1.1" 200 -
+ok
+test_restart_keeps_activity_and_cursor_on_disk (trading_web.tests.test_phase7_activity.PaperOrderActivityTests.test_restart_keeps_activity_and_cursor_on_disk) ... ok
+test_viewer_routes_stay_get_only (trading_web.tests.test_phase7_activity.PaperOrderActivityTests.test_viewer_routes_stay_get_only) ... [trading-web] 30/Dec/2026 11:11:58 "POST /api/chart/objects HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:58 "PUT /api/chart/objects HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:58 "PATCH /api/chart/objects HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:58 "DELETE /api/chart/objects HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:58 "POST /api/chart/activity HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:58 "PUT /api/chart/activity HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:58 "PATCH /api/chart/activity HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:58 "DELETE /api/chart/activity HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:58 "POST /api/chart/viewport HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:58 "PUT /api/chart/viewport HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:58 "PATCH /api/chart/viewport HTTP/1.1" 403 -
+[trading-web] 30/Dec/2026 11:11:58 "DELETE /api/chart/viewport HTTP/1.1" 403 -
+ok
+test_demo_bars_deterministic_and_anchored (trading_web.tests.test_trading_web.AdapterTests.test_demo_bars_deterministic_and_anchored) ... ok
+test_existing_systems_missing_dir_does_not_crash (trading_web.tests.test_trading_web.AdapterTests.test_existing_systems_missing_dir_does_not_crash) ... ok
+test_existing_systems_reads_fixture_files_and_tolerates_missing (trading_web.tests.test_trading_web.AdapterTests.test_existing_systems_reads_fixture_files_and_tolerates_missing) ... ok
+test_market_fallback_chain_mt5_offline_to_feed_snapshot_then_demo (trading_web.tests.test_trading_web.AdapterTests.test_market_fallback_chain_mt5_offline_to_feed_snapshot_then_demo) ... ok
+test_real_machine_adapters_read_only_when_present (trading_web.tests.test_trading_web.AdapterTests.test_real_machine_adapters_read_only_when_present) ... ok
+test_auto_cycle_config (trading_web.tests.test_trading_web.CouncilMockTests.test_auto_cycle_config) ... ok
+test_council_mock_approved_then_paper_flow (trading_web.tests.test_trading_web.CouncilMockTests.test_council_mock_approved_then_paper_flow) ... ok
+test_manual_paper_order_validation (trading_web.tests.test_trading_web.CouncilMockTests.test_manual_paper_order_validation) ... ok
+test_paper_tp_and_sl_auto_close (trading_web.tests.test_trading_web.CouncilMockTests.test_paper_tp_and_sl_auto_close) ... ok
+test_api_health_state_candles (trading_web.tests.test_trading_web.HttpEndpointTests.test_api_health_state_candles) ... [trading-web] 30/Dec/2026 11:12:01 "GET /api/health HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:01 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:01 "GET /api/candles?symbol=XAUUSDc&timeframe=M5&limit=80&source=demo HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:01 "GET /api/journal HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:01 "GET /api/systems HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:01 "GET /api/nope HTTP/1.1" 404 -
+ok
+test_http_council_job_and_paper_flow (trading_web.tests.test_trading_web.HttpEndpointTests.test_http_council_job_and_paper_flow) ... [trading-web] 30/Dec/2026 11:12:01 "POST /api/control/council/run HTTP/1.1" 202 -
+[trading-web] 30/Dec/2026 11:12:01 "GET /api/council/status?job_id=job_6e556ea1c5 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:01 "GET /api/council/status?job_id=job_6e556ea1c5 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:01 "GET /api/council/status?job_id=job_6e556ea1c5 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:01 "GET /api/council/status?job_id=job_6e556ea1c5 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:02 "GET /api/council/status?job_id=job_6e556ea1c5 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:02 "GET /api/council/status?job_id=job_6e556ea1c5 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:02 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:02 "POST /api/control/council/run HTTP/1.1" 202 -
+[trading-web] 30/Dec/2026 11:12:02 "POST /api/control/council/run HTTP/1.1" 202 -
+[trading-web] 30/Dec/2026 11:12:02 "GET /api/council/status?job_id=job_7c68eeedb7 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:02 "GET /api/council/status?job_id=job_7c68eeedb7 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:02 "GET /api/council/status?job_id=job_7c68eeedb7 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:02 "GET /api/council/status?job_id=job_7c68eeedb7 HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:02 "POST /api/control/paper/order HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:02 "POST /api/control/paper/close HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:02 "POST /api/control/mode HTTP/1.1" 400 -
+[trading-web] 30/Dec/2026 11:12:02 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:02 "POST /api/control/mode HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:02 "POST /api/control/mode HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:02 "POST /api/control/workspace HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:02 "GET /api/state HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:02 "POST /api/nope HTTP/1.1" 404 -
+[trading-web] 30/Dec/2026 11:12:02 "GET /api/council/status HTTP/1.1" 400 -
+ok
+test_static_pages (trading_web.tests.test_trading_web.HttpEndpointTests.test_static_pages) ... [trading-web] 30/Dec/2026 11:12:02 "GET / HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:02 "GET /static/app.js HTTP/1.1" 200 -
+[trading-web] 30/Dec/2026 11:12:02 "GET /static/styles.css HTTP/1.1" 200 -
+ok
+test_live_fcc_council_smoke (trading_web.tests.test_trading_web.LiveSmokeTests.test_live_fcc_council_smoke) ... skipped 'live smoke disabled (set TRADING_WEB_LIVE_SMOKE=1)'
+test_market_source_live_or_labelled_fallback (trading_web.tests.test_trading_web.LiveSmokeTests.test_market_source_live_or_labelled_fallback) ... skipped 'live smoke disabled (set TRADING_WEB_LIVE_SMOKE=1)'
+test_fcc_offline_fail_closed_wait (trading_web.tests.test_trading_web.OfflineAndSafetyTests.test_fcc_offline_fail_closed_wait) ... ok
+test_live_mode_requires_double_confirm_and_stays_read_only (trading_web.tests.test_trading_web.OfflineAndSafetyTests.test_live_mode_requires_double_confirm_and_stays_read_only) ... ok
+test_state_safety_flags (trading_web.tests.test_trading_web.OfflineAndSafetyTests.test_state_safety_flags) ... ok
+test_council_veto_when_execution_opposes_majority (trading_web.tests.test_trading_web.RiskVetoMockTests.test_council_veto_when_execution_opposes_majority) ... ok
+test_deterministic_daily_loss_stop_veto (trading_web.tests.test_trading_web.RiskVetoMockTests.test_deterministic_daily_loss_stop_veto) ... ok
+test_deterministic_spread_filter_veto_direct (trading_web.tests.test_trading_web.RiskVetoMockTests.test_deterministic_spread_filter_veto_direct) ... ok
+test_candles_demo_endpoint (trading_web.tests.test_trading_web.StateAndSchemaTests.test_candles_demo_endpoint) ... ok
+test_health_schema (trading_web.tests.test_trading_web.StateAndSchemaTests.test_health_schema) ... ok
+test_state_schema (trading_web.tests.test_trading_web.StateAndSchemaTests.test_state_schema) ... ok
+test_unknown_symbol_rejected (trading_web.tests.test_trading_web.StateAndSchemaTests.test_unknown_symbol_rejected) ... ok
+test_backtest_tool_is_strictly_read_only_static_check (trading_web.tests.test_v320_edge.BacktestHarnessTests.test_backtest_tool_is_strictly_read_only_static_check) ... ok
+test_be_and_atr_trailing_trigger_and_exit (trading_web.tests.test_v320_edge.BacktestHarnessTests.test_be_and_atr_trailing_trigger_and_exit) ... ok
+test_equity_curves_ff_vs_live_rule_and_floor_skip (trading_web.tests.test_v320_edge.BacktestHarnessTests.test_equity_curves_ff_vs_live_rule_and_floor_skip) ... ok
+test_precompute_features_matches_indicators_closed_and_forming (trading_web.tests.test_v320_edge.BacktestHarnessTests.test_precompute_features_matches_indicators_closed_and_forming) ... ok
+test_simulate_trades_on_synthetic_trend_uses_real_quant_gold (trading_web.tests.test_v320_edge.BacktestHarnessTests.test_simulate_trades_on_synthetic_trend_uses_real_quant_gold) ... ok
+test_sl_wins_ties_when_sl_and_tp_both_hit_same_bar (trading_web.tests.test_v320_edge.BacktestHarnessTests.test_sl_wins_ties_when_sl_and_tp_both_hit_same_bar) ... ok
+test_walk_forward_flags_insignificant_folds_under_30_trades (trading_web.tests.test_v320_edge.BacktestHarnessTests.test_walk_forward_flags_insignificant_folds_under_30_trades) ... ok
+test_one_entry_per_signal_bar_pure_and_live_integration (trading_web.tests.test_v320_edge.V320LiveGuardsTests.test_one_entry_per_signal_bar_pure_and_live_integration) ... ok
+test_pyramid_requires_breakeven_buy_sell_and_ignores_magic_0 (trading_web.tests.test_v320_edge.V320LiveGuardsTests.test_pyramid_requires_breakeven_buy_sell_and_ignores_magic_0) ... ok
+test_quant_gold_parameterized_filters (trading_web.tests.test_v320_edge.V320LiveGuardsTests.test_quant_gold_parameterized_filters) ... ok
+test_sizing_equity_basis_min_balance_equity_inflated_and_deflated (trading_web.tests.test_v320_edge.V320LiveGuardsTests.test_sizing_equity_basis_min_balance_equity_inflated_and_deflated) ... ok
+test_v320_version_and_config_profile_contract (trading_web.tests.test_v320_edge.V320LiveGuardsTests.test_v320_version_and_config_profile_contract) ... ok
+test_min_target_lot_pass_or_skip_and_dynamic_compounding (trading_web.tests.test_x10_upgrade.CompoundingTargetAndIsolationTests.test_min_target_lot_pass_or_skip_and_dynamic_compounding) ... ok
+test_paper_and_live_outcomes_carry_full_metadata_for_evolution (trading_web.tests.test_x10_upgrade.CompoundingTargetAndIsolationTests.test_paper_and_live_outcomes_carry_full_metadata_for_evolution) ... ok
+test_profile_and_default_config_contract (trading_web.tests.test_x10_upgrade.CompoundingTargetAndIsolationTests.test_profile_and_default_config_contract) ... ok
+test_shared_account_daily_loss_isolation_ignores_magic_0 (trading_web.tests.test_x10_upgrade.CompoundingTargetAndIsolationTests.test_shared_account_daily_loss_isolation_ignores_magic_0) ... ok
+test_target_equity_auto_lock_and_equity_floor (trading_web.tests.test_x10_upgrade.CompoundingTargetAndIsolationTests.test_target_equity_auto_lock_and_equity_floor) ... ok
+test_classic_mode_fallback_flag_off_vs_on_safe_lock (trading_web.tests.test_x10_upgrade.HotfixV310QuantHybridTests.test_classic_mode_fallback_flag_off_vs_on_safe_lock) ... ok
+test_control_emergency_release_clears_safe_lock_to_running (trading_web.tests.test_x10_upgrade.HotfixV310QuantHybridTests.test_control_emergency_release_clears_safe_lock_to_running) ... ok
+test_forming_bar_pullback_after_bos_bear_qualifies_sell (trading_web.tests.test_x10_upgrade.HotfixV310QuantHybridTests.test_forming_bar_pullback_after_bos_bear_qualifies_sell) ... ok
+test_quant_hybrid_qualified_sell_falls_back_on_503_and_executes_live_015 (trading_web.tests.test_x10_upgrade.HotfixV310QuantHybridTests.test_quant_hybrid_qualified_sell_falls_back_on_503_and_executes_live_015) ... ok
+test_quant_hybrid_wait_zero_fcc_calls_fast_no_safe_lock (trading_web.tests.test_x10_upgrade.HotfixV310QuantHybridTests.test_quant_hybrid_wait_zero_fcc_calls_fast_no_safe_lock) ... ok
+test_complete_ignores_anthropic_thinking_blocks_and_uses_1600_default (trading_web.tests.test_x10_upgrade.KiloJsonExtractionTests.test_complete_ignores_anthropic_thinking_blocks_and_uses_1600_default) ... ok
+test_extract_json_prefers_last_matching_action_dict (trading_web.tests.test_x10_upgrade.KiloJsonExtractionTests.test_extract_json_prefers_last_matching_action_dict) ... ok
+test_extract_json_strips_think_fences_and_preamble_prefers_expected_keys (trading_web.tests.test_x10_upgrade.KiloJsonExtractionTests.test_extract_json_strips_think_fences_and_preamble_prefers_expected_keys) ... ok
+test_quant_fallback_gated_by_flag_and_still_hits_risk_gates (trading_web.tests.test_x10_upgrade.QuantGoldConfluenceTests.test_quant_fallback_gated_by_flag_and_still_hits_risk_gates) ... ok
+test_trending_buy_and_sell_pass_and_range_blocks (trading_web.tests.test_x10_upgrade.QuantGoldConfluenceTests.test_trending_buy_and_sell_pass_and_range_blocks) ... ok
+test_hold_and_wait_never_close_and_flip_requires_conf_unc_and_min_hold (trading_web.tests.test_x10_upgrade.StrategyLeakAndTrailingTests.test_hold_and_wait_never_close_and_flip_requires_conf_unc_and_min_hold) ... ok
+test_mt5_trade_modify_sltp_enforces_magic_and_symbol_scope (trading_web.tests.test_x10_upgrade.StrategyLeakAndTrailingTests.test_mt5_trade_modify_sltp_enforces_magic_and_symbol_scope) ... ok
+test_trailing_be_and_atr_monotonic_and_magic_isolated (trading_web.tests.test_x10_upgrade.StrategyLeakAndTrailingTests.test_trailing_be_and_atr_monotonic_and_magic_isolated) ... ok
+
+----------------------------------------------------------------------
+Ran 261 tests in 64.115s
+
+OK (skipped=2)

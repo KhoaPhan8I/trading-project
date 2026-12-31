@@ -1,0 +1,53 @@
+============================= test session starts =============================
+platform win32 -- Python 3.14.3, pytest-9.1.1, pluggy-1.7.0 -- C:\Users\khoa phan\AppData\Local\Python\pythoncore-3.14-64\python.exe
+cachedir: .pytest_cache
+rootdir: C:\Users\khoa phan\orca\workspaces\trading-agents\agi-webapp
+configfile: pytest.ini
+plugins: xdist-3.8.0
+collecting ... collected 43 items
+
+trading_web/tests/test_phase2.py::AutoLoopTests::test_auto_config_bounds_and_persistence PASSED [  2%]
+trading_web/tests/test_phase2.py::AutoLoopTests::test_auto_hold_closes_positions_and_records_outcome PASSED [  4%]
+trading_web/tests/test_phase2.py::AutoLoopTests::test_auto_tick_opens_paper_position_and_exposes_state PASSED [  6%]
+trading_web/tests/test_phase2.py::AutoLoopTests::test_no_overlapping_council_runs PASSED [  9%]
+trading_web/tests/test_phase2.py::AutoLoopTests::test_offline_fcc_backoff_and_cooldown PASSED [ 11%]
+trading_web/tests/test_phase2.py::AutoLoopTests::test_persistence_restores_paper_positions_equity_verdict_and_memory PASSED [ 13%]
+trading_web/tests/test_phase2.py::AutoLoopTests::test_sl_tp_auto_close_links_decision_outcome PASSED [ 16%]
+trading_web/tests/test_phase2.py::LiveDisabledTests::test_disabled_endpoints_return_403 PASSED [ 18%]
+trading_web/tests/test_phase2.py::LiveDisabledTests::test_env_enables_live_only_when_explicit PASSED [ 20%]
+trading_web/tests/test_phase2.py::LiveEnabledTests::test_arm_requires_phrase_flags_and_live_mode PASSED [ 23%]
+trading_web/tests/test_phase2.py::LiveEnabledTests::test_readonly_snapshot_positions_and_orders PASSED [ 25%]
+trading_web/tests/test_phase2.py::LiveEnabledTests::test_risk_gates_reject_and_mock_broker_executes PASSED [ 27%]
+trading_web/tests/test_phase2.py::LiveEnabledTests::test_token_and_mode_required_for_orders PASSED [ 30%]
+trading_web/tests/test_phase2.py::LiveBrokerAdapterTests::test_evaluate_live_order_is_deterministic PASSED [ 32%]
+trading_web/tests/test_phase2.py::LiveBrokerAdapterTests::test_live_audit_log_atomic_tail PASSED [ 34%]
+trading_web/tests/test_phase2.py::LiveBrokerAdapterTests::test_live_broker_wraps_mt5_subprocess_protocol PASSED [ 37%]
+trading_web/tests/test_phase2.py::TransparencyAndAdaptersTests::test_existing_systems_counts_agi_memory_and_feed_lines PASSED [ 39%]
+trading_web/tests/test_phase2.py::TransparencyAndAdaptersTests::test_memory_full_decision_and_outcome_link PASSED [ 41%]
+trading_web/tests/test_phase2.py::Phase2HttpTests::test_http_auto_live_gate_and_state PASSED [ 44%]
+trading_web/tests/test_trading_web.py::StateAndSchemaTests::test_candles_demo_endpoint PASSED [ 46%]
+trading_web/tests/test_trading_web.py::StateAndSchemaTests::test_health_schema PASSED [ 48%]
+trading_web/tests/test_trading_web.py::StateAndSchemaTests::test_state_schema PASSED [ 51%]
+trading_web/tests/test_trading_web.py::StateAndSchemaTests::test_unknown_symbol_rejected PASSED [ 53%]
+trading_web/tests/test_trading_web.py::CouncilMockTests::test_auto_cycle_config PASSED [ 55%]
+trading_web/tests/test_trading_web.py::CouncilMockTests::test_council_mock_approved_then_paper_flow PASSED [ 58%]
+trading_web/tests/test_trading_web.py::CouncilMockTests::test_manual_paper_order_validation PASSED [ 60%]
+trading_web/tests/test_trading_web.py::CouncilMockTests::test_paper_tp_and_sl_auto_close PASSED [ 62%]
+trading_web/tests/test_trading_web.py::RiskVetoMockTests::test_council_veto_when_execution_opposes_majority PASSED [ 65%]
+trading_web/tests/test_trading_web.py::RiskVetoMockTests::test_deterministic_daily_loss_stop_veto PASSED [ 67%]
+trading_web/tests/test_trading_web.py::RiskVetoMockTests::test_deterministic_spread_filter_veto_direct PASSED [ 69%]
+trading_web/tests/test_trading_web.py::OfflineAndSafetyTests::test_fcc_offline_fail_closed_wait PASSED [ 72%]
+trading_web/tests/test_trading_web.py::OfflineAndSafetyTests::test_live_mode_requires_double_confirm_and_stays_read_only PASSED [ 74%]
+trading_web/tests/test_trading_web.py::OfflineAndSafetyTests::test_state_safety_flags PASSED [ 76%]
+trading_web/tests/test_trading_web.py::AdapterTests::test_demo_bars_deterministic_and_anchored PASSED [ 79%]
+trading_web/tests/test_trading_web.py::AdapterTests::test_existing_systems_missing_dir_does_not_crash PASSED [ 81%]
+trading_web/tests/test_trading_web.py::AdapterTests::test_existing_systems_reads_fixture_files_and_tolerates_missing PASSED [ 83%]
+trading_web/tests/test_trading_web.py::AdapterTests::test_market_fallback_chain_mt5_offline_to_feed_snapshot_then_demo PASSED [ 86%]
+trading_web/tests/test_trading_web.py::AdapterTests::test_real_machine_adapters_read_only_when_present PASSED [ 88%]
+trading_web/tests/test_trading_web.py::HttpEndpointTests::test_api_health_state_candles PASSED [ 90%]
+trading_web/tests/test_trading_web.py::HttpEndpointTests::test_http_council_job_and_paper_flow PASSED [ 93%]
+trading_web/tests/test_trading_web.py::HttpEndpointTests::test_static_pages PASSED [ 95%]
+trading_web/tests/test_trading_web.py::LiveSmokeTests::test_live_fcc_council_smoke SKIPPED [ 97%]
+trading_web/tests/test_trading_web.py::LiveSmokeTests::test_market_source_live_or_labelled_fallback SKIPPED [100%]
+
+======================== 41 passed, 2 skipped in 6.65s ========================

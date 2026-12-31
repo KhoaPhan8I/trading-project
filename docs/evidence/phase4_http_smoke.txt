@@ -1,0 +1,15 @@
+[GET /api/health] 200 version=2.1.0 mode=PAPER live_enabled=False fcc={'healthy': True, 'latency_ms': 3, 'error': None, 'model': 'anthropic/opencode_zen/deepseek-v4.1-flash-free'} market=MT5_LIVE
+[GET /api/state] 200 keys=32 live_auto_label='TẮT' enabled=False armed=False perf_open=0 evolution_gen=0 genome_keys=['default_sl_atr', 'max_uncertainty', 'min_confidence', 'min_rr', 'risk_pct', 'vote_min_alignment']
+[GET /api/live/auto] 200 label='TẮT' enabled=False armed=False can_arm=False magic=20261224 ttl=604800 gates=['daily_loss_stop_pct', 'hard_max_risk_pct', 'magic', 'max_consecutive_losses', 'max_daily_trades', 'max_errors', 'max_positions', 'max_positions_per_symbol', 'max_risk_pct', 'max_spread_points', 'max_volume', 'order_retry_cooldown_sec', 'symbol_whitelist'] perf_keys=['be', 'circuit_breaker', 'closed', 'consecutive_losses', 'currency', 'day_pl', 'errors', 'expectancy', 'expectancy_r', 'losses', 'max_drawdown_r', 'open', 'open_symbols', 'open_tickets', 'profit_factor', 'today', 'today_pnl', 'today_trades', 'total_pnl', 'total_pnl_r', 'total_r', 'trades', 'updated_at', 'winrate', 'wins']
+[GET /api/live/status] 200 live_enabled=False armed=False auto_label='TẮT'
+[POST /api/live/auto/arm] HTTP 403 ok=False error=LIVE EXECUTION đang tắt để an toàn (live_execution_enabled=false). Bật trong config.json s
+[GET /api/live/positions] 200 ok=True read_only=True account_currency=USC equity=532.8 positions=1 magics=[0] orders=9 quotes=['XAUUSDc', 'BTCUSDc']
+[GET /api/live/audit] 200 events_count=9 has_arm_rejected=True
+[GET /api/evolution] 200 ok=True enabled=True generation=0 samples=0 min_samples=20 bounds={'min_confidence': [0.5, 0.8], 'max_uncertainty': [0.4, 0.75], 'min_rr': [1.2, 3.0], 'default_sl_atr': [1.0, 3.0], 'risk_pct': [0.25, 1.0], 'vote_min_alignment': [0.5, 1.0]} lessons=3 stats={'total': 0, 'winrate': 0.0, 'expectancy_r': 0.0, 'max_drawdown_r': 0.0}
+[POST /api/evolution/cycle] 200 ok=True promoted=False reason=min_samples_not_met generation=0 n=0 min_samples=20
+[POST /api/evolution/reflect] 200 elapsed=6.8s ok=True reason=None model=anthropic/opencode_zen/deepseek-v4.1-flash-free lessons=3 suggestions={} clamped=0
+[GET /api/evolution after reflect] lessons=6 pending={} last_reflection_ok=True
+[GET /api/stream?once=1] 200 data_len=107099 has_live_auto=True has_evolution=True
+[POST /api/live/order] HTTP 403 ok=False
+[POST /api/live/close] HTTP 403 ok=False
+[POST /api/live/close_all] HTTP 403 ok=False

@@ -1,0 +1,280 @@
+{
+  "ok": true,
+  "decisions": [
+    {
+      "ts": "2026-12-24T15:30:52+07:00",
+      "id": "dec_1798101052752_1c3182",
+      "symbol": "XAUUSDc",
+      "timeframe": "M5",
+      "created_at": "2026-12-24T15:30:52+07:00",
+      "action": "WAIT",
+      "side": "NONE",
+      "entry": 0.0,
+      "sl": 0.0,
+      "tp": 0.0,
+      "lot": 0.0,
+      "risk_pct": 0.0,
+      "confidence": 0.35,
+      "uncertainty": 0.6,
+      "regime": "RANGE",
+      "abstain": true,
+      "veto": false,
+      "veto_reasons": [],
+      "rationale": "Hội đồng đồng thuận NEUTRAL 100% (bull 0, bear 0); ADX 16.4 yếu, RSI 48.3 trung tính, MACD hist -1.17 mâu thuẫn momentum, giá kẹt giữa EMA20 3601.7 và EMA50 3597.4, thanh khoản mỏng — không đủ lợi thế để vào lệnh.",
+      "summary_vi": "WAIT — Hội đồng đồng thuận NEUTRAL 100% (bull 0, bear 0); ADX 16.4 yếu, RSI 48.3 trung tính, MACD hist -1.17 mâu thuẫ",
+      "latency_ms": 67046,
+      "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "bar_time": 1798100700,
+      "proposed": {
+        "action": "WAIT",
+        "entry": 0.0,
+        "sl": 0.0,
+        "tp": 0.0
+      },
+      "votes": {
+        "bull": 0.0,
+        "bear": 0.0,
+        "neutral": 1.0,
+        "bull_count": 0,
+        "bear_count": 0,
+        "neutral_count": 3
+      },
+      "agents": [
+        {
+          "role": "structure",
+          "title": "Xu hướng / Cấu trúc",
+          "stance": "NEUTRAL",
+          "confidence": 0.42,
+          "uncertainty": 0.58,
+          "rationale": "Giá 3600 trên EMA50 3597.4 và EMA200 3583.7 nhưng dưới EMA20 3601.7; ADX 16.4 yếu, BOS NONE, range_pos 0.344, RSI 48.3 nên cấu trúc nhiễu, thiên range.",
+          "key_factors": [
+            "Giá trên EMA50/EMA200 nhưng dưới EMA20 với slope -1.5664",
+            "ADX 16.376 thấp, BOS NONE, trend RANGE",
+            "range_pos 0.344 trong biên 3592.8-3613.8, RSI 48.319 trung tính"
+          ],
+          "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+          "latency_ms": 9343,
+          "ok": true,
+          "error": null
+        },
+        {
+          "role": "momentum",
+          "title": "Động lượng / Biến động",
+          "stance": "NEUTRAL",
+          "confidence": 0.35,
+          "uncertainty": 0.72,
+          "rationale": "ADX14=16.38 (<18), trend RANGE; RSI14=48.32 trung tính, MACD hist=-1.17 mâu thuẫn momentum5=+0.047% và momentum10=-0.252%; vol_ratio=0.748 yếu, range_pos=0.344.",
+          "key_factors": [
+            "ADX14=16.38 <18, trend=RANGE: chưa có xu hướng rõ",
+            "RSI14=48.32 trung tính; MACD hist=-1.17 mâu thuẫn momentum5=+0.047% và momentum10=-0.252%",
+            "vol_ratio=0.748 (<1.5) thiếu xác nhận dòng tiền; BB width 0.490%, realized vol 0.093%",
+            "ATR14 0.191% chưa nở rộng; range_pos=0.344, giá ở giữa biên độ"
+          ],
+          "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+          "latency_ms": 50993,
+          "ok": true,
+          "error": null
+        },
+        {
+          "role": "context",
+          "title": "Bối cảnh / Tin tức",
+          "stance": "NEUTRAL",
+          "confidence": 0.44,
+          "uncertainty": 0.55,
+          "rationale": "Không có tin tức; sáng London đêm Giáng sinh, thanh khoản mỏng. Trend RANGE, ADX yếu, giá kẹt giữa EMA20/50, RSI trung tính, volume thấp — không đủ lợi thế, nên đứng ngoài.",
+          "key_factors": [
+            "Không có tin tức, không có bài học quá khứ để dựa vào",
+            "Phiên London sáng ngày 24/12 (đêm Giáng sinh): thanh khoản có thể mỏng, spread dễ giãn về cuối phiên",
+            "ADX14=16.4 và trend=RANGE: xung lượng yếu, chưa có BOS",
+            "Giá 3600 kẹt giữa EMA20 (3601.7) và EMA50 (3597.4), RSI 48.3 trung tính",
+            "MACD hist -1.17 và slope EMA20 âm: hơi nghiêng bear nhưng chưa xác nhận"
+          ],
+          "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+          "latency_ms": 46057,
+          "ok": true,
+          "error": null
+        }
+      ],
+      "risk": {
+        "approved": true,
+        "veto": false,
+        "veto_reasons": [],
+        "checks": [
+          {
+            "name": "equity_positive",
+            "passed": true,
+            "detail": "equity=10000.00"
+          },
+          {
+            "name": "daily_loss_stop",
+            "passed": true,
+            "detail": "daily_loss_pct=0.00% limit=3.00%"
+          },
+          {
+            "name": "spread_filter",
+            "passed": true,
+            "detail": "spread=0.0pts limit=350.0pts"
+          },
+          {
+            "name": "max_positions",
+            "passed": true,
+            "detail": "open=0 limit=2"
+          },
+          {
+            "name": "max_daily_trades",
+            "passed": true,
+            "detail": "trades_today=0 limit=10"
+          }
+        ],
+        "caps_applied": [],
+        "rr": 0.0,
+        "risk_amount": 0.0,
+        "effective_risk_pct": 0.0,
+        "llm_veto": false,
+        "llm_reasons": [],
+        "llm_notes": "Đề xuất WAIT, không có lệnh vào; confidence 0.35 dưới ngưỡng 0.55, hội đồng neutral 100%, RANGE/ADX yếu — phù hợp để đứng ngoài. Không có rủi ro cần veto."
+      },
+      "fcc": {
+        "healthy": true,
+        "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+        "latency_ms": 67046,
+        "degraded": false,
+        "error": null
+      },
+      "auto_cycle": true,
+      "market_source": null,
+      "is_demo_data": null,
+      "execution": {
+        "auto": true,
+        "opened": false,
+        "closed": [],
+        "note": "WAIT — không có hành động PAPER"
+      },
+      "outcome": null
+    },
+    {
+      "ts": "2026-12-24T01:58:46+07:00",
+      "id": "dec_1798052326471_12f2cc",
+      "symbol": "XAUUSDc",
+      "timeframe": "M5",
+      "action": "WAIT",
+      "side": "NONE",
+      "entry": 0.0,
+      "sl": 0.0,
+      "tp": 0.0,
+      "lot": 0.0,
+      "risk_pct": 0.0,
+      "confidence": 0.45,
+      "uncertainty": 0.55,
+      "regime": "TREND_UP",
+      "abstain": true,
+      "veto": false,
+      "veto_reasons": [],
+      "rationale": "Bull chỉ 0.39 < 0.45, neutral 0.61; MACD hist -0.60, vol_ratio 0.59, BOS NONE; RSI 63.7, ADX 31.5, ATR 3.49, spread 200, cuối phiên. Trend tăng nhưng thiếu xác nhận → đứng ngoài.",
+      "latency_ms": 75568,
+      "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+      "bar_time": 1798051800
+    },
+    {
+      "ts": "2026-12-24T01:57:10+07:00",
+      "id": "dec_1798052230887_78e259",
+      "symbol": "XAUUSDc",
+      "timeframe": "M5",
+      "action": "WAIT",
+      "side": "NONE",
+      "entry": 0.0,
+      "sl": 0.0,
+      "tp": 0.0,
+      "lot": 0.0,
+      "risk_pct": 0.0,
+      "confidence": 0.0,
+      "uncertainty": 1.0,
+      "regime": "TREND_UP",
+      "abstain": true,
+      "veto": true,
+      "veto_reasons": [
+        "Execution Trader không phản hồi hợp lệ — fallback WAIT"
+      ],
+      "rationale": "Execution Trader không phản hồi hợp lệ — fallback WAIT",
+      "latency_ms": 70497,
+      "model_used": "",
+      "bar_time": null
+    },
+    {
+      "ts": "2026-12-24T01:55:47+07:00",
+      "id": "dec_1798052147979_895ffb",
+      "symbol": "XAUUSDc",
+      "timeframe": "M5",
+      "action": "WAIT",
+      "side": "NONE",
+      "entry": 0.0,
+      "sl": 0.0,
+      "tp": 0.0,
+      "lot": 0.0,
+      "risk_pct": 0.0,
+      "confidence": 0.0,
+      "uncertainty": 1.0,
+      "regime": "TREND_UP",
+      "abstain": true,
+      "veto": true,
+      "veto_reasons": [
+        "Toàn bộ analyst lỗi — fallback WAIT"
+      ],
+      "rationale": "Toàn bộ analyst lỗi — fallback WAIT",
+      "latency_ms": 24020,
+      "model_used": "",
+      "bar_time": null
+    },
+    {
+      "ts": "2026-12-24T01:55:01+07:00",
+      "id": "dec_1798052101496_4d74ce",
+      "symbol": "XAUUSDc",
+      "timeframe": "M5",
+      "action": "WAIT",
+      "side": "NONE",
+      "entry": 0.0,
+      "sl": 0.0,
+      "tp": 0.0,
+      "lot": 0.0,
+      "risk_pct": 0.0,
+      "confidence": 0.0,
+      "uncertainty": 1.0,
+      "regime": "TREND_UP",
+      "abstain": true,
+      "veto": true,
+      "veto_reasons": [
+        "Execution Trader không phản hồi hợp lệ — fallback WAIT"
+      ],
+      "rationale": "Execution Trader không phản hồi hợp lệ — fallback WAIT",
+      "latency_ms": 15192,
+      "model_used": "",
+      "bar_time": null
+    },
+    {
+      "ts": "2026-12-24T01:53:56+07:00",
+      "id": "dec_1798052036912_b518ab",
+      "symbol": "XAUUSDc",
+      "timeframe": "M5",
+      "action": "WAIT",
+      "side": "NONE",
+      "entry": 0.0,
+      "sl": 0.0,
+      "tp": 0.0,
+      "lot": 0.0,
+      "risk_pct": 0.0,
+      "confidence": 0.0,
+      "uncertainty": 1.0,
+      "regime": "TREND_UP",
+      "abstain": true,
+      "veto": true,
+      "veto_reasons": [
+        "Execution Trader không phản hồi hợp lệ — fallback WAIT"
+      ],
+      "rationale": "Execution Trader không phản hồi hợp lệ — fallback WAIT",
+      "latency_ms": 68076,
+      "model_used": "",
+      "bar_time": null
+    }
+  ],
+  "count": 6
+}

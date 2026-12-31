@@ -1,0 +1,757 @@
+{
+ "ok": true,
+ "only_view": true,
+ "events": [
+  {
+   "seq": 1,
+   "id": "act_1_49113c",
+   "type": "OBSERVING_ZONE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Observe XAUUSDc M5",
+   "price": 3600.0,
+   "t": 1798527300.0,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "previous_symbol": "XAUUSDc"
+   },
+   "created_at": "2026-12-29T06:57:11+00:00",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3600.0,
+    "action": "OBSERVING_ZONE",
+    "label": "Observe XAUUSDc M5",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-29T06:57:11+00:00"
+   }
+  },
+  {
+   "seq": 2,
+   "id": "act_2_83767e",
+   "type": "SWITCHING_TIMEFRAME",
+   "symbol": "XAUUSDc",
+   "timeframe": "H1",
+   "label": "Check H1 structure (XAUUSDc)",
+   "price": 3600.0,
+   "t": 1798524000.0,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "previous_timeframe": "M5",
+    "timeframe": "H1"
+   },
+   "created_at": "2026-12-29T06:57:11+00:00",
+   "cursor": {
+    "t": 1798524000.0,
+    "price": 3600.0,
+    "action": "SWITCHING_TIMEFRAME",
+    "label": "Check H1 structure (XAUUSDc)",
+    "symbol": "XAUUSDc",
+    "timeframe": "H1",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-29T06:57:11+00:00"
+   }
+  },
+  {
+   "seq": 3,
+   "id": "act_3_e9f4e9",
+   "type": "SWITCHING_TIMEFRAME",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Back to M5 (XAUUSDc)",
+   "price": 3600.0,
+   "t": 1798527300.0,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "previous_timeframe": "H1",
+    "timeframe": "M5"
+   },
+   "created_at": "2026-12-29T06:57:11+00:00",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3600.0,
+    "action": "SWITCHING_TIMEFRAME",
+    "label": "Back to M5 (XAUUSDc)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-29T06:57:11+00:00"
+   }
+  },
+  {
+   "seq": 4,
+   "id": "act_4_3f82b8",
+   "type": "OBSERVING_ZONE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Focus zone 3575.51-3604.95 (XAUUSDc M5)",
+   "price": 3590.2305,
+   "t": 1798527300.0,
+   "object_id": null,
+   "bias": "NEUTRAL",
+   "meta": {
+    "focus_price_low": 3575.507,
+    "focus_price_high": 3604.954
+   },
+   "created_at": "2026-12-29T06:57:11+00:00",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3590.2305,
+    "action": "OBSERVING_ZONE",
+    "label": "Focus zone 3575.51-3604.95 (XAUUSDc M5)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-29T06:57:11+00:00"
+   }
+  },
+  {
+   "seq": 5,
+   "id": "act_5_c6573e",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "OBSERVE: ok",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "market_source": "DEMO",
+    "last_bar_time": 1798527300,
+    "stale_sec": 132,
+    "stale_limit_sec": 3000.0,
+    "broker_closed": [],
+    "engine_connected": true
+   },
+   "created_at": "2026-12-29T06:57:11+00:00",
+   "stage": "OBSERVE",
+   "outcome": "ok",
+   "cycle_id": "cyc_cfc9b30ac3",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3590.2305,
+    "action": "OBSERVING_ZONE",
+    "label": "Focus zone 3575.51-3604.95 (XAUUSDc M5)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-29T06:57:11+00:00"
+   }
+  },
+  {
+   "seq": 6,
+   "id": "act_6_0cf247",
+   "type": "BIAS_CHANGED",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Bias NEUTRAL → BULLISH (ALIGNED_BULLISH)",
+   "price": 3600.0,
+   "t": 1798527300.0,
+   "object_id": null,
+   "bias": "BULLISH",
+   "meta": {
+    "previous_bias": "NEUTRAL",
+    "new_bias": "BULLISH",
+    "alignment": "ALIGNED_BULLISH",
+    "confluence_score": 0.95
+   },
+   "created_at": "2026-12-29T06:57:11+00:00",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3590.2305,
+    "action": "OBSERVING_ZONE",
+    "label": "Focus zone 3575.51-3604.95 (XAUUSDc M5)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-29T06:57:11+00:00"
+   }
+  },
+  {
+   "seq": 7,
+   "id": "act_7_f48e15",
+   "type": "LIQUIDITY_SWEEP_DETECTED",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Sweep EQH (↓)",
+   "price": 3596.876,
+   "t": 1798524600.0,
+   "object_id": "co_fba3893080f1",
+   "bias": "BEARISH",
+   "meta": {
+    "object_event": "OBJECT_DRAWN",
+    "kind": "liquidity_sweep"
+   },
+   "created_at": "2026-12-29T06:57:12+00:00",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3590.2305,
+    "action": "OBSERVING_ZONE",
+    "label": "Focus zone 3575.51-3604.95 (XAUUSDc M5)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-29T06:57:11+00:00"
+   }
+  },
+  {
+   "seq": 8,
+   "id": "act_8_9380db",
+   "type": "MARKING_ORDER_BLOCK",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Bull OB (CHoCH)",
+   "price": 3567.1105,
+   "t": 1798524900.0,
+   "object_id": "co_830711367a58",
+   "bias": "BULLISH",
+   "meta": {
+    "object_event": "OBJECT_DRAWN",
+    "kind": "order_block"
+   },
+   "created_at": "2026-12-29T06:57:12+00:00",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3590.2305,
+    "action": "OBSERVING_ZONE",
+    "label": "Focus zone 3575.51-3604.95 (XAUUSDc M5)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-29T06:57:11+00:00"
+   }
+  },
+  {
+   "seq": 9,
+   "id": "act_9_10064d",
+   "type": "MARKING_FVG",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Bull FVG",
+   "price": 3586.1195,
+   "t": 1798524600.0,
+   "object_id": "co_e2e7fbaa82ee",
+   "bias": "BULLISH",
+   "meta": {
+    "object_event": "OBJECT_DRAWN",
+    "kind": "fvg"
+   },
+   "created_at": "2026-12-29T06:57:12+00:00",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3590.2305,
+    "action": "OBSERVING_ZONE",
+    "label": "Focus zone 3575.51-3604.95 (XAUUSDc M5)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "OBSERVE",
+    "confidence": null,
+    "updated_at": "2026-12-29T06:57:11+00:00"
+   }
+  },
+  {
+   "seq": 10,
+   "id": "act_10_7d7dd7",
+   "type": "ANALYSIS_FOCUS",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Watching [H1] Sweep SWING_HIGH (↓)",
+   "price": 3600.385,
+   "t": 1798527300.0,
+   "object_id": "co_842ca9d7074c",
+   "bias": "BEARISH",
+   "meta": {
+    "stage": "ANALYZE",
+    "confidence": 0.6209
+   },
+   "created_at": "2026-12-29T06:57:12+00:00",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3600.385,
+    "action": "OBSERVING_ZONE",
+    "label": "Watching [H1] Sweep SWING_HIGH (↓)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "ANALYZE",
+    "confidence": 0.6209,
+    "updated_at": "2026-12-29T06:57:12+00:00"
+   }
+  },
+  {
+   "seq": 11,
+   "id": "act_11_4c3ff2",
+   "type": "OBSERVING_ZONE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Watching [H1] Sweep SWING_HIGH (↓)",
+   "price": 3600.385,
+   "t": 1798527300.0,
+   "object_id": "co_842ca9d7074c",
+   "bias": "BEARISH",
+   "meta": {},
+   "created_at": "2026-12-29T06:57:12+00:00",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3600.385,
+    "action": "OBSERVING_ZONE",
+    "label": "Watching [H1] Sweep SWING_HIGH (↓)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "ANALYZE",
+    "confidence": 0.6209,
+    "updated_at": "2026-12-29T06:57:12+00:00"
+   }
+  },
+  {
+   "seq": 12,
+   "id": "act_12_4b7f96",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "ANALYZE: ok",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "bias": "BULLISH",
+    "alignment": "ALIGNED_BULLISH",
+    "confluence_score": 0.95,
+    "created_count": 129,
+    "updated_count": 0,
+    "active_object_count": 73,
+    "confluent_match_count": 29,
+    "confluent_matches": [
+     {
+      "ltf_dedup_key": "fvg:BULLISH:1798505400",
+      "ltf_kind": "fvg",
+      "bias": "BULLISH",
+      "price": 3495.352,
+      "htf_timeframes": [
+       "H1"
+      ],
+      "htf_pois": [
+       "H1:fvg",
+       "H1:structure_demand"
+      ]
+     },
+     {
+      "ltf_dedup_key": "fvg:BULLISH:1798506000",
+      "ltf_kind": "fvg",
+      "bias": "BULLISH",
+      "price": 3502.2855,
+      "htf_timeframes": [
+       "H1"
+      ],
+      "htf_pois": [
+       "H1:fvg",
+       "H1:order_block",
+       "H1:support_resistance",
+       "H1:structure_demand",
+       "H1:structure_demand"
+      ]
+     },
+     {
+      "ltf_dedup_key": "fvg:BULLISH:1798506300",
+      "ltf_kind": "fvg",
+      "bias": "BULLISH",
+      "price": 3508.129,
+      "htf_timeframes": [
+       "H1"
+      ],
+      "htf_pois": [
+       "H1:fvg",
+       "H1:order_block",
+       "H1:support_resistance",
+       "H1:structure_demand"
+      ]
+     },
+     {
+      "ltf_dedup_key": "fvg:BULLISH:1798506600",
+      "ltf_kind": "fvg",
+      "bias": "BULLISH",
+      "price": 3509.485,
+      "htf_timeframes": [
+       "H1"
+      ],
+      "htf_pois": [
+       "H1:fvg",
+       "H1:order_block",
+       "H1:support_resistance",
+       "H1:structure_demand"
+      ]
+     },
+     {
+      "ltf_dedup_key": "fvg:BULLISH:1798506900",
+      "ltf_kind": "fvg",
+      "bias": "BULLISH",
+      "price": 3514.143,
+      "htf_timeframes": [
+       "H1"
+      ],
+      "htf_pois": [
+       "H1:fvg",
+       "H1:order_block",
+       "H1:support_resistance",
+       "H1:structure_demand"
+      ]
+     }
+    ],
+    "active_by_kind": {
+     "bos_choch": 12,
+     "fvg": 13,
+     "order_block": 4,
+     "liquidity_zone": 5,
+     "liquidity_sweep": 21,
+     "support_resistance": 14,
+     "bias_marker": 1,
+     "focus_region": 3
+    },
+    "htf_timeframes": [
+     "H1"
+    ],
+    "watched_zone_count": 3,
+    "expired_count": 0
+   },
+   "created_at": "2026-12-29T06:57:12+00:00",
+   "stage": "ANALYZE",
+   "outcome": "ok",
+   "cycle_id": "cyc_cfc9b30ac3",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3600.385,
+    "action": "OBSERVING_ZONE",
+    "label": "Watching [H1] Sweep SWING_HIGH (↓)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "ANALYZE",
+    "confidence": 0.6209,
+    "updated_at": "2026-12-29T06:57:12+00:00"
+   }
+  },
+  {
+   "seq": 13,
+   "id": "act_13_4515d6",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "FORM_HYPOTHESIS: ok",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "direction": "LONG",
+    "bias": "BULLISH",
+    "alignment": "ALIGNED_BULLISH",
+    "confluence_score": 0.95
+   },
+   "created_at": "2026-12-29T06:57:12+00:00",
+   "stage": "FORM_HYPOTHESIS",
+   "outcome": "ok",
+   "cycle_id": "cyc_cfc9b30ac3",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3600.385,
+    "action": "OBSERVING_ZONE",
+    "label": "Watching [H1] Sweep SWING_HIGH (↓)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "ANALYZE",
+    "confidence": 0.6209,
+    "updated_at": "2026-12-29T06:57:12+00:00"
+   }
+  },
+  {
+   "seq": 14,
+   "id": "act_14_482431",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "VALIDATE: agent_error (TimeoutError: timed out)",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "decision_id": "dec_1798527561652_ad2c50",
+    "action": "WAIT",
+    "error": "TimeoutError: timed out",
+    "market_source": "DEMO",
+    "is_demo_data": true
+   },
+   "created_at": "2026-12-29T06:59:21+00:00",
+   "stage": "VALIDATE",
+   "outcome": "agent_error",
+   "cycle_id": "cyc_cfc9b30ac3",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3600.385,
+    "action": "OBSERVING_ZONE",
+    "label": "Watching [H1] Sweep SWING_HIGH (↓)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "ANALYZE",
+    "confidence": 0.6209,
+    "updated_at": "2026-12-29T06:57:12+00:00"
+   }
+  },
+  {
+   "seq": 15,
+   "id": "act_15_b7202a",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "RISK_CHECK: skipped (cycle_paused:agent_error)",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "reason": "cycle_paused:agent_error"
+   },
+   "created_at": "2026-12-29T06:59:21+00:00",
+   "stage": "RISK_CHECK",
+   "outcome": "skipped",
+   "cycle_id": "cyc_cfc9b30ac3",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3600.385,
+    "action": "OBSERVING_ZONE",
+    "label": "Watching [H1] Sweep SWING_HIGH (↓)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "ANALYZE",
+    "confidence": 0.6209,
+    "updated_at": "2026-12-29T06:57:12+00:00"
+   }
+  },
+  {
+   "seq": 16,
+   "id": "act_16_6f9f5b",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "EXECUTE: skipped (cycle_paused:agent_error)",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "reason": "cycle_paused:agent_error"
+   },
+   "created_at": "2026-12-29T06:59:21+00:00",
+   "stage": "EXECUTE",
+   "outcome": "skipped",
+   "cycle_id": "cyc_cfc9b30ac3",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3600.385,
+    "action": "OBSERVING_ZONE",
+    "label": "Watching [H1] Sweep SWING_HIGH (↓)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "ANALYZE",
+    "confidence": 0.6209,
+    "updated_at": "2026-12-29T06:57:12+00:00"
+   }
+  },
+  {
+   "seq": 17,
+   "id": "act_17_d3ef47",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "MONITOR: skipped (cycle_paused:agent_error)",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "reason": "cycle_paused:agent_error"
+   },
+   "created_at": "2026-12-29T06:59:21+00:00",
+   "stage": "MONITOR",
+   "outcome": "skipped",
+   "cycle_id": "cyc_cfc9b30ac3",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3600.385,
+    "action": "OBSERVING_ZONE",
+    "label": "Watching [H1] Sweep SWING_HIGH (↓)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "ANALYZE",
+    "confidence": 0.6209,
+    "updated_at": "2026-12-29T06:57:12+00:00"
+   }
+  },
+  {
+   "seq": 18,
+   "id": "act_18_0268b5",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "ADAPT: skipped (cycle_paused:agent_error)",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "reason": "cycle_paused:agent_error"
+   },
+   "created_at": "2026-12-29T06:59:21+00:00",
+   "stage": "ADAPT",
+   "outcome": "skipped",
+   "cycle_id": "cyc_cfc9b30ac3",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3600.385,
+    "action": "OBSERVING_ZONE",
+    "label": "Watching [H1] Sweep SWING_HIGH (↓)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "ANALYZE",
+    "confidence": 0.6209,
+    "updated_at": "2026-12-29T06:57:12+00:00"
+   }
+  },
+  {
+   "seq": 19,
+   "id": "act_19_d3943e",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "CLOSE: skipped (cycle_paused:agent_error)",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "reason": "cycle_paused:agent_error"
+   },
+   "created_at": "2026-12-29T06:59:21+00:00",
+   "stage": "CLOSE",
+   "outcome": "skipped",
+   "cycle_id": "cyc_cfc9b30ac3",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3600.385,
+    "action": "OBSERVING_ZONE",
+    "label": "Watching [H1] Sweep SWING_HIGH (↓)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "ANALYZE",
+    "confidence": 0.6209,
+    "updated_at": "2026-12-29T06:57:12+00:00"
+   }
+  },
+  {
+   "seq": 20,
+   "id": "act_20_34d98c",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "EVALUATE: skipped (cycle_paused:agent_error)",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "reason": "cycle_paused:agent_error"
+   },
+   "created_at": "2026-12-29T06:59:21+00:00",
+   "stage": "EVALUATE",
+   "outcome": "skipped",
+   "cycle_id": "cyc_cfc9b30ac3",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3600.385,
+    "action": "OBSERVING_ZONE",
+    "label": "Watching [H1] Sweep SWING_HIGH (↓)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "ANALYZE",
+    "confidence": 0.6209,
+    "updated_at": "2026-12-29T06:57:12+00:00"
+   }
+  },
+  {
+   "seq": 21,
+   "id": "act_21_dfe4ba",
+   "type": "LOOP_STAGE",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "LEARN: skipped (cycle_paused:agent_error)",
+   "price": null,
+   "t": null,
+   "object_id": null,
+   "bias": null,
+   "meta": {
+    "reason": "cycle_paused:agent_error"
+   },
+   "created_at": "2026-12-29T06:59:21+00:00",
+   "stage": "LEARN",
+   "outcome": "skipped",
+   "cycle_id": "cyc_cfc9b30ac3",
+   "cursor": {
+    "t": 1798527300.0,
+    "price": 3600.385,
+    "action": "OBSERVING_ZONE",
+    "label": "Watching [H1] Sweep SWING_HIGH (↓)",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "ANALYZE",
+    "confidence": 0.6209,
+    "updated_at": "2026-12-29T06:57:12+00:00"
+   }
+  },
+  {
+   "seq": 22,
+   "id": "act_22_52be13",
+   "type": "ORDER_FILLED",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "label": "Filled BUY 0.01 lot @ 3600",
+   "price": 3600.0,
+   "t": 1798527697.1599343,
+   "object_id": null,
+   "bias": "BULLISH",
+   "meta": {
+    "side": "BUY",
+    "position_size": 0.01,
+    "sl": 3594.0,
+    "tp": 3612.0,
+    "ticket": 10001,
+    "decision_id": null
+   },
+   "created_at": "2026-12-29T07:01:37+00:00",
+   "cursor": {
+    "t": 1798527697.1599343,
+    "price": 3600.0,
+    "action": "ORDER_FILLED",
+    "label": "Filled BUY 0.01 lot @ 3600",
+    "symbol": "XAUUSDc",
+    "timeframe": "M5",
+    "stage": "EXECUTE",
+    "confidence": null,
+    "updated_at": "2026-12-29T07:01:37+00:00"
+   }
+  }
+ ],
+ "count": 22,
+ "latest_seq": 22
+}

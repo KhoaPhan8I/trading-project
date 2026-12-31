@@ -1,0 +1,10 @@
+{
+ "enabled": false,
+ "interval_sec": 60,
+ "symbols": [],
+ "auto_execute": true,
+ "last_cycle_at": null,
+ "cooldown_until": null,
+ "consecutive_failures": 0,
+ "last_error": null
+}

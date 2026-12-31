@@ -1,0 +1,21 @@
+{
+ "symbol": "XAUUSDc",
+ "timeframe": "M5",
+ "visible_from_t": 1798580100.0,
+ "visible_to_t": 1798603800.0,
+ "focus_price_low": 3594.365,
+ "focus_price_high": 3595.626,
+ "bias": "BEARISH",
+ "ai_cursor": {
+  "t": 1798603896.387331,
+  "price": 3600.0,
+  "action": "CLOSING_POSITION",
+  "label": "Closed BUY @ 3600 (+0.00) · MANUAL_CLOSE",
+  "symbol": "XAUUSDc",
+  "timeframe": "M5",
+  "stage": "MANAGE",
+  "confidence": null,
+  "updated_at": "2026-12-30T04:11:36.395024+00:00"
+ },
+ "updated_at": "2026-12-30T04:11:36.395024+00:00"
+}

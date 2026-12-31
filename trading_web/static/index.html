@@ -1,0 +1,323 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <title>AGI Trading Terminal — Web Trading App</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml">
+</head>
+<body>
+  <div id="superchart" class="superchart">
+    <div id="sc-chart" aria-label="Biểu đồ nến"></div>
+    <div id="sc-ui" class="sc-ui">
+      <div class="sc-toolbar">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><rect x="2" y="2" width="28" height="28" rx="8" fill="url(#bg)" opacity=".18"/><path d="M8 22 L13 15 L17 18 L24 9" fill="none" stroke="url(#bg)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="9" r="2.3" fill="#22d3ee"/></svg>
+        </div>
+        <div class="sc-controls" title="Workspace của Agent (chỉ đọc): symbol và khung thời gian Agent đang phân tích">
+          <span class="ws-symbol" id="ws-symbol">—</span>
+          <span class="ws-tf" id="ws-timeframe">—</span>
+        </div>
+        <span id="sc-loop" class="chip sc-loop-chip" title="Trạng thái vòng lặp Agent (GET /api/control/status, chỉ đọc)">VÒNG LẶP —</span>
+        <span id="chart-source-chip" class="chip chip-demo">—</span>
+        <span id="chart-live-dot" class="live-dot"></span>
+        <span id="chart-updated" class="muted small"></span>
+        <button class="sc-tool-btn" id="btn-drawer" data-action="open-drawer" title="Bảng chi tiết: AGI brain, vị thế, rủi ro, hệ thống, nhật ký, tiến hóa">☰ Chi tiết</button>
+      </div>
+      <div class="sc-legend" id="sc-legend-0"></div>
+      <div class="sc-legend" id="sc-legend-1"></div>
+      <div class="sc-legend" id="sc-legend-2"></div>
+      <div class="sc-demo hidden" id="sc-demo"><b>DEMO</b><span>DỮ LIỆU MÔ PHỎNG — KHÔNG PHẢI GIÁ THẬT</span></div>
+      <div class="sc-note hidden" id="sc-note"></div>
+      <div class="sc-status" id="sc-status"></div>
+      <div class="sc-ai hidden" id="sc-ai" aria-live="polite"></div>
+      <div class="sc-feed" id="sc-feed" aria-label="Luồng hành động của Agent (chỉ đọc)"></div>
+      <div class="sc-fallback hidden" id="chart-fallback">Chưa có dữ liệu nến.</div>
+    </div>
+  </div>
+
+  <aside class="sc-activity sc-activity-merged" id="sc-activity" aria-label="Hoạt động Agent" title="Hoạt động Agent (chỉ đọc)">
+    <div class="sc-activity-head"><span>HOẠT ĐỘNG AGENT</span><span id="sc-activity-count" class="sc-activity-count">0</span></div>
+    <ol class="sc-activity-list" id="sc-activity-list"></ol>
+  </aside>
+
+  <div id="drawer-scrim" class="drawer-scrim hidden" data-action="close-drawer"></div>
+  <aside id="drawer" class="drawer" aria-label="Bảng chi tiết" aria-hidden="true">
+    <div class="drawer-head">
+      <span class="drawer-title">Chi tiết</span>
+      <button class="icon-btn" data-action="close-drawer" title="Đóng (Esc)">✕</button>
+    </div>
+  <div id="app" class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <div class="brand-mark" aria-hidden="true">
+          <svg viewBox="0 0 32 32" width="26" height="26"><defs><linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#22d3ee"/><stop offset="1" stop-color="#8b5cf6"/></linearGradient></defs><rect x="2" y="2" width="28" height="28" rx="8" fill="url(#bg)" opacity=".18"/><path d="M8 22 L13 15 L17 18 L24 9" fill="none" stroke="url(#bg)" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/><circle cx="24" cy="9" r="2.3" fill="#22d3ee"/></svg>
+        </div>
+        <div>
+          <div class="brand-name">AGI <span>TRADING TERMINAL</span></div>
+          <div class="brand-sub">Web app giao dịch tự động · FCC Council · PAPER mặc định</div>
+        </div>
+      </div>
+
+      <div class="ticker" id="ticker">
+        <div class="ticker-item"><span class="t-label">BID</span><span class="t-val" id="t-bid">—</span></div>
+        <div class="ticker-item"><span class="t-label">ASK</span><span class="t-val" id="t-ask">—</span></div>
+        <div class="ticker-item"><span class="t-label">SPREAD</span><span class="t-val" id="t-spread">—</span></div>
+        <div class="ticker-item"><span class="t-label">THAY ĐỔI</span><span class="t-val" id="t-change">—</span></div>
+      </div>
+
+      <div class="badges" id="badges">
+        <span class="badge" id="badge-fcc"><span class="dot"></span><span class="b-text">FCC …</span></span>
+        <span class="badge" id="badge-source"><span class="dot"></span><span class="b-text">NGUỒN …</span></span>
+        <span class="badge" id="badge-mt5"><span class="dot"></span><span class="b-text">MT5 …</span></span>
+        <span class="badge" id="badge-latency"><span class="dot"></span><span class="b-text">— ms</span></span>
+        <span class="mode-badge paper" id="mode-badge">PAPER</span>
+      </div>
+
+      <div class="account-strip" id="account-strip">
+        <div class="acct-item"><span class="t-label">EQUITY</span><span class="acct-val" id="a-equity">—</span></div>
+        <div class="acct-item"><span class="t-label">SỐ DƯ</span><span class="acct-val" id="a-balance">—</span></div>
+        <div class="acct-item"><span class="t-label">FLOATING P&amp;L</span><span class="acct-val" id="a-floating">—</span></div>
+        <div class="acct-live" id="account-live">MT5 live (read-only): —</div>
+      </div>
+    </header>
+
+    <nav class="view-nav" id="view-nav" role="tablist" aria-label="Chế độ xem">
+      <button class="view-tab active" data-action="set-view" data-view="dashboard" role="tab">📊 Bảng điều khiển</button>
+      <button class="view-tab" data-action="set-view" data-view="systems" role="tab">🖥 Hệ thống</button>
+      <button class="view-tab" data-action="set-view" data-view="journal" role="tab">📈 Nhật ký &amp; Hiệu suất</button>
+      <button class="view-tab" data-action="set-view" data-view="evolution" role="tab">🧬 Tiến hóa &amp; LIVE AUTO</button>
+      <span class="view-nav-hint muted small">Phím tắt: <b>Esc</b> đóng bảng chi tiết</span>
+    </nav>
+
+    <div id="banner-stack" class="banner-stack" aria-live="polite"></div>
+
+    <main class="layout" id="view-dashboard">
+      <aside class="panel watchlist-panel" id="watchlist-panel">
+        <div class="panel-head">
+          <div class="panel-title"><span class="spark"></span>WATCHLIST <span class="muted small">live · Agent chọn symbol</span></div>
+        </div>
+        <div id="watchlist-body" class="watchlist-body">
+          <div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div>
+        </div>
+        <div class="watchlist-foot muted small" id="watchlist-time"></div>
+      </aside>
+
+      <aside class="panel brain-panel">
+        <div class="panel-head">
+          <div class="panel-title"><span class="spark"></span>AGI BRAIN <span class="muted small">Hội đồng 5 agent</span>
+            <span class="badge sm info" id="council-model-badge">—</span>
+            <span class="badge sm" id="council-status-badge">IDLE</span>
+          </div>
+        </div>
+        <div id="brain-body" class="brain-body">
+          <div class="empty-state">Đang tải trạng thái hội đồng…</div>
+        </div>
+        <div class="auto-cycle-row">
+          <span class="small">Auto-cycle</span>
+          <span class="countdown" id="auto-countdown">—</span>
+          <span class="auto-extra" id="auto-extra"></span>
+        </div>
+        <div class="brain-tabs">
+          <button class="tab-btn active" data-action="brain-tab" data-tab="events">Sự kiện</button>
+          <button class="tab-btn" data-action="brain-tab" data-tab="decisions">Lịch sử quyết định</button>
+        </div>
+        <div id="brain-log" class="brain-log"></div>
+      </aside>
+
+      <section class="panel positions-panel">
+        <div class="panel-head">
+          <div class="panel-title">VỊ THẾ &amp; LỆNH <span class="muted small" id="pos-summary"></span></div>
+        </div>
+        <div class="tabs">
+          <button class="tab-btn active" data-action="pos-tab" data-tab="positions">Vị thế PAPER <span class="tab-count" id="cnt-positions">0</span></button>
+          <button class="tab-btn" data-action="pos-tab" data-tab="orders">Lệnh <span class="tab-count" id="cnt-orders">0</span></button>
+          <button class="tab-btn" data-action="pos-tab" data-tab="history">Lịch sử đóng <span class="tab-count" id="cnt-history">0</span></button>
+          <button class="tab-btn" data-action="pos-tab" data-tab="live">Live MT5 <span class="tab-count" id="cnt-live">0</span></button>
+        </div>
+        <div class="table-wrap" id="positions-body">
+          <div class="empty-state">Đang tải…</div>
+        </div>
+      </section>
+
+      <aside class="panel risk-panel">
+        <div class="panel-head"><div class="panel-title">RỦI RO &amp; TÀI KHOẢN</div><span class="muted small" id="risk-symbol">—</span></div>
+        <div class="risk-grid" id="risk-gates"></div>
+        <div class="equity-box">
+          <div class="equity-head"><span class="muted small">Đường vốn (PAPER)</span><span class="small" id="equity-stats">—</span></div>
+          <canvas id="equity-canvas" aria-label="Đường vốn"></canvas>
+        </div>
+        <div id="risk-veto" class="risk-veto"></div>
+        <div class="risk-limits" id="risk-limits"></div>
+        <div class="panel-subhead">BÀI HỌC &amp; KÝ ỨC GIAO DỊCH</div>
+        <div id="journal-stats" class="journal-stats"></div>
+        <div id="journal-list" class="journal-list"></div>
+      </aside>
+
+      <section class="panel live-exec-panel" id="live-exec-panel">
+        <div class="panel-head">
+          <div class="panel-title">LIVE EXECUTION · MT5 (THẬT)
+            <span class="badge sm" id="live-exec-badge">…</span>
+            <span class="muted small" id="live-exec-mode"></span>
+          </div>
+        </div>
+        <div id="live-exec-body" class="live-exec-body"></div>
+      </section>
+
+      <section class="panel live-auto-panel" id="live-auto-panel">
+        <div class="panel-head">
+          <div class="panel-title">🔥 LIVE AUTO · TỰ ĐỘNG THẬT (VÒNG LẶP AUTO)
+            <span class="badge sm" id="live-auto-badge">…</span>
+            <span class="muted small" id="live-auto-headline"></span>
+          </div>
+        </div>
+        <div id="live-auto-body" class="live-exec-body"></div>
+      </section>
+
+      <section class="panel systems-panel">
+        <div class="panel-head">
+          <div class="panel-title">HỆ THỐNG CÓ SẴN TRÊN MÁY <span class="muted small">(read-only adapters · dca-bot · gold_trading_system · services)</span></div>
+          <span class="muted small" id="systems-time"></span>
+        </div>
+        <div id="systems-grid" class="systems-strip"></div>
+        <div id="systems-feed" class="systems-feed"></div>
+      </section>
+    </main>
+
+    <main class="view-page hidden" id="view-systems">
+      <section class="panel view-hero">
+        <div class="panel-head">
+          <div class="panel-title">🖥 HỆ THỐNG LOCAL — TỔNG HỢP READ-ONLY
+            <span class="muted small">trading_web PAPER · dca-bot · gold_trading_system · FCC · Laya · onchart bridge</span>
+          </div>
+          <div class="view-actions">
+            <span class="muted small" id="sysv-time">—</span>
+            <button class="btn btn-sm btn-ghost" data-action="refresh-systems">⟲ Làm mới</button>
+          </div>
+        </div>
+        <div class="view-body">
+          <div class="panel-subhead" style="padding-left:0">EXPOSURE TỔNG HỢP (PAPER vs THẬT)</div>
+          <div id="sysv-exposure" class="exposure-grid">
+            <div class="skeleton-block"></div><div class="skeleton-block"></div><div class="skeleton-block"></div>
+          </div>
+          <div id="sysv-errors" class="sysv-alerts"></div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head">
+          <div class="panel-title">TRẠNG THÁI TỪNG HỆ THỐNG <span class="muted small">status dot · last updated · lỗi</span></div>
+          <span class="muted small" id="sysv-count"></span>
+        </div>
+        <div id="sysv-cards" class="sysv-cards">
+          <div class="skeleton-block"></div><div class="skeleton-block"></div><div class="skeleton-block"></div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head">
+          <div class="panel-title">FEED &amp; KÝ ỨC GẦN NHẤT <span class="muted small">agi_council_feed.jsonl · agi_memory.jsonl</span></div>
+        </div>
+        <div class="view-body">
+          <div id="sysv-feeds" class="systems-feed" style="padding:0">
+            <div class="skeleton-block"></div><div class="skeleton-block"></div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <main class="view-page hidden" id="view-journal">
+      <section class="panel">
+        <div class="panel-head">
+          <div class="panel-title">📈 HIỆU SUẤT GIAO DỊCH &amp; NHẬT KÝ QUYẾT ĐỊNH
+            <span class="muted small">PAPER · read-only</span>
+          </div>
+          <div class="view-actions">
+            <button class="btn btn-sm btn-ghost" data-action="refresh-journal">⟲ Làm mới</button>
+            <a class="btn btn-sm" id="journal-csv-btn" href="/api/journal.csv" download title="Tải CSV theo bộ lọc hiện tại">⬇ Xuất CSV</a>
+          </div>
+        </div>
+        <div class="view-body">
+          <div id="perf-cards" class="perf-grid">
+            <div class="skeleton-block"></div><div class="skeleton-block"></div><div class="skeleton-block"></div><div class="skeleton-block"></div>
+          </div>
+          <div class="journal-two-col">
+            <div class="equity-big-box">
+              <div class="equity-head"><span class="muted small">ĐƯỜNG VỐN PAPER (equity curve · drawdown)</span><span class="small" id="journal-equity-stats">—</span></div>
+              <canvas id="journal-equity-canvas" aria-label="Đường vốn chi tiết"></canvas>
+            </div>
+            <div class="perf-symbols-box">
+              <div class="equity-head"><span class="muted small">HIỆU SUẤT THEO SYMBOL</span></div>
+              <div id="perf-symbols"></div>
+            </div>
+          </div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head">
+          <div class="panel-title">LỊCH SỬ QUYẾT ĐỊNH <span class="muted small" id="journal-count">—</span></div>
+        </div>
+        <div class="view-body">
+          <div class="journal-filters" id="journal-filters">
+            <label>Symbol
+              <select id="jf-symbol" class="mini-select"><option value="">Tất cả</option><option value="XAUUSDc">XAUUSDc</option></select>
+            </label>
+            <label>Hành động
+              <select id="jf-action" class="mini-select"><option value="">Tất cả</option><option value="BUY">BUY</option><option value="SELL">SELL</option><option value="HOLD">HOLD</option><option value="WAIT">WAIT</option><option value="CLOSE">CLOSE</option></select>
+            </label>
+            <label>Kết quả
+              <select id="jf-outcome" class="mini-select"><option value="">Tất cả</option><option value="WIN">WIN</option><option value="LOSS">LOSS</option><option value="BE">BE</option><option value="PENDING">Chưa đóng</option></select>
+            </label>
+            <label class="jf-search">Tìm kiếm
+              <input id="jf-q" class="mini-input" type="search" placeholder="id, lý do, model…" aria-label="Tìm trong nhật ký">
+            </label>
+            <label>Hiển thị
+              <select id="jf-limit" class="mini-select"><option value="10">10 / trang</option><option value="20" selected>20 / trang</option><option value="50">50 / trang</option></select>
+            </label>
+            <button class="btn btn-sm btn-ghost" data-action="journal-clear">Xoá lọc</button>
+          </div>
+          <div id="journal-table" class="journal-table-wrap">
+            <div class="skeleton-row"></div><div class="skeleton-row"></div><div class="skeleton-row"></div>
+          </div>
+          <div id="journal-pager" class="journal-pager"></div>
+        </div>
+      </section>
+      <section class="panel">
+        <div class="panel-head">
+          <div class="panel-title">BÀI HỌC &amp; KÝ ỨC GIAO DỊCH <span class="muted small">outcome lessons + dca-bot agi_memory.jsonl</span></div>
+        </div>
+        <div class="view-body"><div id="journal-lessons" class="lessons-grid"></div></div>
+      </section>
+    </main>
+
+    <main class="view-page hidden" id="view-evolution">
+      <section class="panel">
+        <div class="panel-head">
+          <div class="panel-title">🔥 LIVE AUTO · MT5 THẬT <span class="muted small">tự chạy không cần ngồi máy · arm bền + risk gate + circuit breaker + audit</span></div>
+          <div class="view-actions"><span class="muted small" id="evo-live-auto-time">—</span></div>
+        </div>
+        <div class="view-body"><div id="evo-live-auto"><div class="skeleton-block"></div></div></div>
+      </section>
+      <section class="panel">
+        <div class="panel-head">
+          <div class="panel-title">🧬 TIẾN HÓA CHIẾN LƯỢC <span class="muted small">genome bounded · replay evaluator · LLM reflection từ FCC · promote có bằng chứng</span></div>
+        </div>
+        <div class="view-body"><div id="evo-evolution"><div class="skeleton-block"></div></div></div>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>AGI Trading Terminal <span id="footer-version">v3.3.0</span> · cục bộ trên 127.0.0.1 · PAPER mặc định · <span id="footer-live-state">LIVE execution: —</span></span>
+      <span id="footer-status">—</span>
+    </footer>
+    </div>
+  </aside>
+
+  <div id="toast-root" class="toast-root" aria-live="assertive"></div>
+
+  <script src="/static/vendor/lightweight-charts/lightweight-charts.standalone.production.js" defer></script>
+  <script src="/static/chart_model.js" defer></script>
+  <script src="/static/superchart.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>

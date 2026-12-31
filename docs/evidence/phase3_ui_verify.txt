@@ -1,0 +1,14 @@
+[1366x768] dashboard loaded: watchlist_items=2 chart_canvas=True layers_on=6 horizontal_overflow_px=0
+[1366x768] systems view: cards=8 exposure_cards=3 feed_boxes=2 horizontal_overflow_px=0
+[1366x768] journal view: perf_cards=8 journal_rows=7 horizontal_overflow_px=0
+[1366x768] journal filter symbol=XAUUSDc -> 7 quyết định · trang 1/1 ·
+[1366x768] layer toggle swings -> on=0 localStorage={"swings":false,"events":true,"zones":true,"levels":true,"markers":true,"live":true}
+[1366x768] watchlist click BTCUSDc -> chart-symbol=BTCUSDc
+[1366x768] console_errors=0 []
+[1920x1080] dashboard loaded: watchlist_items=2 chart_canvas=True layers_on=6 horizontal_overflow_px=0
+[1920x1080] ask panel: messages=4 input=1
+[1920x1080] systems view: cards=8 exposure_cards=3 feed_boxes=2 horizontal_overflow_px=0
+[1920x1080] journal view: perf_cards=8 journal_rows=7 horizontal_overflow_px=0
+[1920x1080] journal filter symbol=XAUUSDc -> 7 quyết định · trang 1/1 ·
+[1920x1080] console_errors=0 []
+TOTAL_CONSOLE_ERRORS=0

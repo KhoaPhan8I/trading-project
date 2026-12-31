@@ -1,0 +1,1771 @@
+{
+  "ephemeral_port": 35000,
+  "state_dir": "C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\superchart-x10-live\\.scratch\\accept_v320_state_20261230_111119",
+  "server_log": "C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\superchart-x10-live\\.scratch\\accept_v320_server.log",
+  "http_probes": {
+    "viewer_gets": {
+      "/": 200,
+      "/favicon.ico": 204,
+      "/api/health": 200,
+      "/api/state": 200,
+      "/api/candles?symbol=XAUUSDc&timeframe=M5&limit=300&source=auto": 200,
+      "/api/chart/objects": 200,
+      "/api/chart/activity?since_seq=0&limit=50": 200,
+      "/api/chart/viewport": 200,
+      "/api/control/status": 200,
+      "/api/control/risk_limits": 200,
+      "/api/control/audit": 200,
+      "/api/systems": 200,
+      "/api/journal": 200,
+      "/api/evolution": 200,
+      "/api/live/auto": 200,
+      "/api/stream?once=1": 200
+    },
+    "only_view": {
+      "get_state_with_symbol": {
+        "status": 403,
+        "error": "viewer_read_only"
+      },
+      "legacy_posts": {
+        "/api/mode": {
+          "status": 403,
+          "error": "viewer_read_only"
+        },
+        "/api/config": {
+          "status": 403,
+          "error": "viewer_read_only"
+        },
+        "/api/auto": {
+          "status": 403,
+          "error": "viewer_read_only"
+        },
+        "/api/council/run": {
+          "status": 403,
+          "error": "viewer_read_only"
+        },
+        "/api/ask": {
+          "status": 403,
+          "error": "viewer_read_only"
+        },
+        "/api/paper/order": {
+          "status": 403,
+          "error": "viewer_read_only"
+        },
+        "/api/paper/close": {
+          "status": 403,
+          "error": "viewer_read_only"
+        },
+        "/api/live/arm": {
+          "status": 403,
+          "error": "viewer_read_only"
+        },
+        "/api/live/auto/arm": {
+          "status": 403,
+          "error": "viewer_read_only"
+        }
+      },
+      "chart_mutations": {
+        "POST": {
+          "status": 403,
+          "error": "only_view_enforced"
+        },
+        "PUT": {
+          "status": 403,
+          "error": "only_view_enforced"
+        },
+        "PATCH": {
+          "status": 403,
+          "error": "only_view_enforced"
+        },
+        "DELETE": {
+          "status": 403,
+          "error": "only_view_enforced"
+        }
+      }
+    },
+    "control_plane": {
+      "no_who": {
+        "status": 400,
+        "error": "who_required"
+      },
+      "wrong_confirm": {
+        "status": 403,
+        "error": "confirmation_required"
+      },
+      "non_loopback_host": {
+        "status": 403,
+        "error": "control plane answers loopback clients only"
+      },
+      "pause_ok": {
+        "status": 200,
+        "state": "PAUSED"
+      },
+      "resume_ok": {
+        "status": 200,
+        "state": "RUNNING"
+      },
+      "emergency_stop_ok": {
+        "status": 200,
+        "state": "EMERGENCY_STOP"
+      },
+      "paper_order_during_estop": {
+        "status": 400,
+        "ok": false,
+        "error": "RISK_REJECTED: emergency_stop_and_circuit_breaker (emergency_stop=True (accept-v320: acceptance probe), circuit_breaker=False (None))"
+      },
+      "emergency_release_ok": {
+        "status": 200,
+        "state": "RUNNING"
+      },
+      "audit": {
+        "status": 200,
+        "count": 7,
+        "actions": [
+          "pause",
+          "pause",
+          "pause",
+          "resume",
+          "emergency_stop",
+          "paper/order",
+          "emergency_release"
+        ],
+        "confirm_redacted": true
+      }
+    },
+    "bug2_since_seq_undefined": {
+      "status": 400,
+      "body": {
+        "ok": false,
+        "error": "invalid since_seq"
+      }
+    }
+  },
+  "lifecycle": {
+    "council_run": {
+      "start_status": 202,
+      "job_id": "job_598e8c6491",
+      "final_status": null,
+      "action": null,
+      "error": null
+    },
+    "loop_state_after_council": {
+      "state": "RUNNING",
+      "reason": "emergency_stop released by accept-v320",
+      "updated_at": "2026-12-30T04:11:23+00:00"
+    },
+    "objects_after_council": {
+      "only_view": true,
+      "count": 104,
+      "unique_ids": 104,
+      "has_all_required_fields": true,
+      "kinds": {
+        "bos_choch": 12,
+        "fvg": 48,
+        "order_block": 14,
+        "liquidity_zone": 12,
+        "liquidity_sweep": 10,
+        "support_resistance": 8
+      },
+      "states": {
+        "active": 58,
+        "mitigated": 40,
+        "consumed": 6
+      },
+      "sources": {
+        "{'agent_id': 'agi_core', 'strategy_id': 'smc_mtf', 'decision_id': None, 'origin': 'mtf_confluence'}": 47,
+        "{'agent_id': 'agi_core', 'strategy_id': 'smc_structure', 'decision_id': None, 'origin': 'smc_detector'}": 57
+      },
+      "sample": [
+        {
+          "id": "co_feac07a2f8a0",
+          "dedup_key": "bos_choch:BOS:BEAR:1797994800",
+          "kind": "bos_choch",
+          "symbol": "XAUUSDc",
+          "timeframe": "H1",
+          "coords": {
+            "t0": 1797969600.0,
+            "t1": 1797994800.0,
+            "p0": 3910.225,
+            "p1": 3898.793,
+            "price": 3910.225
+          },
+          "label": "[H1] BOS ↓",
+          "bias": "BEARISH",
+          "probability": 0.68,
+          "state": "active",
+          "source": {
+            "agent_id": "agi_core",
+            "strategy_id": "smc_mtf",
+            "decision_id": null,
+            "origin": "mtf_confluence"
+          },
+          "meta": {
+            "source_timeframe": "H1",
+            "projected_to": "M5",
+            "is_htf_projection": true,
+            "event_kind": "BOS",
+            "formed_at_t": 1797994800.0
+          },
+          "created_at": "2026-12-30T04:11:23.164655+00:00",
+          "updated_at": "2026-12-30T04:11:23.164655+00:00",
+          "expires_at": null
+        },
+        {
+          "id": "co_6af37eb0fc8b",
+          "dedup_key": "bos_choch:BOS:BEAR:1798272000",
+          "kind": "bos_choch",
+          "symbol": "XAUUSDc",
+          "timeframe": "H1",
+          "coords": {
+            "t0": 1798246800.0,
+            "t1": 1798272000.0,
+            "p0": 3825.9,
+            "p1": 3823.05,
+            "price": 3825.9
+          },
+          "label": "[H1] BOS ↓",
+          "bias": "BEARISH",
+          "probability": 0.68,
+          "state": "active",
+          "source": {
+            "agent_id": "agi_core",
+            "strategy_id": "smc_mtf",
+            "decision_id": null,
+            "origin": "mtf_confluence"
+          },
+          "meta": {
+            "source_timeframe": "H1",
+            "projected_to": "M5",
+            "is_htf_projection": true,
+            "event_kind": "BOS",
+            "formed_at_t": 1798272000.0
+          },
+          "created_at": "2026-12-30T04:11:23.164766+00:00",
+          "updated_at": "2026-12-30T04:11:23.164766+00:00",
+          "expires_at": null
+        }
+      ]
+    },
+    "viewport_after_council": {
+      "only_view": true,
+      "ai_cursor": {
+        "t": 1798603800.0,
+        "price": 3595.626,
+        "action": "OBSERVING_ZONE",
+        "label": "Watching Sweep SWING_LOW (↑)",
+        "symbol": "XAUUSDc",
+        "timeframe": "M5",
+        "stage": "ANALYZE",
+        "confidence": 0.7464,
+        "updated_at": "2026-12-30T04:11:23.185964+00:00"
+      }
+    },
+    "activity_after_council": {
+      "count": 18,
+      "latest_seq": 18,
+      "strictly_ordered": true,
+      "event_types": [
+        "ANALYSIS_FOCUS",
+        "BIAS_CHANGED",
+        "LIQUIDITY_SWEEP_DETECTED",
+        "LOOP_STAGE",
+        "MARKING_FVG",
+        "MARKING_ORDER_BLOCK",
+        "OBSERVING_ZONE",
+        "ORDER_REJECTED",
+        "SWITCHING_TIMEFRAME"
+      ]
+    },
+    "paper_order": {
+      "status": 200,
+      "ok": true,
+      "position_id": "ord_5807898405ec",
+      "ticket": 10001,
+      "entry": 3600.0,
+      "sl": 3594.0,
+      "tp": 3612.0,
+      "order_filled_in_activity": true,
+      "ai_cursor_after_order": {
+        "t": 1798603883.2658498,
+        "price": 3600.0,
+        "action": "ORDER_FILLED",
+        "label": "Filled BUY 0.01 lot @ 3600",
+        "symbol": "XAUUSDc",
+        "timeframe": "M5",
+        "stage": "EXECUTE",
+        "confidence": null,
+        "updated_at": "2026-12-30T04:11:23.265867+00:00"
+      },
+      "open_positions_in_state": 1,
+      "raw_response": {
+        "ok": true,
+        "order": {
+          "id": "ord_5807898405ec",
+          "ts": "2026-12-30T04:11:23.243+00:00",
+          "ts_epoch": 1798603883.243349,
+          "symbol": "XAUUSDc",
+          "side": "BUY",
+          "lot": 0.01,
+          "entry": 3600.0,
+          "sl": 3594.0,
+          "tp": 3612.0,
+          "status": "FILLED",
+          "mode": "PAPER",
+          "source": "MANUAL",
+          "position_id": "ord_5807898405ec",
+          "decision_id": null,
+          "note": "",
+          "ticket": 10001,
+          "source_mode": "PAPER",
+          "is_simulated": true
+        },
+        "position": {
+          "id": "ord_5807898405ec",
+          "ticket": 10001,
+          "symbol": "XAUUSDc",
+          "side": "BUY",
+          "lot": 0.01,
+          "entry": 3600.0,
+          "sl": 3594.0,
+          "tp": 3612.0,
+          "opened_at": "2026-12-30T04:11:23+00:00",
+          "opened_ts": 1798603883.255553,
+          "source": "MANUAL",
+          "decision_id": null,
+          "confidence": null,
+          "risk_pct": null,
+          "regime": null,
+          "features": {
+            "symbol": "XAUUSDc"
+          },
+          "risk_amount": 6.0,
+          "source_mode": "PAPER",
+          "strategy_id": "council",
+          "agent_id": "superchart_agi",
+          "mark": 3600.0,
+          "is_simulated": true,
+          "pnl": 0.0,
+          "age_sec": 0
+        },
+        "status": "POSITION_OPEN",
+        "source_mode": "PAPER",
+        "idempotent_replay": false,
+        "control": {
+          "action": "paper/order",
+          "who": "accept-v320",
+          "audit_id": "au_ec0cf49adf"
+        }
+      }
+    },
+    "paper_close": {
+      "status": 200,
+      "ok": true,
+      "open_positions_after": 0,
+      "closed_trades_after": 1,
+      "closing_events": []
+    }
+  },
+  "screenshots": {
+    "demo_1600x900": {
+      "viewport": "1600x900",
+      "screenshot": "C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\superchart-x10-live\\docs\\evidence\\acceptance_v320\\superchart_1600x900.png",
+      "bytes": 267191,
+      "mask_result": null,
+      "secondary_pii_matches": null,
+      "console_error_count": 2,
+      "console_errors": [
+        "Failed to load resource: the server responded with a status of 400 (Bad Request)",
+        "Failed to load resource: the server responded with a status of 400 (Bad Request)"
+      ],
+      "console_warning_count": 0,
+      "console_warnings": [],
+      "page_error_count": 0,
+      "page_errors": [],
+      "http_error_count": 2,
+      "http_errors": [
+        {
+          "status": 400,
+          "method": "GET",
+          "path": "/api/chart/activity?since_seq=undefined"
+        },
+        {
+          "status": 400,
+          "method": "GET",
+          "path": "/api/chart/activity?since_seq=undefined"
+        }
+      ],
+      "request_failed_count": 0,
+      "request_failed": [],
+      "request_counts": {
+        "GET /": 1,
+        "GET /static/styles.css": 1,
+        "GET /static/vendor/lightweight-charts/lightweight-charts.standalone.production.js": 1,
+        "GET /static/chart_model.js": 1,
+        "GET /static/superchart.js": 1,
+        "GET /static/app.js": 1,
+        "GET /api/state": 6,
+        "GET /api/candles": 9,
+        "GET /api/chart/viewport": 3,
+        "GET /api/stream": 1,
+        "GET /api/council/status": 5,
+        "GET /api/chart/objects": 2,
+        "GET /api/chart/activity": 2,
+        "GET /api/control/status": 2
+      },
+      "non_get_requests": {},
+      "dom": {
+        "title": "AGI Trading Terminal — Web Trading App",
+        "layout": {
+          "vw": 1600,
+          "vh": 900,
+          "legend": {
+            "l": 8,
+            "t": 52,
+            "r": 696,
+            "b": 120,
+            "w": 688,
+            "h": 68
+          },
+          "rows": [
+            {
+              "l": 8,
+              "t": 74,
+              "r": 141,
+              "b": 88,
+              "w": 133,
+              "h": 14
+            },
+            {
+              "l": 157,
+              "t": 74,
+              "r": 290,
+              "b": 88,
+              "w": 133,
+              "h": 14
+            },
+            {
+              "l": 306,
+              "t": 74,
+              "r": 415,
+              "b": 88,
+              "w": 109,
+              "h": 14
+            },
+            {
+              "l": 431,
+              "t": 74,
+              "r": 539,
+              "b": 88,
+              "w": 108,
+              "h": 14
+            },
+            {
+              "l": 555,
+              "t": 74,
+              "r": 688,
+              "b": 88,
+              "w": 134,
+              "h": 14
+            },
+            {
+              "l": 8,
+              "t": 88,
+              "r": 141,
+              "b": 102,
+              "w": 133,
+              "h": 14
+            },
+            {
+              "l": 157,
+              "t": 88,
+              "r": 290,
+              "b": 102,
+              "w": 133,
+              "h": 14
+            },
+            {
+              "l": 306,
+              "t": 88,
+              "r": 415,
+              "b": 102,
+              "w": 109,
+              "h": 14
+            },
+            {
+              "l": 431,
+              "t": 88,
+              "r": 539,
+              "b": 102,
+              "w": 108,
+              "h": 14
+            },
+            {
+              "l": 555,
+              "t": 88,
+              "r": 688,
+              "b": 102,
+              "w": 134,
+              "h": 14
+            }
+          ],
+          "logo": {
+            "l": 1447,
+            "t": 849,
+            "r": 1482,
+            "b": 868,
+            "w": 35,
+            "h": 19
+          },
+          "wrapped": true,
+          "overlap": false
+        },
+        "stats": {
+          "draws": 68,
+          "band": 286,
+          "zones": 28,
+          "marks": 23,
+          "ai": {
+            "i": 299,
+            "price": 3600,
+            "action": "ORDER_FILLED"
+          },
+          "plan": null,
+          "positions": [
+            {
+              "id": "paper:ord_5807898405ec",
+              "source": "PAPER",
+              "side": "BUY",
+              "lot": 0.01,
+              "entry": 3600,
+              "sl": 3594,
+              "tp": 3612,
+              "profit": 0,
+              "currency": "USD",
+              "ts": 1798603883.255553
+            }
+          ],
+          "orders": [],
+          "closed": 0,
+          "lines": 3,
+          "tags": [
+            {
+              "price": 3600,
+              "text": "PAPER +0.00 USD",
+              "back": "#8b9bb4",
+              "label": "MUA 0.01",
+              "color": "#38bdf8"
+            }
+          ],
+          "boxes": [
+            {
+              "x0": 299,
+              "entry": 3600,
+              "sl": 3594,
+              "tp": 3612
+            }
+          ],
+          "activity": 0,
+          "drawables": 108,
+          "orderMarkers": 0,
+          "cursor": "ORDER_FILLED",
+          "feed": 0
+        },
+        "ws_symbol": "XAUUSDc",
+        "ws_timeframe": "M5",
+        "sc_loop": "VÒNG LẶP RUNNING",
+        "chart_source_chip": "DEMO (mô phỏng)",
+        "chart_updated": "as_of 11:11:28 · trễ 0s · DEMO",
+        "sc_ohlc": "O3605.491 H3606.056 L3596.038 C3600.000 -0.15% KL5.34K",
+        "sc_status": "PAPERCB OKHÔM NAY1/10CHUỖI LỖ0PAPER P&L+0.00R · +0.00 USDWIN0.0%GEN0QUYẾT ĐỊNH—",
+        "sc_demo": {
+          "exists": true,
+          "hiddenClass": false,
+          "display": "flex",
+          "visibility": "visible",
+          "text": "DEMODỮ LIỆU MÔ PHỎNG — KHÔNG PHẢI GIÁ THẬT",
+          "rect": {
+            "l": 645,
+            "t": 363,
+            "r": 955,
+            "b": 427,
+            "w": 310,
+            "h": 64
+          }
+        },
+        "chart_fallback": {
+          "exists": true,
+          "hiddenClass": true,
+          "display": "none",
+          "visibility": "visible",
+          "text": "Không tải được dữ liệu nến: fetchChartObjects is not defined",
+          "rect": {
+            "l": 0,
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "w": 0,
+            "h": 0
+          }
+        },
+        "sc_ai": {
+          "exists": true,
+          "hiddenClass": false,
+          "display": "flex",
+          "visibility": "visible",
+          "text": "AIEXECUTEORDER_FILLED · Filled BUY 0.01 lot @ 3600 · M5",
+          "rect": {
+            "l": 1090,
+            "t": 361,
+            "r": 1428,
+            "b": 385,
+            "w": 338,
+            "h": 24
+          }
+        },
+        "sc_feed_count": 1,
+        "sc_feed_rows": [
+          "Chưa có hành động nào."
+        ],
+        "sc_activity_count_text": "0",
+        "sc_activity_li_count": 0,
+        "sc_activity_items": [],
+        "super_buttons": [
+          {
+            "id": "btn-drawer",
+            "action": "open-drawer",
+            "text": "☰ Chi tiết",
+            "label": ""
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn EMA20"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn EMA50"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn ATR14"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn ADX14"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn VÙNG"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn CẤU TRÚC"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn KẾ HOẠCH"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn VỊ THẾ"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn GIAO DỊCH"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn AI"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn Volume"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn RSI14"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn TÍN HIỆU"
+          }
+        ],
+        "forms_count": 0,
+        "inputs": [
+          {
+            "tag": "SELECT",
+            "id": "jf-symbol",
+            "type": "select-one",
+            "inDrawer": true
+          },
+          {
+            "tag": "SELECT",
+            "id": "jf-action",
+            "type": "select-one",
+            "inDrawer": true
+          },
+          {
+            "tag": "SELECT",
+            "id": "jf-outcome",
+            "type": "select-one",
+            "inDrawer": true
+          },
+          {
+            "tag": "INPUT",
+            "id": "jf-q",
+            "type": "search",
+            "inDrawer": true
+          },
+          {
+            "tag": "SELECT",
+            "id": "jf-limit",
+            "type": "select-one",
+            "inDrawer": true
+          }
+        ],
+        "footer_text": "AGI Trading Terminal v2.1.0 · cục bộ trên 127.0.0.1 · PAPER mặc định · LIVE execution tắt an toàn\n      Cập nhật 11:11:29 · chế độ PAPER · nguồn tự động",
+        "ohlc_parsed": {
+          "o": 3605.491,
+          "h": 3606.056,
+          "l": 3596.038,
+          "c": 3600.0
+        },
+        "api_last_bar": {
+          "t": 1798603800,
+          "o": 3605.491,
+          "h": 3606.056,
+          "l": 3596.038,
+          "c": 3600.0,
+          "v": 5344.72
+        },
+        "bar_match": {
+          "o": true,
+          "h": true,
+          "l": true,
+          "c": true
+        }
+      }
+    },
+    "demo_1366x768": {
+      "viewport": "1366x768",
+      "screenshot": "C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\superchart-x10-live\\docs\\evidence\\acceptance_v320\\superchart_1366x768.png",
+      "bytes": 249419,
+      "mask_result": null,
+      "secondary_pii_matches": null,
+      "console_error_count": 2,
+      "console_errors": [
+        "Failed to load resource: the server responded with a status of 400 (Bad Request)",
+        "Failed to load resource: the server responded with a status of 400 (Bad Request)"
+      ],
+      "console_warning_count": 0,
+      "console_warnings": [],
+      "page_error_count": 0,
+      "page_errors": [],
+      "http_error_count": 2,
+      "http_errors": [
+        {
+          "status": 400,
+          "method": "GET",
+          "path": "/api/chart/activity?since_seq=undefined"
+        },
+        {
+          "status": 400,
+          "method": "GET",
+          "path": "/api/chart/activity?since_seq=undefined"
+        }
+      ],
+      "request_failed_count": 0,
+      "request_failed": [],
+      "request_counts": {
+        "GET /": 1,
+        "GET /static/styles.css": 1,
+        "GET /static/vendor/lightweight-charts/lightweight-charts.standalone.production.js": 1,
+        "GET /static/chart_model.js": 1,
+        "GET /static/superchart.js": 1,
+        "GET /static/app.js": 1,
+        "GET /api/state": 5,
+        "GET /api/candles": 8,
+        "GET /api/chart/viewport": 3,
+        "GET /api/stream": 1,
+        "GET /api/council/status": 4,
+        "GET /api/chart/objects": 2,
+        "GET /api/chart/activity": 2,
+        "GET /api/control/status": 2
+      },
+      "non_get_requests": {},
+      "dom": {
+        "title": "AGI Trading Terminal — Web Trading App",
+        "layout": {
+          "vw": 1366,
+          "vh": 768,
+          "legend": {
+            "l": 8,
+            "t": 52,
+            "r": 696,
+            "b": 120,
+            "w": 688,
+            "h": 68
+          },
+          "rows": [
+            {
+              "l": 8,
+              "t": 74,
+              "r": 141,
+              "b": 88,
+              "w": 133,
+              "h": 14
+            },
+            {
+              "l": 157,
+              "t": 74,
+              "r": 290,
+              "b": 88,
+              "w": 133,
+              "h": 14
+            },
+            {
+              "l": 306,
+              "t": 74,
+              "r": 415,
+              "b": 88,
+              "w": 109,
+              "h": 14
+            },
+            {
+              "l": 431,
+              "t": 74,
+              "r": 539,
+              "b": 88,
+              "w": 108,
+              "h": 14
+            },
+            {
+              "l": 555,
+              "t": 74,
+              "r": 688,
+              "b": 88,
+              "w": 134,
+              "h": 14
+            },
+            {
+              "l": 8,
+              "t": 88,
+              "r": 141,
+              "b": 102,
+              "w": 133,
+              "h": 14
+            },
+            {
+              "l": 157,
+              "t": 88,
+              "r": 290,
+              "b": 102,
+              "w": 133,
+              "h": 14
+            },
+            {
+              "l": 306,
+              "t": 88,
+              "r": 415,
+              "b": 102,
+              "w": 109,
+              "h": 14
+            },
+            {
+              "l": 431,
+              "t": 88,
+              "r": 539,
+              "b": 102,
+              "w": 108,
+              "h": 14
+            },
+            {
+              "l": 555,
+              "t": 88,
+              "r": 688,
+              "b": 102,
+              "w": 134,
+              "h": 14
+            }
+          ],
+          "logo": {
+            "l": 1213,
+            "t": 717,
+            "r": 1248,
+            "b": 736,
+            "w": 35,
+            "h": 19
+          },
+          "wrapped": true,
+          "overlap": false
+        },
+        "stats": {
+          "draws": 72,
+          "band": 286,
+          "zones": 28,
+          "marks": 23,
+          "ai": {
+            "i": 299,
+            "price": 3600,
+            "action": "ORDER_FILLED"
+          },
+          "plan": null,
+          "positions": [
+            {
+              "id": "paper:ord_5807898405ec",
+              "source": "PAPER",
+              "side": "BUY",
+              "lot": 0.01,
+              "entry": 3600,
+              "sl": 3594,
+              "tp": 3612,
+              "profit": 0,
+              "currency": "USD",
+              "ts": 1798603883.255553
+            }
+          ],
+          "orders": [],
+          "closed": 0,
+          "lines": 3,
+          "tags": [
+            {
+              "price": 3600,
+              "text": "PAPER +0.00 USD",
+              "back": "#8b9bb4",
+              "label": "MUA 0.01",
+              "color": "#38bdf8"
+            }
+          ],
+          "boxes": [
+            {
+              "x0": 299,
+              "entry": 3600,
+              "sl": 3594,
+              "tp": 3612
+            }
+          ],
+          "activity": 0,
+          "drawables": 108,
+          "orderMarkers": 0,
+          "cursor": "ORDER_FILLED",
+          "feed": 0
+        },
+        "ws_symbol": "XAUUSDc",
+        "ws_timeframe": "M5",
+        "sc_loop": "VÒNG LẶP RUNNING",
+        "chart_source_chip": "DEMO (mô phỏng)",
+        "chart_updated": "as_of 11:11:34 · trễ 0s · DEMO",
+        "sc_ohlc": "O3605.491 H3606.056 L3596.038 C3600.000 -0.15% KL5.34K",
+        "sc_status": "PAPERCB OKHÔM NAY1/10CHUỖI LỖ0PAPER P&L+0.00R · +0.00 USDWIN0.0%GEN0QUYẾT ĐỊNH—",
+        "sc_demo": {
+          "exists": true,
+          "hiddenClass": false,
+          "display": "flex",
+          "visibility": "visible",
+          "text": "DEMODỮ LIỆU MÔ PHỎNG — KHÔNG PHẢI GIÁ THẬT",
+          "rect": {
+            "l": 528,
+            "t": 307,
+            "r": 838,
+            "b": 371,
+            "w": 310,
+            "h": 64
+          }
+        },
+        "chart_fallback": {
+          "exists": true,
+          "hiddenClass": true,
+          "display": "none",
+          "visibility": "visible",
+          "text": "Không tải được dữ liệu nến: fetchChartObjects is not defined",
+          "rect": {
+            "l": 0,
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "w": 0,
+            "h": 0
+          }
+        },
+        "sc_ai": {
+          "exists": true,
+          "hiddenClass": false,
+          "display": "flex",
+          "visibility": "visible",
+          "text": "AIEXECUTEORDER_FILLED · Filled BUY 0.01 lot @ 3600 · M5",
+          "rect": {
+            "l": 868,
+            "t": 310,
+            "r": 1206,
+            "b": 334,
+            "w": 338,
+            "h": 24
+          }
+        },
+        "sc_feed_count": 1,
+        "sc_feed_rows": [
+          "Chưa có hành động nào."
+        ],
+        "sc_activity_count_text": "0",
+        "sc_activity_li_count": 0,
+        "sc_activity_items": [],
+        "super_buttons": [
+          {
+            "id": "btn-drawer",
+            "action": "open-drawer",
+            "text": "☰ Chi tiết",
+            "label": ""
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn EMA20"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn EMA50"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn ATR14"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn ADX14"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn VÙNG"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn CẤU TRÚC"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn KẾ HOẠCH"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn VỊ THẾ"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn GIAO DỊCH"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn AI"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn Volume"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn RSI14"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn TÍN HIỆU"
+          }
+        ],
+        "forms_count": 0,
+        "inputs": [
+          {
+            "tag": "SELECT",
+            "id": "jf-symbol",
+            "type": "select-one",
+            "inDrawer": true
+          },
+          {
+            "tag": "SELECT",
+            "id": "jf-action",
+            "type": "select-one",
+            "inDrawer": true
+          },
+          {
+            "tag": "SELECT",
+            "id": "jf-outcome",
+            "type": "select-one",
+            "inDrawer": true
+          },
+          {
+            "tag": "INPUT",
+            "id": "jf-q",
+            "type": "search",
+            "inDrawer": true
+          },
+          {
+            "tag": "SELECT",
+            "id": "jf-limit",
+            "type": "select-one",
+            "inDrawer": true
+          }
+        ],
+        "footer_text": "AGI Trading Terminal v2.1.0 · cục bộ trên 127.0.0.1 · PAPER mặc định · LIVE execution tắt an toàn\n      Cập nhật 11:11:36 · chế độ PAPER · nguồn tự động",
+        "ohlc_parsed": {
+          "o": 3605.491,
+          "h": 3606.056,
+          "l": 3596.038,
+          "c": 3600.0
+        },
+        "api_last_bar": {
+          "t": 1798603800,
+          "o": 3605.491,
+          "h": 3606.056,
+          "l": 3596.038,
+          "c": 3600.0,
+          "v": 5344.72
+        },
+        "bar_match": {
+          "o": true,
+          "h": true,
+          "l": true,
+          "c": true
+        }
+      }
+    },
+    "live_8788_masked_1600x900": {
+      "viewport": "1600x900",
+      "screenshot": "C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\superchart-x10-live\\docs\\evidence\\acceptance_v320\\superchart_live_8788_masked_1600x900.png",
+      "bytes": 197555,
+      "mask_result": "mask on, leftover=0",
+      "secondary_pii_matches": 0,
+      "console_error_count": 0,
+      "console_errors": [],
+      "console_warning_count": 0,
+      "console_warnings": [],
+      "page_error_count": 0,
+      "page_errors": [],
+      "http_error_count": 0,
+      "http_errors": [],
+      "request_failed_count": 0,
+      "request_failed": [],
+      "request_counts": {
+        "GET /": 1,
+        "GET /static/styles.css": 1,
+        "GET /static/vendor/lightweight-charts/lightweight-charts.standalone.production.js": 1,
+        "GET /static/chart_model.js": 1,
+        "GET /static/superchart.js": 1,
+        "GET /static/app.js": 1,
+        "GET /api/state": 1,
+        "GET /api/candles": 2,
+        "GET /api/chart/viewport": 1,
+        "GET /api/stream": 1
+      },
+      "non_get_requests": {},
+      "dom": {
+        "title": "AGI Trading Terminal — Web Trading App",
+        "layout": {
+          "vw": 1600,
+          "vh": 900,
+          "legend": {
+            "l": 8,
+            "t": 52,
+            "r": 716,
+            "b": 120,
+            "w": 708,
+            "h": 68
+          },
+          "rows": [
+            {
+              "l": 8,
+              "t": 74,
+              "r": 141,
+              "b": 88,
+              "w": 133,
+              "h": 14
+            },
+            {
+              "l": 157,
+              "t": 74,
+              "r": 290,
+              "b": 88,
+              "w": 133,
+              "h": 14
+            },
+            {
+              "l": 306,
+              "t": 74,
+              "r": 415,
+              "b": 88,
+              "w": 109,
+              "h": 14
+            },
+            {
+              "l": 431,
+              "t": 74,
+              "r": 545,
+              "b": 88,
+              "w": 114,
+              "h": 14
+            },
+            {
+              "l": 561,
+              "t": 74,
+              "r": 708,
+              "b": 88,
+              "w": 147,
+              "h": 14
+            },
+            {
+              "l": 8,
+              "t": 88,
+              "r": 141,
+              "b": 102,
+              "w": 133,
+              "h": 14
+            },
+            {
+              "l": 157,
+              "t": 88,
+              "r": 290,
+              "b": 102,
+              "w": 133,
+              "h": 14
+            },
+            {
+              "l": 306,
+              "t": 88,
+              "r": 415,
+              "b": 102,
+              "w": 109,
+              "h": 14
+            },
+            {
+              "l": 431,
+              "t": 88,
+              "r": 545,
+              "b": 102,
+              "w": 114,
+              "h": 14
+            },
+            {
+              "l": 561,
+              "t": 88,
+              "r": 708,
+              "b": 102,
+              "w": 147,
+              "h": 14
+            }
+          ],
+          "logo": {
+            "l": 1493,
+            "t": 849,
+            "r": 1528,
+            "b": 868,
+            "w": 35,
+            "h": 19
+          },
+          "wrapped": true,
+          "overlap": false
+        },
+        "stats": {
+          "draws": 18,
+          "band": 286,
+          "zones": 0,
+          "marks": 0,
+          "ai": {
+            "i": 298,
+            "price": 3547.7615,
+            "action": "OBSERVING_ZONE"
+          },
+          "plan": null,
+          "positions": [],
+          "orders": [],
+          "closed": 13,
+          "lines": 0,
+          "tags": [],
+          "boxes": [],
+          "activity": 0,
+          "drawables": 0,
+          "orderMarkers": 0,
+          "cursor": "OBSERVING_ZONE",
+          "feed": 0
+        },
+        "ws_symbol": "XAUUSDc",
+        "ws_timeframe": "M5",
+        "sc_loop": "VÒNG LẶP —",
+        "chart_source_chip": "MT5 LIVE · [broker-server]",
+        "chart_updated": "as_of 11:11:41 · trễ 0s · MT5_LIVE",
+        "sc_ohlc": "O3548.699 H3550.565 L3548.654 C3550.243 +0.04% KL206",
+        "sc_status": "LIVE · READ-ONLYCB OKHÔM NAY8/25CHUỖI LỖ1/4LIVE P&L+3.77R · +157.70 USDWIN62.5%GEN0QUYẾT ĐỊNH11:11:39 · CHỜ · 0%",
+        "sc_demo": {
+          "exists": true,
+          "hiddenClass": true,
+          "display": "none",
+          "visibility": "visible",
+          "text": "DEMODỮ LIỆU MÔ PHỎNG — KHÔNG PHẢI GIÁ THẬT",
+          "rect": {
+            "l": 0,
+            "t": 0,
+            "r": 0,
+            "b": 0,
+            "w": 0,
+            "h": 0
+          }
+        },
+        "chart_fallback": {
+          "exists": true,
+          "hiddenClass": false,
+          "display": "block",
+          "visibility": "visible",
+          "text": "Không tải được dữ liệu nến: fetchChartObjects is not defined",
+          "rect": {
+            "l": 611,
+            "t": 367,
+            "r": 989,
+            "b": 408,
+            "w": 377,
+            "h": 41
+          }
+        },
+        "sc_ai": {
+          "exists": true,
+          "hiddenClass": false,
+          "display": "flex",
+          "visibility": "visible",
+          "text": "AIANALYZEOBSERVING_ZONE · Watching EQL (SSL) · 74% · M5",
+          "rect": {
+            "l": 1105,
+            "t": 371,
+            "r": 1459,
+            "b": 395,
+            "w": 354,
+            "h": 24
+          }
+        },
+        "sc_feed_count": 1,
+        "sc_feed_rows": [
+          "Chưa có hành động nào."
+        ],
+        "sc_activity_count_text": "0",
+        "sc_activity_li_count": 0,
+        "sc_activity_items": [],
+        "super_buttons": [
+          {
+            "id": "btn-drawer",
+            "action": "open-drawer",
+            "text": "☰ Chi tiết",
+            "label": ""
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn EMA20"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn EMA50"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn ATR14"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn ADX14"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn VÙNG"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn CẤU TRÚC"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn KẾ HOẠCH"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn VỊ THẾ"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn GIAO DỊCH"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn AI"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn Volume"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn RSI14"
+          },
+          {
+            "id": "",
+            "action": "toggle-layer",
+            "text": "",
+            "label": "Ẩn TÍN HIỆU"
+          }
+        ],
+        "forms_count": 0,
+        "inputs": [
+          {
+            "tag": "SELECT",
+            "id": "jf-symbol",
+            "type": "select-one",
+            "inDrawer": true
+          },
+          {
+            "tag": "SELECT",
+            "id": "jf-action",
+            "type": "select-one",
+            "inDrawer": true
+          },
+          {
+            "tag": "SELECT",
+            "id": "jf-outcome",
+            "type": "select-one",
+            "inDrawer": true
+          },
+          {
+            "tag": "INPUT",
+            "id": "jf-q",
+            "type": "search",
+            "inDrawer": true
+          },
+          {
+            "tag": "SELECT",
+            "id": "jf-limit",
+            "type": "select-one",
+            "inDrawer": true
+          }
+        ],
+        "footer_text": "AGI Trading Terminal v2.1.0 · cục bộ trên 127.0.0.1 · PAPER mặc định · LIVE execution ĐANG ARM\n      Cập nhật 11:11:41 · chế độ LIVE · nguồn tự động",
+        "ohlc_parsed": {
+          "o": 3548.699,
+          "h": 3550.565,
+          "l": 3548.654,
+          "c": 3550.243
+        },
+        "api_last_bar": {
+          "t": 1798603800,
+          "o": 3548.699,
+          "h": 3550.565,
+          "l": 3548.654,
+          "c": 3550.243,
+          "v": 206.0
+        },
+        "bar_match": {
+          "o": true,
+          "h": true,
+          "l": true,
+          "c": true
+        }
+      }
+    }
+  },
+  "teardown": {
+    "returncode": 1,
+    "port_closed": true
+  },
+  "health": {
+    "ok": true,
+    "status": "healthy",
+    "service": "trading-web",
+    "app": "AGI Trading Terminal",
+    "version": "3.2.0",
+    "uptime_sec": 0,
+    "port": 35000,
+    "mode": "PAPER",
+    "paper_only": true,
+    "live_execution_enabled": false,
+    "live_execution_active": false,
+    "fcc": {
+      "healthy": true,
+      "latency_ms": 2,
+      "error": null,
+      "model": ""
+    },
+    "market": {
+      "symbol": "XAUUSDc",
+      "source": "DEMO",
+      "source_label": "DEMO (mô phỏng)",
+      "is_live": false,
+      "is_demo": true,
+      "stale": false,
+      "age_sec": 0,
+      "bid": 3600.0,
+      "ask": 3600.0
+    },
+    "market_stale": false,
+    "last_bar_time": 1798603800,
+    "last_bar_time_iso": "2026-12-30T04:10:00+00:00",
+    "stale_sec": 80,
+    "mt5_python": "C:\\Python314\\python.exe",
+    "pending_jobs": 0,
+    "last_seq": 0,
+    "skills": [
+      "context-sentiment",
+      "execution-trader",
+      "market-structure",
+      "momentum-volatility",
+      "risk-manager"
+    ],
+    "memory": {
+      "decisions": 0,
+      "outcomes": 0,
+      "wins": 0,
+      "losses": 0,
+      "winrate": 0.0,
+      "total_pnl_r": 0,
+      "streak": 0
+    },
+    "auto": {
+      "enabled": false,
+      "interval_sec": 60,
+      "symbols": [],
+      "effective_symbols": [
+        "XAUUSDc"
+      ],
+      "auto_execute": true,
+      "agent_paused": false,
+      "emergency_stop": false,
+      "safe_lock": false,
+      "next_cycle_at": null,
+      "next_cycle_at_iso": null,
+      "remaining_sec": null,
+      "last_cycle_at": null,
+      "last_cycle_at_iso": null,
+      "last_cycle_symbols": [],
+      "consecutive_failures": 0,
+      "cooldown_until": null,
+      "cooldown_remaining_sec": 0,
+      "backing_off": false,
+      "last_error": null,
+      "evolution": null,
+      "market_stale": false,
+      "stale_data": false,
+      "stale_symbols": [],
+      "stale": [],
+      "last_bar_time": 1798603800,
+      "last_bar_time_iso": "2026-12-30T04:10:00+00:00",
+      "stale_sec": 80,
+      "stale_limit_sec": 3000.0,
+      "stale_bars": 10.0,
+      "max_stale_bars": 10.0,
+      "auto_paused": false,
+      "paused_reason": null,
+      "min_interval_sec": 30,
+      "max_interval_sec": 600
+    },
+    "live_session_armed": false,
+    "live_auto": {
+      "ok": true,
+      "enabled": false,
+      "mode": "PAPER",
+      "armed": false,
+      "active": false,
+      "can_trade": false,
+      "min_target_lot": 0.0,
+      "target_equity_usc": 0.0,
+      "target_locked": false,
+      "target_reached_at": null,
+      "target_reached_equity": null,
+      "min_account_equity_usc": 0.0,
+      "own_day_pl": null,
+      "own_floating_pnl": null,
+      "own_daily_loss_pct": null,
+      "trade_block_reason": "live_execution_disabled",
+      "cannot_trade_reason": "live_execution_disabled",
+      "block_reason": "live_execution_disabled",
+      "block_reasons": [
+        "live_execution_disabled",
+        "mode_not_live",
+        "live_auto_not_armed"
+      ],
+      "stale_data": false,
+      "market_stale": false,
+      "stale_symbols": [],
+      "stale_sec": 80,
+      "last_bar_time": 1798603800,
+      "last_bar_time_iso": "2026-12-30T04:10:00+00:00",
+      "stale_limit_sec": 3000.0,
+      "stale_bars": 10.0,
+      "armed_at": null,
+      "armed_at_iso": null,
+      "expires_at": null,
+      "expires_at_iso": null,
+      "remaining_sec": 0,
+      "ttl_sec": 604800,
+      "armed_by": null,
+      "note": "",
+      "last_expired_at": null,
+      "circuit_breaker": {
+        "open": false,
+        "reason": null,
+        "date": null,
+        "tripped_at": null,
+        "locked_for_day": false
+      },
+      "can_arm": false,
+      "arm_blocked_reason": "LIVE EXECUTION đang tắt để an toàn (live_execution_enabled=false).",
+      "status_label": "TẮT",
+      "magic": 20261224,
+      "confirm_phrase_required": "XAC NHAN LIVE",
+      "requires_confirm_auto_risk": true,
+      "risk_gates": {
+        "symbol_whitelist": [
+          "XAUUSDc",
+          "BTCUSDc"
+        ],
+        "max_risk_pct": 0.5,
+        "hard_max_risk_pct": 1.0,
+        "min_target_lot": 0.0,
+        "target_equity_usc": 0.0,
+        "min_account_equity_usc": 0.0,
+        "daily_loss_stop_pct": 3.0,
+        "max_positions": 2,
+        "max_positions_per_symbol": 1,
+        "one_entry_per_signal_bar": false,
+        "pyramid_requires_breakeven": false,
+        "sizing_equity_basis": "equity",
+        "max_spread_points": 350.0,
+        "max_volume": 1.0,
+        "max_daily_trades": 5,
+        "max_consecutive_losses": 2,
+        "max_errors": 5,
+        "order_retry_cooldown_sec": 60.0,
+        "magic": 20261224
+      },
+      "performance": {
+        "closed": 0,
+        "open": 0,
+        "trades": 0,
+        "wins": 0,
+        "losses": 0,
+        "be": 0,
+        "winrate": 0.0,
+        "total_pnl": 0,
+        "total_pnl_r": 0,
+        "total_r": 0,
+        "expectancy_r": 0.0,
+        "expectancy": 0.0,
+        "profit_factor": 0.0,
+        "max_drawdown_r": 0.0,
+        "consecutive_losses": 0,
+        "errors": 0,
+        "today": {
+          "date": "2026-12-30",
+          "trades": 0,
+          "pnl": 0.0,
+          "realized_pnl": 0.0
+        },
+        "today_trades": 0,
+        "today_pnl": 0.0,
+        "day_pl": 0.0,
+        "currency": "",
+        "open_tickets": [],
+        "open_symbols": [],
+        "updated_at": "2026-12-30T04:11:19+00:00",
+        "circuit_breaker": {
+          "open": false,
+          "reason": null,
+          "date": null,
+          "tripped_at": null,
+          "locked_for_day": false
+        }
+      },
+      "audit_tail": []
+    },
+    "control": {
+      "loop_state": {
+        "state": "RUNNING",
+        "reason": null,
+        "updated_at": null
+      },
+      "agent_paused": false,
+      "emergency_stop": false,
+      "emergency_stop_reason": null,
+      "circuit_breaker_open": false,
+      "live_trading_armed": false,
+      "mode": "PAPER"
+    },
+    "evolution": {
+      "enabled": true,
+      "generation": 0
+    },
+    "server_time": "2026-12-30T04:11:20+00:00"
+  }
+}

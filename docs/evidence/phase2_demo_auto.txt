@@ -1,0 +1,75 @@
+Phase 2 PAPER AUTO demo — port 8789 (worktree agi-webapp)
+============================================================
+Date: 2026-12-24 (local +07:00)
+Server start command (workdir = worktree root):
+    python run_server.py --port 8789 --source demo
+State dir: data/trading_web (worktree) — auto_config.json, paper.json, latest_verdicts.json,
+           council/decisions.jsonl, council/outcomes.jsonl, council/events.jsonl, logs/app.log
+
+1) Health check
+   GET http://127.0.0.1:8789/api/health
+   -> {"ok":true,"status":"healthy","service":"trading-web","app":"AGI Trading Terminal","version":"2.0.0",
+       "port":8789,"mode":"PAPER","paper_only":true,"live_execution_enabled":false,
+       "live_execution_active":false,"fcc":{"healthy":true,"latency_ms":2,"error":null,
+       "model":"anthropic/opencode_zen/deepseek-v4.1-flash-free"}, ...}
+   (saved in phase2_demo_health.json)
+
+2) Enable AUTO (30s interval, XAUUSDc) via API
+   POST http://127.0.0.1:8789/api/auto
+   body: {"enabled":true,"interval_sec":30,"symbols":["XAUUSDc"]}
+   -> 200 {"ok":true,"auto":{"enabled":true,"interval_sec":30,"symbols":["XAUUSDc"],
+          "effective_symbols":["XAUUSDc"],"auto_execute":true,"remaining_sec":30,
+          "min_interval_sec":30,"max_interval_sec":600, ...}}
+
+3) Scheduler auto-cycles executed (server-side, real FCC gateway :8082 + DEMO bars for --source demo)
+   - Cycle 1 launched at 15:29:45 (last_cycle_at_iso), job trigger="auto" (state.council.job.trigger)
+   - Cycle 2 launched at 15:30:52; both in history with auto_cycle=true and execution block.
+   - Latest verdict (created_at 2026-12-24T15:31:51+07:00):
+       action: WAIT (HOLD/WAIT — no trade)
+       auto_cycle: true
+       execution: {"auto": true, "opened": false, "closed": [],
+                   "note": "WAIT — không có hành động PAPER"}
+       fcc.healthy: true
+       fcc.model_used: anthropic/opencode_zen/deepseek-v4.1-flash-free
+       latency_ms: 58597
+       agents (3/3 ok):
+         structure: BEAR   conf 0.62  model deepseek-v4.1-flash-free
+         momentum : NEUTRAL conf 0.38  model deepseek-v4.1-flash-free
+         context  : NEUTRAL conf 0.40  model deepseek-v4.1-flash-free
+       rationale (VI): "Phe giảm 0.4429 dưới ngưỡng 0.45, neutral 0.5571; ADX 14.98 yếu,
+                        MACD hist -0.57, RSI 45.99 trung tính, giá quanh EMA200 3602.3;
+                        thiếu xác nhận nên đứng ngoài."
+   - WAIT explained: council votes neutral/bear below confidence threshold + weak ADX / neutral RSI
+     / price around EMA200 -> Execution Trader & Risk Manager keep flat -> AUTO execution note records
+     "WAIT — không có hành động PAPER", zero PAPER positions opened.
+   - Evidence for AUTO opening/closing PAPER positions with the same code path (mock FCC BUY approve /
+     HOLD / TP hit) is in phase2_unit_tests.txt:
+       AutoLoopTests::test_auto_tick_opens_paper_position_and_exposes_state PASSED
+       AutoLoopTests::test_auto_hold_closes_positions_and_records_outcome PASSED
+       AutoLoopTests::test_sl_tp_auto_close_links_decision_outcome PASSED
+       AutoLoopTests::test_persistence_restores_paper_positions_equity_verdict_and_memory PASSED
+
+4) GET /api/state (saved phase2_demo_state.json / phase2_demo_history.json)
+   - auto.enabled=false (disabled after demo via POST /api/auto {"enabled":false}),
+     auto.interval_sec=30 (persisted in auto_config.json), consecutive_failures=0, cooldown_until=null
+   - council.history: 7 rows (last 50 persisted, 2 newest are AUTO cycles with agents/risk/execution)
+   - positions: 0 (WAIT), paper_stats: total_closed=0, winrate=0, total_pnl_r=0, streak=0
+   - safety: live_execution_enabled=false, live_execution_active=false, live_session_armed=false,
+     live_read_only=true
+   - journal.stats: decisions=7, outcomes=0, wins=0, losses=0, winrate=0.0, total_pnl_r=0, streak=0
+
+5) LIVE execution disabled gate (saved phase2_demo_live_disabled.txt)
+   POST /api/live/arm {"confirm_live":true,"confirm_risk":true,"confirm_phrase":"XAC NHAN LIVE"}
+   -> HTTP 403 {"ok":false,"error":"LIVE EXECUTION đang tắt để an toàn (live_execution_enabled=false)...",
+                "live_execution_enabled":false,"live_execution_active":false}
+
+6) UI verification on port 8789
+   - Main page loaded in Orca embedded browser (headless tab) + Edge headless screenshots at 1366x768 and 1920x1080:
+       docs/evidence/phase2_ui_1366.png
+       docs/evidence/phase2_ui_1920.png
+       docs/evidence/phase2_ui_live_disabled.png
+       docs/evidence/phase2_ui_decision_detail.png
+   - Orca DOM checks: live badge "ĐANG TẮT ĐỂ AN TOÀN", LIVE EXECUTION button disabled with
+     title "đang tắt để an toàn"; 6 panels rendered; systems cards=4; journal stats=8 cells;
+     decisions history tab rendered 7 rows; clicking first row expanded detail with 3 agents.
+   - Test server on 8789 stopped at end of verification.

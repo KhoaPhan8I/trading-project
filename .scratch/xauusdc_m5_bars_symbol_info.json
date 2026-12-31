@@ -1,0 +1,13 @@
+{
+  "symbol": "XAUUSDc",
+  "digits": 3,
+  "point": 0.001,
+  "tick_size": 0.001,
+  "tick_value": 0.1,
+  "contract_size": 1.0,
+  "lot_min": 0.01,
+  "lot_step": 0.01,
+  "lot_max": 200.0,
+  "spread": 200,
+  "stops_level": 0
+}

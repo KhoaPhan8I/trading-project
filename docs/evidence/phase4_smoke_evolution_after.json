@@ -1,0 +1,354 @@
+{
+ "ok": true,
+ "enabled": true,
+ "generation": 0,
+ "active_genome": {
+  "min_confidence": 0.55,
+  "max_uncertainty": 0.6,
+  "min_rr": 1.5,
+  "default_sl_atr": 1.5,
+  "risk_pct": 0.5,
+  "vote_min_alignment": 0.5
+ },
+ "lessons": [
+  {
+   "lesson": "Chưa có giao dịch nào (total=0), nên chưa thể đánh giá hiệu quả của genome hiện tại.",
+   "ts": "2026-12-25T03:34:58+00:00",
+   "source": "evolution",
+   "generation": 0
+  },
+  {
+   "lesson": "Không có dữ liệu thắng/thua, expectancy hay drawdown để rút ra bài học định lượng.",
+   "ts": "2026-12-25T03:34:58+00:00",
+   "source": "evolution",
+   "generation": 0
+  },
+  {
+   "lesson": "Bất kỳ tinh chỉnh tham số nào lúc này đều là phỏng đoán, không có bằng chứng.",
+   "ts": "2026-12-25T03:34:58+00:00",
+   "source": "evolution",
+   "generation": 0
+  },
+  {
+   "lesson": "Chưa có giao dịch nào (total=0), nên chưa thể đánh giá hiệu quả của genome hiện tại.",
+   "ts": "2026-12-25T03:35:25+00:00",
+   "source": "evolution",
+   "generation": 0
+  },
+  {
+   "lesson": "Không có dữ liệu thắng/thua, expectancy hay drawdown để rút ra bài học định lượng.",
+   "ts": "2026-12-25T03:35:25+00:00",
+   "source": "evolution",
+   "generation": 0
+  },
+  {
+   "lesson": "Bất kỳ tinh chỉnh tham số nào lúc này đều là phỏng đoán, không có bằng chứng.",
+   "ts": "2026-12-25T03:35:25+00:00",
+   "source": "evolution",
+   "generation": 0
+  }
+ ],
+ "pending_suggestions": {},
+ "last_cycle": {
+  "generation": 0,
+  "promoted": false,
+  "reason": "min_samples_not_met",
+  "n": 0,
+  "min_samples": 20,
+  "score_before": -999.0,
+  "score_after": -999.0,
+  "ts": "2026-12-25T03:35:25+00:00"
+ },
+ "last_reflection": {
+  "ts": "2026-12-25T03:35:25+00:00",
+  "ok": true,
+  "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+  "lessons": [
+   "Chưa có giao dịch nào (total=0), nên chưa thể đánh giá hiệu quả của genome hiện tại.",
+   "Không có dữ liệu thắng/thua, expectancy hay drawdown để rút ra bài học định lượng.",
+   "Bất kỳ tinh chỉnh tham số nào lúc này đều là phỏng đoán, không có bằng chứng."
+  ],
+  "suggestions_requested": {},
+  "suggestions_bounded": {},
+  "clamped": [],
+  "summary_vi": "Chưa có đủ dữ liệu giao dịch để rút ra bài học hay đề xuất tinh chỉnh tham số; giữ nguyên genome hiện tại cho đến khi tích lũy đủ mẫu."
+ },
+ "recent_changes": [
+  {
+   "kind": "reflection",
+   "generation": 0,
+   "ok": true,
+   "reason": "lessons_saved",
+   "lessons": [
+    "Chưa có giao dịch nào (total=0), nên chưa thể đánh giá hiệu quả của genome hiện tại.",
+    "Không có dữ liệu thắng/thua, expectancy hay drawdown để rút ra bài học định lượng.",
+    "Bất kỳ tinh chỉnh tham số nào lúc này đều là phỏng đoán, không có bằng chứng."
+   ],
+   "suggestions_requested": {},
+   "suggestions_bounded": {},
+   "clamped": [],
+   "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+   "params_before": {
+    "min_confidence": 0.55,
+    "max_uncertainty": 0.6,
+    "min_rr": 1.5,
+    "default_sl_atr": 1.5,
+    "risk_pct": 0.5,
+    "vote_min_alignment": 0.5
+   },
+   "params_after": {
+    "min_confidence": 0.55,
+    "max_uncertainty": 0.6,
+    "min_rr": 1.5,
+    "default_sl_atr": 1.5,
+    "risk_pct": 0.5,
+    "vote_min_alignment": 0.5
+   },
+   "n": 0,
+   "score_before": null,
+   "score_after": null,
+   "summary_vi": "Chưa có đủ dữ liệu giao dịch để rút ra bài học hay đề xuất tinh chỉnh tham số; giữ nguyên genome hiện tại cho đến khi tích lũy đủ mẫu.",
+   "ts": "2026-12-25T03:35:32+00:00"
+  },
+  {
+   "kind": "generation",
+   "generation": 0,
+   "promoted": false,
+   "reason": "min_samples_not_met",
+   "n": 0,
+   "min_samples": 20,
+   "params_before": {
+    "min_confidence": 0.55,
+    "max_uncertainty": 0.6,
+    "min_rr": 1.5,
+    "default_sl_atr": 1.5,
+    "risk_pct": 0.5,
+    "vote_min_alignment": 0.5
+   },
+   "params_after": {
+    "min_confidence": 0.55,
+    "max_uncertainty": 0.6,
+    "min_rr": 1.5,
+    "default_sl_atr": 1.5,
+    "risk_pct": 0.5,
+    "vote_min_alignment": 0.5
+   },
+   "score_before": -999.0,
+   "score_after": -999.0,
+   "metrics_before": {
+    "n": 0,
+    "n_total": 0,
+    "expectancy_r": 0.0,
+    "winrate": 0.0,
+    "profit_factor": 0.0,
+    "score": -999.0,
+    "total_r": 0.0,
+    "max_drawdown_r": 0.0,
+    "skipped": 0
+   },
+   "metrics_after": {
+    "n": 0,
+    "n_total": 0,
+    "expectancy_r": 0.0,
+    "winrate": 0.0,
+    "profit_factor": 0.0,
+    "score": -999.0,
+    "total_r": 0.0,
+    "max_drawdown_r": 0.0,
+    "skipped": 0
+   },
+   "ts": "2026-12-25T03:35:25+00:00"
+  },
+  {
+   "kind": "reflection",
+   "generation": 0,
+   "ok": true,
+   "reason": "lessons_saved",
+   "lessons": [
+    "Chưa có giao dịch nào (total=0), nên chưa thể đánh giá hiệu quả của genome hiện tại.",
+    "Không có dữ liệu thắng/thua, expectancy hay drawdown để rút ra bài học định lượng.",
+    "Bất kỳ tinh chỉnh tham số nào lúc này đều là phỏng đoán, không có bằng chứng."
+   ],
+   "suggestions_requested": {},
+   "suggestions_bounded": {},
+   "clamped": [],
+   "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+   "params_before": {
+    "min_confidence": 0.55,
+    "max_uncertainty": 0.6,
+    "min_rr": 1.5,
+    "default_sl_atr": 1.5,
+    "risk_pct": 0.5,
+    "vote_min_alignment": 0.5
+   },
+   "params_after": {
+    "min_confidence": 0.55,
+    "max_uncertainty": 0.6,
+    "min_rr": 1.5,
+    "default_sl_atr": 1.5,
+    "risk_pct": 0.5,
+    "vote_min_alignment": 0.5
+   },
+   "n": 0,
+   "score_before": null,
+   "score_after": null,
+   "summary_vi": "Chưa có dữ liệu giao dịch để học, nên giữ nguyên genome hiện tại và không đề xuất tinh chỉnh cho đến khi có đủ mẫu.",
+   "ts": "2026-12-25T03:35:04+00:00"
+  },
+  {
+   "kind": "generation",
+   "generation": 0,
+   "promoted": false,
+   "reason": "min_samples_not_met",
+   "n": 0,
+   "min_samples": 20,
+   "params_before": {
+    "min_confidence": 0.55,
+    "max_uncertainty": 0.6,
+    "min_rr": 1.5,
+    "default_sl_atr": 1.5,
+    "risk_pct": 0.5,
+    "vote_min_alignment": 0.5
+   },
+   "params_after": {
+    "min_confidence": 0.55,
+    "max_uncertainty": 0.6,
+    "min_rr": 1.5,
+    "default_sl_atr": 1.5,
+    "risk_pct": 0.5,
+    "vote_min_alignment": 0.5
+   },
+   "score_before": -999.0,
+   "score_after": -999.0,
+   "metrics_before": {
+    "n": 0,
+    "n_total": 0,
+    "expectancy_r": 0.0,
+    "winrate": 0.0,
+    "profit_factor": 0.0,
+    "score": -999.0,
+    "total_r": 0.0,
+    "max_drawdown_r": 0.0,
+    "skipped": 0
+   },
+   "metrics_after": {
+    "n": 0,
+    "n_total": 0,
+    "expectancy_r": 0.0,
+    "winrate": 0.0,
+    "profit_factor": 0.0,
+    "score": -999.0,
+    "total_r": 0.0,
+    "max_drawdown_r": 0.0,
+    "skipped": 0
+   },
+   "ts": "2026-12-25T03:34:58+00:00"
+  }
+ ],
+ "history_count": 4,
+ "bounds": {
+  "min_confidence": [
+   0.5,
+   0.8
+  ],
+  "max_uncertainty": [
+   0.4,
+   0.75
+  ],
+  "min_rr": [
+   1.2,
+   3.0
+  ],
+  "default_sl_atr": [
+   1.0,
+   3.0
+  ],
+  "risk_pct": [
+   0.25,
+   1.0
+  ],
+  "vote_min_alignment": [
+   0.5,
+   1.0
+  ]
+ },
+ "min_samples": 20,
+ "population_size": 4,
+ "promotion_margin": 0.05,
+ "reflection_every_outcomes": 10,
+ "reflection_interval_sec": 14400.0,
+ "cycle_interval_sec": 1800.0,
+ "hard_max_risk_pct": 1.0,
+ "updated_at": "2026-12-25T03:35:32+00:00",
+ "stats": {
+  "total": 0,
+  "wins": 0,
+  "losses": 0,
+  "be": 0,
+  "winrate": 0.0,
+  "expectancy_r": 0.0,
+  "total_r": 0,
+  "max_drawdown_r": 0.0,
+  "per_symbol": {},
+  "per_regime": {}
+ },
+ "active_metrics": {
+  "n": 0,
+  "n_total": 0,
+  "expectancy_r": 0.0,
+  "winrate": 0.0,
+  "profit_factor": 0.0,
+  "score": -999.0,
+  "total_r": 0.0,
+  "max_drawdown_r": 0.0,
+  "skipped": 0
+ },
+ "samples": 0,
+ "memory_lessons": [
+  {
+   "lesson": "Bất kỳ tinh chỉnh tham số nào lúc này đều là phỏng đoán, không có bằng chứng.",
+   "ts": "2026-12-25T03:35:25+00:00",
+   "source": "evolution",
+   "generation": 0
+  },
+  {
+   "lesson": "Không có dữ liệu thắng/thua, expectancy hay drawdown để rút ra bài học định lượng.",
+   "ts": "2026-12-25T03:35:25+00:00",
+   "source": "evolution",
+   "generation": 0
+  },
+  {
+   "lesson": "Chưa có giao dịch nào (total=0), nên chưa thể đánh giá hiệu quả của genome hiện tại.",
+   "ts": "2026-12-25T03:35:25+00:00",
+   "source": "evolution",
+   "generation": 0
+  },
+  {
+   "lesson": "Bất kỳ tinh chỉnh tham số nào lúc này đều là phỏng đoán, không có bằng chứng.",
+   "ts": "2026-12-25T03:34:58+00:00",
+   "source": "evolution",
+   "generation": 0
+  },
+  {
+   "lesson": "Không có dữ liệu thắng/thua, expectancy hay drawdown để rút ra bài học định lượng.",
+   "ts": "2026-12-25T03:34:58+00:00",
+   "source": "evolution",
+   "generation": 0
+  },
+  {
+   "lesson": "Chưa có giao dịch nào (total=0), nên chưa thể đánh giá hiệu quả của genome hiện tại.",
+   "ts": "2026-12-25T03:34:58+00:00",
+   "source": "evolution",
+   "generation": 0
+  }
+ ],
+ "risk_overrides": {
+  "min_confidence": 0.55,
+  "max_uncertainty": 0.6,
+  "min_rr": 1.5,
+  "default_sl_atr": 1.5,
+  "max_risk_pct": 0.5,
+  "risk_pct": 0.5,
+  "vote_min_alignment": 0.5
+ }
+}

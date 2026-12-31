@@ -1,0 +1,25 @@
+..........C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-phase6\trading_web\tests\test_phase4_followup.py:527: ResourceWarning: unclosed file <_io.TextIOWrapper name='C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\superchart-phase6\\trading_web\\static\\app.js' mode='r' encoding='utf-8'>
+  self.js = open(os.path.join(static, "app.js"), encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-phase6\trading_web\tests\test_phase4_followup.py:528: ResourceWarning: unclosed file <_io.TextIOWrapper name='C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\superchart-phase6\\trading_web\\static\\superchart.js' mode='r' encoding='utf-8'>
+  self.sc = open(os.path.join(static, "superchart.js"), encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-phase6\trading_web\tests\test_phase4_followup.py:529: ResourceWarning: unclosed file <_io.TextIOWrapper name='C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\superchart-phase6\\trading_web\\static\\index.html' mode='r' encoding='utf-8'>
+  self.html = open(os.path.join(static, "index.html"), encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+.......C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-phase6\trading_web\tests\test_phase4_followup.py:591: ResourceWarning: unclosed file <_io.TextIOWrapper name='C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\superchart-phase6\\trading_web\\static\\styles.css' mode='r' encoding='utf-8'>
+  css, html, sc = (open(os.path.join(ROOT, "trading_web", "static", n), encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-phase6\trading_web\tests\test_phase4_followup.py:591: ResourceWarning: unclosed file <_io.TextIOWrapper name='C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\superchart-phase6\\trading_web\\static\\index.html' mode='r' encoding='utf-8'>
+  css, html, sc = (open(os.path.join(ROOT, "trading_web", "static", n), encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+C:\Users\khoa phan\orca\workspaces\trading-agents\superchart-phase6\trading_web\tests\test_phase4_followup.py:591: ResourceWarning: unclosed file <_io.TextIOWrapper name='C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\superchart-phase6\\trading_web\\static\\superchart.js' mode='r' encoding='utf-8'>
+  css, html, sc = (open(os.path.join(ROOT, "trading_web", "static", n), encoding="utf-8").read()
+ResourceWarning: Enable tracemalloc to get the object allocation traceback
+..C:\Python314\Lib\tempfile.py:484: ResourceWarning: Implicitly cleaning up <HTTPError 429: 'Too Many Requests'>
+  _warnings.warn(self.warn_message, ResourceWarning)
+.......
+----------------------------------------------------------------------
+Ran 26 tests in 13.301s
+
+OK

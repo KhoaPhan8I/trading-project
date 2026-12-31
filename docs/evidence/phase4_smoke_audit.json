@@ -1,0 +1,75 @@
+{
+ "ok": true,
+ "events": [
+  {
+   "id": "au_61151d240b",
+   "ts": "2026-12-24T08:31:45+00:00",
+   "event": "arm_rejected_disabled",
+   "data": {
+    "reason": "live_execution_enabled=false"
+   }
+  },
+  {
+   "id": "au_d07c9c4591",
+   "ts": "2026-12-24T08:35:33+00:00",
+   "event": "arm_rejected_disabled",
+   "data": {
+    "reason": "live_execution_enabled=false"
+   }
+  },
+  {
+   "id": "au_ba3c4fe629",
+   "ts": "2026-12-24T08:35:39+00:00",
+   "event": "arm_rejected_disabled",
+   "data": {
+    "reason": "live_execution_enabled=false"
+   }
+  },
+  {
+   "id": "au_6bb210c601",
+   "ts": "2026-12-24T09:41:15+00:00",
+   "event": "order_rejected_disabled",
+   "data": {
+    "symbol": "XAUUSDc"
+   }
+  },
+  {
+   "id": "au_74d4e07682",
+   "ts": "2026-12-24T09:41:15+00:00",
+   "event": "close_rejected_disabled",
+   "data": {
+    "ticket": 1
+   }
+  },
+  {
+   "id": "au_600002dbb0",
+   "ts": "2026-12-24T09:41:15+00:00",
+   "event": "close_all_rejected_disabled",
+   "data": {}
+  },
+  {
+   "id": "au_574d31b660",
+   "ts": "2026-12-24T09:41:15+00:00",
+   "event": "arm_rejected_disabled",
+   "data": {
+    "reason": "live_execution_enabled=false"
+   }
+  },
+  {
+   "id": "au_fd0c2f8ef5",
+   "ts": "2026-12-25T03:34:57+00:00",
+   "event": "live_auto_arm_rejected_disabled",
+   "data": {
+    "reason": "live_execution_enabled=false"
+   }
+  },
+  {
+   "id": "au_dbed850a1f",
+   "ts": "2026-12-25T03:35:24+00:00",
+   "event": "live_auto_arm_rejected_disabled",
+   "data": {
+    "reason": "live_execution_enabled=false"
+   }
+  }
+ ]
+}

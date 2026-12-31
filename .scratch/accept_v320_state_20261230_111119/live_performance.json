@@ -1,0 +1,15 @@
+{
+ "open": [],
+ "closed": [],
+ "day": {
+  "date": "2026-12-30",
+  "trades": 0,
+  "realized_pnl": 0.0,
+  "consecutive_losses": 0,
+  "errors": 0,
+  "last_attempt_ts": {},
+  "last_entry_ts": {},
+  "last_entry_bar_ts": {}
+ },
+ "updated_at": "2026-12-30T04:11:19+00:00"
+}

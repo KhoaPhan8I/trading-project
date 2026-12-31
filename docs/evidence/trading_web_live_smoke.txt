@@ -1,0 +1,17 @@
+test_live_fcc_council_smoke (trading_web.tests.test_trading_web.LiveSmokeTests.test_live_fcc_council_smoke) ... ok
+test_market_source_live_or_labelled_fallback (trading_web.tests.test_trading_web.LiveSmokeTests.test_market_source_live_or_labelled_fallback) ... 
+[LIVE SMOKE] FCC health: {'healthy': True, 'latency_ms': 6, 'error': None, 'model': ''}
+[LIVE SMOKE] council job status: done | error: None
+[LIVE SMOKE] verdict: WAIT NONE entry 0.0 sl 0.0 tp 0.0 lot 0.0 rr 0.0 veto False reasons []
+[LIVE SMOKE] votes: {'bull': 0.4118, 'bear': 0.0, 'neutral': 0.5882, 'bull_count': 1, 'bear_count': 0, 'neutral_count': 2} | fcc: {'healthy': True, 'model_used': 'anthropic/opencode_zen/deepseek-v4.1-flash-free', 'latency_ms': 69352, 'degraded': False, 'error': None}
+[LIVE SMOKE] council agents: [('structure', 'BULL', 0.7, True, 'anthropic/opencode_zen/deepseek-v4.1-flash-free', 10207), ('momentum', 'NEUTRAL', 0.58, True, 'anthropic/opencode_zen/deepseek-v4.1-flash-free', 55509), ('context', 'NEUTRAL', 0.42, True, 'anthropic/opencode_zen/deepseek-v4.1-flash-free', 45603)]
+[LIVE SMOKE] summary_vi: WAIT — Chỉ 1/3 phiếu BULL, trọng số bull 0.4118 < 0.45; 2/3 NEUTRAL, MACD hist -0.596 và vol_ratio 0.56 yếu dù ADX 31
+[LIVE SMOKE] market_source: MT5_LIVE | is_demo_data: False
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 71.249s
+
+OK
+
+[LIVE SMOKE] market source: MT5_LIVE | label: MT5 LIVE · Exness-MT5Real25 | is_live: True | is_demo: False | bid/ask: 3607.655 3607.855 | spread_pts: 200.0 | bars: 200 | probe_ms: 560

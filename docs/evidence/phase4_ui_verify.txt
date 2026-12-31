@@ -1,0 +1,7 @@
+[1366x900] dashboard live auto: badge='ĐANG TẮT ĐỂ AN TOÀN' arm_disabled=True arm_title='LIVE EXECUTION đang tắt để an toàn (live_execution_enabled=f' has_paper_live_cards=True overflow_px=0
+[1366x900] evolution view: generation='0' genome_cards=6 lesson_cards=6 has_symbol_regime_dd=True overflow_px=0
+[1366x900] live positions tab: has_other_magic_label=True text_sample='LIVE execution đang tắt để an toàn — bảng vị thế/lệnh MT5 chỉ đọc, không thể đặt'
+[1920x1080] dashboard live auto: badge='ĐANG TẮT ĐỂ AN TOÀN' arm_disabled=True arm_title='LIVE EXECUTION đang tắt để an toàn (live_execution_enabled=f' has_paper_live_cards=True overflow_px=0
+[1920x1080] evolution view: generation='0' genome_cards=6 lesson_cards=6 has_symbol_regime_dd=True overflow_px=0
+[1920x1080] live positions tab: has_other_magic_label=True text_sample='LIVE execution đang tắt để an toàn — bảng vị thế/lệnh MT5 chỉ đọc, không thể đặt'
+console_errors=0 []

@@ -1,0 +1,510 @@
+{
+  "ok": true,
+  "collected_at": "2026-12-24T15:31:45+07:00",
+  "read_only": true,
+  "errors": [],
+  "dca_bot": {
+    "dir": "C:\\Users\\khoa phan\\orca\\dca-bot",
+    "available": true,
+    "symbols": {
+      "XAUUSDc": {
+        "lane": "xau_scalper",
+        "telemetry_present": true,
+        "state_present": true,
+        "fresh": false,
+        "age_sec": 66599,
+        "ts": "2026-12-23T21:01:46.047147+07:00",
+        "version": "v11-agi",
+        "equity": 0.22,
+        "effective_lot": 0.01,
+        "open_slots": 0,
+        "pending_slots": 0,
+        "entry_block": "free margin 0 < 300.0",
+        "lane_realized_today": 0.0,
+        "lane_floating": 0.0,
+        "signal": {
+          "side": null,
+          "reason": "council VETO: Candidate side SELL but ML p_win_short=0.4001 < 0.50, requiring VETO despite aligned bear structure and quality 0.90; no sweep or streak vet",
+          "m5_close": 3577.865,
+          "atr14": 5.439714285714347,
+          "ema20": 3594.68582397308,
+          "ema50": 3599.224217613919,
+          "mom_atr": -4.588660118703706,
+          "m15_close": 3577.865,
+          "m15_ema200": 3610.522881556892
+        },
+        "regime": "TREND_DOWN",
+        "htf_bias": "BEAR",
+        "council": {
+          "judge_decision": "VETO",
+          "side": "SELL",
+          "confidence": 0.35,
+          "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+          "judge_rationale": "Candidate side SELL but ML p_win_short=0.4001 < 0.50, requiring VETO despite aligned bear structure and quality 0.90; no sweep or streak veto present.",
+          "fallback": false,
+          "ts": "2026-12-23T21:00:16.520624+07:00",
+          "regime": "TREND_DOWN"
+        },
+        "ml": {
+          "p_win_long": 0.5093,
+          "p_win_short": 0.4001,
+          "edge": 0.1092,
+          "model_loaded": true
+        },
+        "state": {
+          "date": "2026-12-23",
+          "trades": 0,
+          "realized": 0.0,
+          "day_peak_realized": 0.0,
+          "blocked_until": 0.0
+        }
+      },
+      "BTCUSDc": {
+        "lane": "btc_scalper",
+        "telemetry_present": true,
+        "state_present": true,
+        "fresh": false,
+        "age_sec": 66599,
+        "ts": "2026-12-23T21:01:46.63674+07:00",
+        "version": "v11-agi",
+        "equity": 0.22,
+        "effective_lot": 0.01,
+        "open_slots": 0,
+        "pending_slots": 0,
+        "entry_block": "free margin 0 < 300.0",
+        "lane_realized_today": 0.0,
+        "lane_floating": 0.0,
+        "signal": {
+          "side": null,
+          "reason": "council VETO: deterministic fallback VETO: ML p_win 0.360 < 0.500",
+          "m5_close": 46829.85,
+          "atr14": 123.73214285714337,
+          "ema20": 47057.95818366548,
+          "ema50": 47141.729217489046,
+          "mom_atr": -3.3887718285466972,
+          "m15_close": 46829.85,
+          "m15_ema200": 46399.450258606026
+        },
+        "regime": "TREND_DOWN",
+        "htf_bias": "NEUTRAL",
+        "council": {
+          "judge_decision": "VETO",
+          "side": "SELL",
+          "confidence": 0.0,
+          "model_used": "deterministic_fallback",
+          "judge_rationale": "deterministic fallback VETO: ML p_win 0.360 < 0.500",
+          "fallback": true,
+          "ts": "2026-12-23T21:00:57.790795+07:00",
+          "regime": "TREND_DOWN"
+        },
+        "ml": {
+          "p_win_long": 0.447,
+          "p_win_short": 0.3605,
+          "edge": 0.0865,
+          "model_loaded": true
+        },
+        "state": {
+          "date": "2026-12-23",
+          "trades": 0,
+          "realized": 0.0,
+          "day_peak_realized": 0.0,
+          "blocked_until": 0.0
+        }
+      }
+    },
+    "council_feed": {
+      "count_last_read": 3,
+      "total_lines": 188,
+      "last": {
+        "ts": "2026-12-23T21:00:57.790795+07:00",
+        "symbol": "BTCUSDc",
+        "judge_decision": "VETO",
+        "side": "SELL",
+        "confidence": 0.0,
+        "model_used": "deterministic_fallback",
+        "fallback": true,
+        "regime": "TREND_DOWN",
+        "judge_rationale": "deterministic fallback VETO: ML p_win 0.360 < 0.500"
+      }
+    },
+    "memory": {
+      "recent": [
+        {
+          "ts": "2026-12-23T02:44:04+07:00",
+          "symbol": "XAUUSDc",
+          "side": "SELL",
+          "playbook": "TREND_PULLBACK",
+          "pnl_usc": -32.0,
+          "lesson": "Never sell into a fresh swept-low reclaim; wait for CHoCH / regime flip before shorting.",
+          "root_cause": "Counter-sweep SELL right after a swept-low bullish rejection; liquidity reversal ran the stop.",
+          "source": "dca-bot/agi_memory.jsonl"
+        },
+        {
+          "ts": "2026-12-23T02:07:31+07:00",
+          "symbol": "XAUUSDc",
+          "side": "SELL",
+          "playbook": "TREND_PULLBACK",
+          "pnl_usc": -32.0,
+          "lesson": "Require stronger playbook quality and ML p_win before repeating TREND_PULLBACK SELL in CHOP.",
+          "root_cause": "TREND_PULLBACK SELL stopped out in CHOP; momentum did not resume in the intended direction.",
+          "source": "dca-bot/agi_memory.jsonl"
+        },
+        {
+          "ts": "2026-12-22T21:51:16+07:00",
+          "symbol": "BTCUSDc",
+          "side": "SELL",
+          "playbook": "TREND_PULLBACK",
+          "pnl_usc": -28.6,
+          "lesson": "Never sell into a fresh swept-low reclaim; wait for CHoCH / regime flip before shorting.",
+          "root_cause": "Counter-sweep SELL right after a swept-low bullish rejection; liquidity reversal ran the stop.",
+          "source": "dca-bot/agi_memory.jsonl"
+        },
+        {
+          "ts": "2026-12-22T21:30:45+07:00",
+          "symbol": "BTCUSDc",
+          "side": "SELL",
+          "playbook": "TREND_PULLBACK",
+          "pnl_usc": -28.78,
+          "lesson": "Never sell into a fresh swept-low reclaim; wait for CHoCH / regime flip before shorting.",
+          "root_cause": "Counter-sweep SELL right after a swept-low bullish rejection; liquidity reversal ran the stop.",
+          "source": "dca-bot/agi_memory.jsonl"
+        },
+        {
+          "ts": "2026-12-22T21:15:10+07:00",
+          "symbol": "BTCUSDc",
+          "side": "SELL",
+          "playbook": "TREND_PULLBACK",
+          "pnl_usc": -24.63,
+          "lesson": "Never sell into a fresh swept-low reclaim; wait for CHoCH / regime flip before shorting.",
+          "root_cause": "Counter-sweep SELL right after a swept-low bullish rejection; liquidity reversal ran the stop.",
+          "source": "dca-bot/agi_memory.jsonl"
+        },
+        {
+          "ts": "2026-12-22T19:46:04+07:00",
+          "symbol": "BTCUSDc",
+          "side": "BUY",
+          "playbook": "VOL_BREAKOUT",
+          "pnl_usc": -34.9,
+          "lesson": "Never buy into a fresh swept-high rejection; wait for a bullish CHoCH before buying.",
+          "root_cause": "Counter-sweep BUY right after a swept-high bearish rejection; liquidity reversal ran the stop.",
+          "source": "dca-bot/agi_memory.jsonl"
+        },
+        {
+          "ts": "2026-12-22T19:44:29+07:00",
+          "symbol": "XAUUSDc",
+          "side": "SELL",
+          "playbook": "DISCRETIONARY",
+          "pnl_usc": 62.3,
+          "lesson": "Favor DISCRETIONARY SELL when momentum expansion and HTF bias agree.",
+          "root_cause": "Strong momentum (-1.58 ATR) with aligned structure carried the SELL trade to target.",
+          "source": "dca-bot/agi_memory.jsonl"
+        },
+        {
+          "ts": "2026-12-22T19:40:02+07:00",
+          "symbol": "XAUUSDc",
+          "side": "SELL",
+          "playbook": "DISCRETIONARY",
+          "pnl_usc": 51.6,
+          "lesson": "Keep DISCRETIONARY SELL active in VOL_SQUEEZE when ML and council confidence agree.",
+          "root_cause": "DISCRETIONARY SELL won in VOL_SQUEEZE; structure and bias stayed aligned through the hold.",
+          "source": "dca-bot/agi_memory.jsonl"
+        }
+      ],
+      "count_last_read": 8,
+      "count": 34
+    },
+    "logs": {
+      "xau": {
+        "file": "xau_scalper.log",
+        "size": 2946000,
+        "age_sec": 66689,
+        "tail": [
+          "2026-12-23 20:50:33 [INFO] council VETO SELL conf=0.62 lotx=0.50 model=anthropic/opencode_zen/subq-savant-1.4-free | Candidate quality 0.9 and bear structure favor SELL, but ML p_win_short=0.4548 < 0.50 while edge +0.0867 points LONG. Rule ",
+          "2026-12-23 20:54:21 [INFO] heartbeat | flat | ema20<ema50, mom -2.64ATR, M15 below trend",
+          "2026-12-23 20:55:35 [INFO] council VETO SELL conf=0.68 lotx=0.50 model=anthropic/opencode_zen/subq-savant-1.4-free | Rule: sell-side ML p_win_short=0.4039 < 0.50, so VETO. CHOP with Hurst 0.436, ADX 17.26 and no CHoCH disputes chasing the b",
+          "2026-12-23 20:59:21 [INFO] heartbeat | flat | ema20<ema50, mom -3.43ATR, M15 below trend",
+          "2026-12-23 21:00:16 [INFO] council VETO SELL conf=0.35 lotx=0.50 model=anthropic/opencode_zen/deepseek-v4.1-flash-free | Candidate side SELL but ML p_win_short=0.4001 < 0.50, requiring VETO despite aligned bear structure and quality 0.90; n"
+        ]
+      },
+      "btc": {
+        "file": "btc_scalper.log",
+        "size": 3317115,
+        "age_sec": 66696,
+        "tail": [
+          "2026-12-23 20:50:34 [INFO] council VETO SELL conf=0.68 lotx=0.50 model=anthropic/opencode_zen/subq-savant-1.4-free | VOL_BREAKOUT SELL candidate, but p_win_short=0.3717 < 0.50 is an auto-veto; HTF_BIAS NEUTRAL contradicts the memory lesson ",
+          "2026-12-23 20:52:36 [INFO] heartbeat | flat | flat/no signal",
+          "2026-12-23 20:55:32 [INFO] council VETO SELL conf=0.20 lotx=0.50 model=anthropic/opencode_zen/subq-savant-1.4-free | VETO by ML gate: candidate is SELL but p_win_short=0.3405 < 0.50. VOL_BREAKOUT quality 0.853 and bear structure are outweig",
+          "2026-12-23 20:57:36 [INFO] heartbeat | flat | flat/no signal",
+          "2026-12-23 21:00:09 [INFO] council VETO SELL conf=0.74 lotx=0.50 model=anthropic/opencode_zen/deepseek-v4.1-flash-free | VETO: ML p_win_short 0.3605 < 0.50 floor overrides quality 0.842 VOL_BREAKOUT SELL; HTF bias NEUTRAL not aligned and eq"
+        ]
+      }
+    },
+    "errors": [],
+    "council_cache_entries": 136,
+    "council_latest_by_symbol": {
+      "XAUUSDc": {
+        "ts": "2026-12-23T21:00:16.520624+07:00",
+        "judge_decision": "VETO",
+        "side": "SELL",
+        "confidence": 0.35,
+        "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+        "fallback": false,
+        "regime": "TREND_DOWN",
+        "judge_rationale": "Candidate side SELL but ML p_win_short=0.4001 < 0.50, requiring VETO despite aligned bear structure and quality 0.90; no sweep or streak veto present.",
+        "bull_thesis": "Upside case: price 3577.865 is stretched below EMA20 3594.686 and EMA50 3599.224; ADX 19.25 is weak, Hurst 0.461 is mean-reverting, and ML p_win_long 0.5093 exceeds p_win_short 0.4001, favoring a rebound toward broken swing 3594.667 and ove",
+        "bear_thesis": "Downside case: TREND_DOWN with BEAR HTF bias, M15 bear BOS, M5 bear BOS at swing low 3594.667, price 3577.865 below EMA20 3594.686 and EMA50 3599.224, ATR expansion 1.541, and bearish FVG 3586.004-3587.360 capping rebounds; VOL_BREAKOUT SEL"
+      },
+      "BTCUSDc": {
+        "ts": "2026-12-23T21:00:57.790795+07:00",
+        "judge_decision": "VETO",
+        "side": "SELL",
+        "confidence": 0.0,
+        "model_used": "deterministic_fallback",
+        "fallback": true,
+        "regime": "TREND_DOWN",
+        "judge_rationale": "deterministic fallback VETO: ML p_win 0.360 < 0.500",
+        "bull_thesis": "Upside case limited: SELL candidate vetoed by deterministic gates.",
+        "bear_thesis": "Downside/risk case: ML p_win 0.360 < 0.500"
+      }
+    },
+    "council_feed_lines": 188
+  },
+  "gold_daemon": {
+    "available": true,
+    "runtime_dir": "C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\sander",
+    "heartbeat": {
+      "status": "RUNNING_AUTONOMOUS_LIVE_100PCT",
+      "pid": 40392,
+      "execution_mode": "live_unlocked",
+      "magic_number": 20261019,
+      "last_heartbeat_utc": "2026-12-23T21:01:40.240661+07:00",
+      "age_sec": 66605,
+      "fresh": false,
+      "metrics": {
+        "cycles_completed": 170,
+        "guardian_checks_completed": 486,
+        "live_orders_placed": 2,
+        "live_positions_modified": 24,
+        "last_error": ""
+      },
+      "mt5_account": {
+        "connected": true,
+        "login": 184131385,
+        "server": "Exness-MT5Real25",
+        "currency": "USC",
+        "balance": 0.22,
+        "equity": 0.22,
+        "margin_free": 0.22,
+        "open_positions_count": 0,
+        "open_positions": []
+      },
+      "live_gold_quote": {
+        "symbol": "XAUUSDc",
+        "bid": 3575.719,
+        "ask": 3575.919,
+        "spread_points": 200.0
+      },
+      "last_cycle_summary": {
+        "timestamp_utc": "2026-12-23T21:01:24.051714+07:00",
+        "symbol": "XAUUSDc",
+        "bid": 3576.192,
+        "ask": 3576.392,
+        "spread_points": 200.0,
+        "detected_regime": "EXTREME_VOLATILITY_CAUTION",
+        "m15_rsi14": 26.71,
+        "m15_atr14": 6.796,
+        "candidate_strategy": "gold_session_breakout_v4_1",
+        "candidate_action": "SELL",
+        "candidate_confidence": 0.82,
+        "risk_approved": false,
+        "risk_venue": "BLOCKED",
+        "risk_rejected_reasons": [
+          "G10_LIVE_EQUITY_TOO_LOW: Live broker equity (0.22 USC) < minimum required (20.00)."
+        ],
+        "executed_ticket": 0
+      },
+      "last_guardian_actions": [
+        {
+          "ticket": 4724559280,
+          "direction": "SELL",
+          "volume": 0.1,
+          "magic": 0,
+          "entry_price": 3584.8,
+          "old_sl": 0.0,
+          "new_sl": 3614.016,
+          "old_tp": 0.0,
+          "new_tp": 3576.23,
+          "reason": "DISASTER_SL(3614.016)+SET_MISSING_TP(3576.230)",
+          "modified_ok": true,
+          "retcode": 10009,
+          "comment": "ok"
+        }
+      ]
+    },
+    "status_file": {
+      "timestamp_utc": "2026-12-23T18:03:27.343181+07:00",
+      "execution_mode": "live_unlocked",
+      "portfolio_risk_state": {
+        "daily_realized_pnl_usc": 0,
+        "current_effective_equity_usc": 2600.4,
+        "peak_effective_equity_usc": 2600.4,
+        "consecutive_losses": 0,
+        "open_live_positions": 2,
+        "open_shadow_positions": 0
+      }
+    },
+    "db": {
+      "available": true,
+      "path": "C:\\Users\\khoa phan\\orca\\workspaces\\trading-agents\\sander\\data\\gold_trading_state.db",
+      "live_executions": [
+        {
+          "symbol": "XAUUSDc",
+          "action": "SELL",
+          "lot": 0.01,
+          "price": 3588.885,
+          "sl": 3597.517,
+          "tp": 3576.135,
+          "retcode": 10009,
+          "executed_at": "2026-12-23T20:43:21.650487+07:00"
+        },
+        {
+          "symbol": "XAUUSDc",
+          "action": "SELL",
+          "lot": 0.01,
+          "price": 3601.76,
+          "sl": 3607.427,
+          "tp": 3591.102,
+          "retcode": 10009,
+          "executed_at": "2026-12-23T19:45:34.769546+07:00"
+        },
+        {
+          "symbol": "XAUUSDc",
+          "action": "SELL",
+          "lot": 0.01,
+          "price": 3598.594,
+          "sl": 3605.513,
+          "tp": 3589.113,
+          "retcode": 10009,
+          "executed_at": "2026-12-23T19:30:35.254248+07:00"
+        }
+      ],
+      "audit_events": [
+        {
+          "created_at": "2026-12-23T21:01:24.052879+07:00",
+          "event_type": "TRADING_CYCLE",
+          "symbol": "XAUUSDc",
+          "action": "SELL",
+          "approved": false,
+          "venue": "BLOCKED",
+          "summary": "gold_session_breakout_v4_1 | lot=0.0"
+        },
+        {
+          "created_at": "2026-12-23T21:00:57.854376+07:00",
+          "event_type": "TRADING_CYCLE",
+          "symbol": "XAUUSDc",
+          "action": "SELL",
+          "approved": false,
+          "venue": "BLOCKED",
+          "summary": "gold_session_breakout_v4_1 | lot=0.0"
+        },
+        {
+          "created_at": "2026-12-23T21:00:44.245565+07:00",
+          "event_type": "TRADING_CYCLE",
+          "symbol": "XAUUSDc",
+          "action": "SELL",
+          "approved": false,
+          "venue": "BLOCKED",
+          "summary": "gold_session_breakout_v4_1 | lot=0.0"
+        },
+        {
+          "created_at": "2026-12-23T21:00:04.962382+07:00",
+          "event_type": "TRADING_CYCLE",
+          "symbol": "XAUUSDc",
+          "action": "SELL",
+          "approved": false,
+          "venue": "BLOCKED",
+          "summary": "gold_session_breakout_v4_1 | lot=0.0"
+        },
+        {
+          "created_at": "2026-12-23T20:59:37.814357+07:00",
+          "event_type": "TRADING_CYCLE",
+          "symbol": "XAUUSDc",
+          "action": "SELL",
+          "approved": false,
+          "venue": "BLOCKED",
+          "summary": "gold_session_breakout_v4_1 | lot=0.0"
+        },
+        {
+          "created_at": "2026-12-23T20:59:11.596101+07:00",
+          "event_type": "TRADING_CYCLE",
+          "symbol": "XAUUSDc",
+          "action": "SELL",
+          "approved": false,
+          "venue": "BLOCKED",
+          "summary": "gold_session_breakout_v4_1 | lot=0.0"
+        },
+        {
+          "created_at": "2026-12-23T20:58:43.836561+07:00",
+          "event_type": "TRADING_CYCLE",
+          "symbol": "XAUUSDc",
+          "action": "SELL",
+          "approved": false,
+          "venue": "BLOCKED",
+          "summary": "gold_session_breakout_v4_1 | lot=0.0"
+        },
+        {
+          "created_at": "2026-12-23T20:58:29.041835+07:00",
+          "event_type": "TRADING_CYCLE",
+          "symbol": "XAUUSDc",
+          "action": "SELL",
+          "approved": false,
+          "venue": "BLOCKED",
+          "summary": "gold_session_breakout_v4_1 | lot=0.0"
+        }
+      ],
+      "error": null,
+      "shadow_open": 0
+    },
+    "errors": []
+  },
+  "services": {
+    "fcc": {
+      "name": "fcc",
+      "url": "http://127.0.0.1:8082/health",
+      "healthy": true,
+      "latency_ms": 2,
+      "error": null,
+      "detail": {
+        "status": "healthy",
+        "service": null,
+        "models": null,
+        "pending_jobs": null,
+        "fcc_healthy": null
+      },
+      "http_status": 200
+    },
+    "laya": {
+      "name": "laya",
+      "url": "http://127.0.0.1:8090/health",
+      "healthy": true,
+      "latency_ms": 2,
+      "error": null,
+      "detail": {
+        "status": "ok",
+        "service": null,
+        "models": 2,
+        "pending_jobs": null,
+        "fcc_healthy": null
+      },
+      "http_status": 200
+    },
+    "bridge": {
+      "name": "bridge",
+      "url": "http://127.0.0.1:8099/health",
+      "healthy": false,
+      "latency_ms": 1203,
+      "error": "URLError: <urlopen error timed out>",
+      "detail": null
+    }
+  }
+}

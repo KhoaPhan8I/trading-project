@@ -1,0 +1,4 @@
+{"ts":"2026-12-30T04:11:23+00:00","time":"11:11:23","level":"info","text":"Bắt đầu chạy hội đồng AGI XAUUSDc M5","symbol":"XAUUSDc"}
+{"ts":"2026-12-30T04:11:23+00:00","time":"11:11:23","level":"info","text":"PAPER mở lệnh BUY 0.01 XAUUSDc @ 3600.0 (SL 3594.0, TP 3612.0)","symbol":"XAUUSDc"}
+{"ts":"2026-12-30T04:11:36+00:00","time":"11:11:36","level":"outcome","text":"KẾT QUẢ XAUUSDc BUY BE +0.00R (MANUAL_CLOSE)","symbol":"XAUUSDc"}
+{"ts":"2026-12-30T04:11:36+00:00","time":"11:11:36","level":"info","text":"PAPER đóng XAUUSDc BUY 0.01 @ 3600.0 → BE +0.00 (MANUAL_CLOSE)","symbol":"XAUUSDc"}

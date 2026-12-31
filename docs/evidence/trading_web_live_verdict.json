@@ -1,0 +1,209 @@
+{
+ "schema_version": "1.0",
+ "id": "dec_1798052326471_12f2cc",
+ "symbol": "XAUUSDc",
+ "timeframe": "M5",
+ "created_at": "2026-12-23T18:58:46+00:00",
+ "bar_time": 1798051800,
+ "mode": "PAPER",
+ "action": "WAIT",
+ "side": "NONE",
+ "entry": 0.0,
+ "sl": 0.0,
+ "tp": 0.0,
+ "lot": 0.0,
+ "risk_pct": 0.0,
+ "confidence": 0.45,
+ "uncertainty": 0.55,
+ "abstain": true,
+ "regime": "TREND_UP",
+ "votes": {
+  "bull": 0.3902,
+  "bear": 0.0,
+  "neutral": 0.6098,
+  "bull_count": 1,
+  "bear_count": 0,
+  "neutral_count": 2
+ },
+ "council": [
+  {
+   "role": "structure",
+   "title": "Xu hướng / Cấu trúc",
+   "stance": "BULL",
+   "confidence": 0.64,
+   "uncertainty": 0.33,
+   "rationale": "Giá 3606.9 trên EMA20 3603, EMA50 3597.4 và EMA200 3596.5; slope EMA20 +1.81, ADX 31.5, range_pos 0.641. BOS NONE, MACD hist -0.60 và vol thấp nên chưa xác nhận bứt phá.",
+   "key_factors": [
+    "Giá trên cả EMA20/50/200, trend TREND_UP, slope EMA20 +1.8136",
+    "ADX 31.49 xác nhận xu hướng, RSI 63.69 còn dư địa",
+    "BOS NONE, MACD hist -0.60017 và vol_ratio 0.594 cho thấy động lượng ngắn hạn yếu"
+   ],
+   "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+   "latency_ms": 12521,
+   "ok": true,
+   "error": null
+  },
+  {
+   "role": "momentum",
+   "title": "Động lượng / Biến động",
+   "stance": "NEUTRAL",
+   "confidence": 0.55,
+   "uncertainty": 0.58,
+   "rationale": "ADX 31.5 xác nhận xu hướng tăng (EMA20 3603 > EMA50 3597), nhưng MACD hist -0.60 lệch momentum +0.105% và vol_ratio 0.594 thiếu xác nhận; RSI 63.7 trung tính.",
+   "key_factors": [
+    "ADX 31.49 >25; EMA20 3603 > EMA50 3597.4 > EMA200 3596.5",
+    "MACD hist -0.60017 trái dấu momentum_5 +0.1049%",
+    "vol_ratio 0.594 <0.7, thiếu xác nhận dòng tiền",
+    "RSI 63.69 chưa quá mua; ATR 0.0968% ở mức trung bình"
+   ],
+   "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+   "latency_ms": 57993,
+   "ok": true,
+   "error": null
+  },
+  {
+   "role": "context",
+   "title": "Bối cảnh / Tin tức",
+   "stance": "NEUTRAL",
+   "confidence": 0.45,
+   "uncertainty": 0.5,
+   "rationale": "Không có tin tức; cuối phiên, spread 200 điểm cao, thanh khoản thấp và MACD histogram âm. Xu hướng tăng nhưng thiếu xác nhận, nên đứng ngoài.",
+   "key_factors": [
+    "Không có tin tức/sự kiện được cung cấp",
+    "Spread 200 điểm cao hơn bình thường, thanh khoản thấp",
+    "Gần cuối phiên, vol thấp và MACD histogram âm",
+    "Chưa có bài học quá khứ để tham chiếu"
+   ],
+   "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+   "latency_ms": 43926,
+   "ok": true,
+   "error": null
+  }
+ ],
+ "risk": {
+  "approved": true,
+  "veto": false,
+  "veto_reasons": [],
+  "checks": [
+   {
+    "name": "equity_positive",
+    "passed": true,
+    "detail": "equity=10000.00"
+   },
+   {
+    "name": "daily_loss_stop",
+    "passed": true,
+    "detail": "daily_loss_pct=0.00% limit=3.00%"
+   },
+   {
+    "name": "spread_filter",
+    "passed": true,
+    "detail": "spread=200.0pts limit=350.0pts"
+   },
+   {
+    "name": "max_positions",
+    "passed": true,
+    "detail": "open=0 limit=2"
+   },
+   {
+    "name": "max_daily_trades",
+    "passed": true,
+    "detail": "trades_today=0 limit=10"
+   }
+  ],
+  "caps_applied": [],
+  "risk_pct": 0.0,
+  "lot": 0.0,
+  "rr": 0.0,
+  "risk_amount": 0.0,
+  "effective_risk_pct": 0.0,
+  "llm_veto": false,
+  "llm_reasons": [],
+  "llm_notes": "Đề xuất WAIT phù hợp: hội đồng nghiêng neutral 0.61, bull 0.39, MACD hist âm, vol thấp, BOS NONE; không có lệnh mới nên không cần veto."
+ },
+ "proposed": {
+  "action": "WAIT",
+  "entry": 0.0,
+  "sl": 0.0,
+  "tp": 0.0
+ },
+ "rationale": "Bull chỉ 0.39 < 0.45, neutral 0.61; MACD hist -0.60, vol_ratio 0.59, BOS NONE; RSI 63.7, ADX 31.5, ATR 3.49, spread 200, cuối phiên. Trend tăng nhưng thiếu xác nhận → đứng ngoài.",
+ "latency_ms": 75568,
+ "fcc": {
+  "healthy": true,
+  "model_used": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+  "latency_ms": 75568,
+  "degraded": false,
+  "error": null,
+  "attempts": [
+   {
+    "stage": "structure",
+    "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+    "ok": true,
+    "latency_ms": 12521
+   },
+   {
+    "stage": "momentum",
+    "model": "anthropic/opencode_zen/flint-v1.1-free",
+    "ok": false,
+    "error": "reply is not valid JSON object"
+   },
+   {
+    "stage": "momentum",
+    "model": "anthropic/kilo/kilo-auto/free",
+    "ok": false,
+    "error": "circuit_open"
+   },
+   {
+    "stage": "momentum",
+    "model": "anthropic/opencode_zen/nemotron-3.5-lightning-free",
+    "ok": false,
+    "error": "TimeoutError: timed out"
+   },
+   {
+    "stage": "momentum",
+    "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+    "ok": true,
+    "latency_ms": 12733
+   },
+   {
+    "stage": "context",
+    "model": "anthropic/kilo/kilo-auto/free",
+    "ok": false,
+    "error": "reply is not valid JSON object"
+   },
+   {
+    "stage": "context",
+    "model": "anthropic/opencode_zen/nemotron-3.5-lightning-free",
+    "ok": false,
+    "error": "TimeoutError: timed out"
+   },
+   {
+    "stage": "context",
+    "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+    "ok": true,
+    "latency_ms": 10773
+   },
+   {
+    "stage": "execution",
+    "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+    "ok": true,
+    "latency_ms": 11192
+   },
+   {
+    "stage": "risk",
+    "model": "anthropic/opencode_zen/deepseek-v4.1-flash-free",
+    "ok": true,
+    "latency_ms": 6374
+   }
+  ]
+ },
+ "summary_vi": "WAIT — Bull chỉ 0.39 < 0.45, neutral 0.61; MACD hist -0.60, vol_ratio 0.59, BOS NONE; RSI 63.7, ADX 31.5, ATR 3.49, s",
+ "market_source": "MT5_LIVE",
+ "market_source_label": "MT5 LIVE · Exness-MT5Real25",
+ "is_demo_data": false,
+ "is_live_data": true,
+ "auto_cycle": false,
+ "job_id": "job_1d0269a437",
+ "seq": 1
+}

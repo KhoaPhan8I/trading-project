@@ -1,0 +1,16 @@
+{
+ "armed": false,
+ "armed_at": null,
+ "expires_at": null,
+ "armed_by": null,
+ "note": "",
+ "circuit_open": false,
+ "circuit_reason": null,
+ "circuit_date": null,
+ "circuit_tripped_at": null,
+ "target_locked": false,
+ "target_reached_at": null,
+ "target_reached_equity": null,
+ "last_expired_at": null,
+ "updated_at": "2026-12-30T04:11:19+00:00"
+}

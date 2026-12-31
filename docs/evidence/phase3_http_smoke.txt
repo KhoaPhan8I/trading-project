@@ -1,0 +1,23 @@
+[GET /api/health] 200 version=2.1.0 mode=PAPER live_enabled=False fcc={'healthy': True, 'latency_ms': 11, 'error': None, 'model': 'anthropic/opencode_zen/deepseek-v4.1-flash-free'} market=MT5_LIVE
+[GET /api/state] 200 keys=29 structure.closed_bars=299 swings=37 events=14 zones=8 watchlist=['XAUUSDc', 'BTCUSDc'] perf_keys=['decisions', 'paper_trades', 'wins', 'losses', 'be', 'winrate'] live_enabled=False
+[GET /api/structure] 200 ok=True source=MT5_LIVE closed_bars=299 trend=TREND_UP bos=NONE atr14=3.424065 vol=NORMAL swings=37 events=14 zones=8 lookahead=False summary=trend=TREND_UP, BOS=NONE, sự kiện=CHoCH BEAR, ATR14=3.424065 (0.0937% · NORMAL), supply 3653.086-3661.765, demand 3601.181-3609.824
+[GET /api/watchlist] 200 count=2 items=[('XAUUSDc', 3652.727, 3652.927, 200.0, 1.2415, 30), ('BTCUSDc', 48169.83, 48176.23, 640.0, 2.1987, 30)]
+[GET /api/systems] 200 cards=[('paper', 'ok'), ('dca_XAUUSDc', 'warn'), ('dca_BTCUSDc', 'warn'), ('gold_daemon', 'warn'), ('fcc', 'ok'), ('laya', 'ok'), ('onchart', 'bad'), ('mt5', 'ok')] exposure={'positions_count': 1, 'paper_positions_count': 0, 'real_positions_count': 1, 'volume': 0.15, 'floating_pnl': 88.3} feeds_cf=10 feeds_mem=10 errors=['onchart: URLError: <urlopen error timed out>']
+[GET /api/journal] 200 total=7 page=1/3 decisions=3 perf={'decisions': 7, 'paper_trades': 0, 'winrate': 0.0, 'total_pnl': 0, 'avg_r': 0.0, 'profit_factor_label': '—', 'max_drawdown_pct': 0.0, 'streak': 0}
+[GET /api/journal.csv] 200 content-type=text/csv; charset=utf-8 disposition=attachment; filename="journal_decisions.csv" lines=8 header=id,ts,created_at,symbol,timeframe,action,side,entry,sl,tp,lot,confidence,uncertainty,regime,veto,veto_reasons,auto_cycle
+[GET /api/stream?once=1] 200 content-type=text/event-stream; charset=utf-8 event_state=True data_len=90675
+[POST /api/ask] 202 accepted=True job_id=ask_4fcbee6629 read_only=True error=None
+[GET /api/ask/status] status=done model=anthropic/opencode_zen/deepseek-v4.1-flash-free latency_ms=16133 elapsed_ms=16481 error=
+[ASK answer preview] **Nhận định:** XAUUSDc đang trong trạng thái **giằng co/chuyển tiếp** — xu hướng khung lớn được hệ thống gắn nhãn `TREND_UP`, nhưng cấu trúc ngắn hạn vừa có tín hiệu suy yếu (`CHoCH BEAR`). Hội đồng khuyến nghị **WAIT**, chưa đủ xác nhận để vào lệnh.
+
+**Lý do:**
+- Giá mid **3652.62** nằm dưới EMA20 (**3655.43**) nhưng vẫn trên EMA50 (**3651.84**) — tug-of-war quanh EMA50.
+- RSI14 **44.71** trung tính, ADX14 **34.37** cho thấy xu hướng có độ mạnh nhất định; động lượng chưa rõ phe nào thắng.
+- Cấu
+[POST /api/ask immediate 2nd] 202 rate_limited=None retry_after_sec=None
+[GET /api/ask/history] 200 count=1 latest_ok=True
+[GET /api/live/status] live_execution_enabled=False armed=False mode=PAPER
+[POST /api/live/order] HTTP 403 {"ok": false, "error": "LIVE EXECUTION đang tắt để an toàn (live_execution_enabled=false). Bật trong config.json safety.live_execution_enabled hoặc env TRADING_WEB_LIVE_EXECUTION_ENABLED=1.", "live_ex
+[POST /api/live/close] HTTP 403 {"ok": false, "error": "LIVE EXECUTION đang tắt để an toàn (live_execution_enabled=false). Bật trong config.json safety.live_execution_enabled hoặc env TRADING_WEB_LIVE_EXECUTION_ENABLED=1.", "live_ex
+[POST /api/live/close_all] HTTP 403 {"ok": false, "error": "LIVE EXECUTION đang tắt để an toàn (live_execution_enabled=false). Bật trong config.json safety.live_execution_enabled hoặc env TRADING_WEB_LIVE_EXECUTION_ENABLED=1.", "live_ex
+[POST /api/live/arm] HTTP 403 {"ok": false, "error": "LIVE EXECUTION đang tắt để an toàn (live_execution_enabled=false). Bật trong config.json safety.live_execution_enabled hoặc env TRADING_WEB_LIVE_EXECUTION_ENABLED=1.", "live_ex

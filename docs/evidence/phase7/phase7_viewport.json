@@ -1,0 +1,36 @@
+{
+ "ok": true,
+ "only_view": true,
+ "viewport": {
+  "symbol": "XAUUSDc",
+  "timeframe": "M5",
+  "visible_from_t": 1798503600.0,
+  "visible_to_t": 1798527300.0,
+  "focus_price_low": 3600.385,
+  "focus_price_high": 3604.113,
+  "bias": "BULLISH",
+  "ai_cursor": {
+   "t": 1798527697.1599343,
+   "price": 3600.0,
+   "action": "ORDER_FILLED",
+   "label": "Filled BUY 0.01 lot @ 3600",
+   "symbol": "XAUUSDc",
+   "timeframe": "M5",
+   "stage": "EXECUTE",
+   "confidence": null,
+   "updated_at": "2026-12-29T07:01:37+00:00"
+  },
+  "updated_at": "2026-12-29T07:01:37+00:00"
+ },
+ "ai_cursor": {
+  "t": 1798527697.1599343,
+  "price": 3600.0,
+  "action": "ORDER_FILLED",
+  "label": "Filled BUY 0.01 lot @ 3600",
+  "symbol": "XAUUSDc",
+  "timeframe": "M5",
+  "stage": "EXECUTE",
+  "confidence": null,
+  "updated_at": "2026-12-29T07:01:37+00:00"
+ }
+}

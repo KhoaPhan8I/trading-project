@@ -1,0 +1,26 @@
+{
+ "version": 2,
+ "source_mode": "PAPER",
+ "currency": "USD",
+ "equity_curve": [
+  {
+   "t": 1798603879,
+   "equity": 10000.0
+  },
+  {
+   "t": 1798603894,
+   "equity": 10000.0
+  }
+ ],
+ "day": {
+  "date": "2026-12-30",
+  "start_equity": 10000.0,
+  "realized": 0.0,
+  "trades": 1
+ },
+ "delivered": [
+  "ord_5807898405ec"
+ ],
+ "legacy": null,
+ "created_at": "2026-12-30T04:11:19+00:00"
+}

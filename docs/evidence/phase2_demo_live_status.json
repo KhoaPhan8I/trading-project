@@ -1,0 +1,21 @@
+{
+  "ok": true,
+  "live_execution_enabled": false,
+  "armed": false,
+  "armed_until": null,
+  "armed_remaining_sec": 0,
+  "mode": "PAPER",
+  "confirm_phrase_required": "XAC NHAN LIVE",
+  "risk_gates": {
+    "symbol_whitelist": [
+      "XAUUSDc",
+      "BTCUSDc"
+    ],
+    "max_risk_pct": 0.5,
+    "daily_loss_stop_pct": 3.0,
+    "max_positions": 2,
+    "max_spread_points": 350.0,
+    "max_volume": 1.0
+  },
+  "audit_tail": []
+}
