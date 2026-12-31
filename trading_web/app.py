@@ -31,7 +31,7 @@ from .onchart_bridge.skills_loader import SkillLoader
 from .paper import PaperBroker
 
 APP_NAME = "AGI Trading Terminal"
-APP_VERSION = "3.2.1"
+APP_VERSION = "3.3.0"
 _MODULE_DIR = os.path.dirname(os.path.abspath(__file__))
 AUTO_MIN_INTERVAL = 30
 AUTO_MAX_INTERVAL = 600
@@ -1522,7 +1522,7 @@ class TradingWebApp:
     def manage_open_positions(self, snap: Optional[Dict[str, Any]] = None,
                               md_by_symbol: Optional[Dict[str, Dict[str, Any]]] = None,
                               now: Optional[float] = None) -> List[Dict[str, Any]]:
-        """Broker-side Breakeven (+1.0R) & ATR trailing stop (+1.8R), strictly own magic on XAUUSDc."""
+        """Broker-side Breakeven (+1.0R) & ATR trailing stop (+2.2R), strictly own magic on XAUUSDc."""
         now = self.clock() if now is None else float(now)
         if not (self.live_execution_enabled and self.mode == "LIVE"):
             return []
@@ -1542,7 +1542,7 @@ class TradingWebApp:
             return []
         cooldown = max(15.0, float(self.live_cfg.get("modify_cooldown_sec", 15.0) or 15.0))
         be_r = float(self.live_cfg.get("trailing_be_r", 1.0) or 1.0)
-        start_r = float(self.live_cfg.get("trailing_start_r", 1.8) or 1.8)
+        start_r = float(self.live_cfg.get("trailing_start_r", 2.2) or 2.2)
         atr_mult = float(self.live_cfg.get("trailing_atr_mult", 1.0) or 1.0)
         be_buf = float(self.live_cfg.get("trailing_be_atr_buffer", 0.15) or 0.15)
         actions: List[Dict[str, Any]] = []

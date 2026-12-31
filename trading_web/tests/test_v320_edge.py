@@ -442,7 +442,7 @@ class V320LiveGuardsTests(LiveAutoBase):
         self.assertFalse(any("daily_loss_stop" in r for r in g_floor["reasons"]))
 
     def test_v320_version_and_config_profile_contract(self):
-        self.assertTrue(APP_VERSION.startswith("3.2."), APP_VERSION)
+        self.assertTrue(APP_VERSION.startswith("3.3."), APP_VERSION)
         default_cfg = load_config()
         self.assertFalse(default_cfg["safety"]["live_execution_enabled"])
         self.assertEqual(default_cfg["council"]["mode"], "classic")
@@ -455,7 +455,7 @@ class V320LiveGuardsTests(LiveAutoBase):
         self.assertTrue(x10_cfg["live"]["pyramid_requires_breakeven"])
         self.assertEqual(x10_cfg["live"]["sizing_equity_basis"], "min_balance_equity")
         self.assertEqual(x10_cfg["risk"]["quant_adx_floor"], 28.0)
-        self.assertEqual(x10_cfg["risk"]["quant_max_dist_ema20_atr"], 2.0)
+        self.assertEqual(x10_cfg["risk"]["quant_max_dist_ema20_atr"], 1.5)
         self.assertNotIn("quant_adx_floor", default_cfg["risk"])
         self.assertNotIn("quant_max_dist_ema20_atr", default_cfg["risk"])
         # Ensure live_auto_status exposes the new flags
@@ -479,12 +479,26 @@ class V320LiveGuardsTests(LiveAutoBase):
                        "spread_points": 200.0, "point": 0.001, "digits": 3},
             "bars": bars, "risk": {"spread_points": 200.0},
         }
-        # Default qualifies
+        # Default qualifies (ensure fixture stays within the configured floor)
+        cfg_floor = float(base_rcfg.get("quant_max_dist_ema20_atr", 3.0))
+        self.assertLessEqual(dist, cfg_floor, f"fixture dist {dist:.3f} exceeds configured floor {cfg_floor}")
         q_def = quant_gold.evaluate_quant_gold(snap, f, base_rcfg)
         self.assertTrue(q_def["qualified"], q_def)
         # Tight EMA20 distance filter below actual dist blocks
         q_dist = quant_gold.evaluate_quant_gold(snap, f, {**base_rcfg, "quant_max_dist_ema20_atr": max(0.2, dist - 0.3)})
         self.assertFalse(q_dist["qualified"], q_dist)
+        # Explicit both-direction check for both v3.2.0 (2.0) and v3.3.0 (1.5) floors
+        for floor in (2.0, 1.5):
+            with self.subTest(quant_max_dist_ema20_atr=floor):
+                rcfg_f = {**base_rcfg, "quant_max_dist_ema20_atr": floor}
+                # Within floor (dist derived below floor) -> accepted
+                f_in = {**f, "last_close": f["ema20"] + max(0.2, floor - 0.3) * f["atr14"]}
+                q_in = quant_gold.evaluate_quant_gold(snap, f_in, rcfg_f)
+                self.assertTrue(q_in["qualified"], q_in)
+                # Farther than floor (dist derived above floor) -> rejected
+                f_out = {**f, "last_close": f["ema20"] + (floor + 0.3) * f["atr14"]}
+                q_out = quant_gold.evaluate_quant_gold(snap, f_out, rcfg_f)
+                self.assertFalse(q_out["qualified"], q_out)
         # High ADX floor above actual adx14 keeps qualified=False
         q_adx = quant_gold.evaluate_quant_gold(snap, f, {**base_rcfg, "quant_adx_floor": f["adx14"] + 1.0})
         self.assertFalse(q_adx["qualified"], q_adx)

@@ -3,7 +3,7 @@
 Covers:
 - JS syntax checks + static guards for BUG-1 (fetchChartObjects), BUG-2 (S.activitySeq),
   Minor-1 (redundant fetchCandles in fetchViewport), Minor-2 (merged activity panel),
-  Minor-3 (footer v3.2.1 + dynamic version binding).
+- Minor-3 (footer v3.3.0 + dynamic version binding).
 - Node vm execution of real chart_model.js + superchart.js proving:
   - BUG-3: empty ctx.objects = [] does not short-circuit ctx.registry.objects order_markers
     (magic 20261224 rendered; magic 0 ignored).
@@ -12,7 +12,7 @@ Covers:
   - BUG-5: renderStatus outputs USC (never USD) for XAUUSDc when performance.currency is "".
   - SuperChart.stats().feed > 0 and SuperChart.stats().activity > 0 with priced activity items.
 - Python unit tests:
-  - APP_VERSION == "3.2.1".
+  - APP_VERSION == "3.3.0".
   - live_auto.compute_perf_summary & TradingWebApp.live_auto_status currency resolution.
   - TradingWebApp.reconcile_live_order_markers() startup/reconcile backfill for open & closed
     magic 20261224 trades, strictly ignoring magic 0 and idempotent on repeat calls.
@@ -212,7 +212,7 @@ class V321StaticAndJsTests(unittest.TestCase):
         self.assertIn("sc-activity-merged", index_html)
         self.assertIn(".sc-activity.sc-activity-merged { display: none; }", styles_css)
         # Minor-3
-        self.assertIn('id="footer-version">v3.2.1</span>', index_html)
+        self.assertIn('id="footer-version">v3.3.0</span>', index_html)
         self.assertNotIn("v2.1.0", index_html)
         self.assertIn('$("footer-version")', app_js)
 
@@ -245,7 +245,7 @@ class V321BackendTests(LiveAutoBase):
     scenario = "buy_approve"
 
     def test_version_and_live_currency_resolution(self):
-        self.assertEqual(APP_VERSION, "3.2.1")
+        self.assertEqual(APP_VERSION, "3.3.0")
         # Pure helper: XAUUSDc with empty currency -> USC
         s_usc = live_auto.compute_perf_summary({"closed": [{"symbol": "XAUUSDc", "pnl": 15.0, "pnl_r": 0.5, "outcome": "WIN"}]})
         self.assertEqual(s_usc["currency"], "USC")

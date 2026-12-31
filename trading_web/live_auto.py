@@ -652,11 +652,11 @@ def compute_trailing_sl(
     stops_level: int = 0,
     spread_points: float = 0.0,
     trailing_be_r: float = 1.0,
-    trailing_start_r: float = 1.8,
+    trailing_start_r: float = 2.2,
     trailing_atr_mult: float = 1.0,
     be_atr_buffer: float = 0.15,
 ) -> Dict[str, Any]:
-    """Compute monotonic broker-side Breakeven (+1.0R) and ATR trailing (+1.8R) SL."""
+    """Compute monotonic broker-side Breakeven (+1.0R) and ATR trailing (+2.2R) SL."""
     s = str(side or "").strip().upper()
     pt = point if point > 0 else 0.001
     dig = max(0, int(digits or 3))

@@ -34,8 +34,8 @@ from trading_web.tests.test_trading_web import FakeExisting  # noqa: E402
 def _trend_bars(direction: str = "UP", n: int = 120, start_price: float = 3600.0, t0: int = 1790000000):
     """Deterministic strong trend bars with realistic pullbacks (ADX >= 22, RSI in 50..70 / 30..50, BOS, impulse)."""
     sign = 1.0 if direction.upper() == "UP" else -1.0
-    # 6-bar push/pullback pattern gives steady trend with healthy RSI (~60 UP / ~40 DOWN)
-    pattern = [2.0, -1.3, 1.6, -1.2, 1.8, -1.1]
+    # 6-bar push/pullback pattern gives steady trend with healthy RSI (~59 UP / ~41 DOWN) and EMA20 distance <= 1.5 ATR
+    pattern = [2.0, -1.8, 1.8, -1.7, 2.0, -1.6]
     bars = []
     px = start_price
     for i in range(n):
@@ -429,18 +429,24 @@ class StrategyLeakAndTrailingTests(LiveAutoBase):
             acts_cd = app.manage_open_positions(snap=broker.snapshot(force=True), md_by_symbol={"XAUUSDc": md}, now=self.now[0] + 5.0)
             self.assertEqual(acts_cd, [])
 
-            # After cooldown at +2.0R -> ATR_TRAILING: max(3600+10, 3620-4) = 3616.0
+            # After cooldown at +2.0R (< v3.3.0 trailing_start_r=2.2) -> still BREAKEVEN, no modify
+            acts_mid = app.manage_open_positions(snap=broker.snapshot(force=True), md_by_symbol={"XAUUSDc": md}, now=self.now[0] + 20.0)
+            self.assertEqual(acts_mid, [])
+
+            # At +2.2R -> ATR_TRAILING: max(3600+10, 3622-4) = 3618.0
+            broker.quotes["XAUUSDc"]["bid"] = 3622.0
+            broker.quotes["XAUUSDc"]["ask"] = 3622.2
             acts2 = app.manage_open_positions(snap=broker.snapshot(force=True), md_by_symbol={"XAUUSDc": md}, now=self.now[0] + 20.0)
             self.assertEqual(len(acts2), 1)
             self.assertEqual(acts2[0]["stage"], "ATR_TRAILING")
-            self.assertAlmostEqual(acts2[0]["new_sl"], 3616.0, places=3)
+            self.assertAlmostEqual(acts2[0]["new_sl"], 3618.0, places=3)
 
             # Pullback to +1.3R -> strictly monotonic, NEVER widens SL back down
             broker.quotes["XAUUSDc"]["bid"] = 3613.0
             broker.quotes["XAUUSDc"]["ask"] = 3613.2
             acts3 = app.manage_open_positions(snap=broker.snapshot(force=True), md_by_symbol={"XAUUSDc": md}, now=self.now[0] + 40.0)
             self.assertEqual(acts3, [])
-            self.assertAlmostEqual(broker.positions_list[0]["sl"], 3616.0, places=3)
+            self.assertAlmostEqual(broker.positions_list[0]["sl"], 3618.0, places=3)
 
             # Audit + activity stream emitted
             self.assertTrue(any(e["event"] == "live_sl_trailed" for e in app.live_audit.tail(50)))
@@ -658,7 +664,7 @@ class CompoundingTargetAndIsolationTests(LiveAutoBase):
         self.assertEqual(x10_cfg["live"]["min_account_equity_usc"], 100.0)
         self.assertEqual(x10_cfg["live"]["magic"], 20261224)
         self.assertEqual(x10_cfg["live"]["trailing_be_r"], 1.0)
-        self.assertEqual(x10_cfg["live"]["trailing_start_r"], 1.8)
+        self.assertEqual(x10_cfg["live"]["trailing_start_r"], 2.2)
         self.assertEqual(x10_cfg["live"]["trailing_atr_mult"], 1.0)
         self.assertEqual(x10_cfg["risk"]["min_rr"], 2.0)
         self.assertEqual(x10_cfg["risk"]["default_rr"], 2.5)

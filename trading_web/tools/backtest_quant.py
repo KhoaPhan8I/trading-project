@@ -567,7 +567,7 @@ def simulate_trades(
     *,
     spread_points: float = DEFAULT_SPREAD_POINTS,
     trailing_be_r: float = 1.0,
-    trailing_start_r: float = 1.8,
+    trailing_start_r: float = 2.2,
     trailing_atr_mult: float = 1.0,
     be_atr_buffer: float = 0.15,
     max_open: int = 1,
