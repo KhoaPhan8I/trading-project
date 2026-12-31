@@ -255,6 +255,7 @@
   function registryMarkers(c, drawables) {
     const out = [];
     (drawables || []).forEach((d) => {
+      if (d.terminal || TERMINAL.indexOf(d.state) >= 0) return;
       if (ZONE_KINDS[d.kind]) return;
       const p = d.coords.price != null ? d.coords.price : d.coords.p1 != null ? d.coords.p1 : d.coords.p0;
       const t = d.times && (d.times.t1 != null ? d.times.t1 : d.times.t0);

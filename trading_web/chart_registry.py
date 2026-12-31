@@ -277,15 +277,44 @@ class ChartObjectRegistry:
         if len(self._order) <= self.max_objects:
             return
         overflow = len(self._order) - self.max_objects
-        # Evict terminal objects oldest-first before touching active objects.
-        terminal_ids = [oid for oid in self._order
-                        if self._objects.get(oid, {}).get("state") in TERMINAL_STATES]
-        evict = terminal_ids[:overflow]
-        if len(evict) < overflow:
-            remaining = overflow - len(evict)
-            evict_set = set(evict)
-            active_ids = [oid for oid in self._order if oid not in evict_set]
-            evict.extend(active_ids[:remaining])
+        # Reserve slots for order_marker kind objects: evict every other kind
+        # (terminal first, then active) before touching any order_marker, so live
+        # order markers survive the 500-object cap. Only fall back to evicting
+        # order_markers themselves when no other candidates remain.
+        evict: List[str] = []
+        evict_set: set = set()
+
+        def _take(candidates: List[str]) -> None:
+            nonlocal overflow
+            for oid in candidates:
+                if overflow <= 0:
+                    break
+                if oid in evict_set:
+                    continue
+                evict.append(oid)
+                evict_set.add(oid)
+                overflow -= 1
+
+        def _kind(oid: str) -> str:
+            return str(self._objects.get(oid, {}).get("kind") or "")
+
+        def _state(oid: str) -> str:
+            return str(self._objects.get(oid, {}).get("state") or "")
+
+        non_order_terminal = [oid for oid in self._order
+                              if _kind(oid) != "order_marker" and _state(oid) in TERMINAL_STATES]
+        non_order_active = [oid for oid in self._order
+                            if _kind(oid) != "order_marker" and _state(oid) not in TERMINAL_STATES]
+        order_terminal = [oid for oid in self._order
+                          if _kind(oid) == "order_marker" and _state(oid) in TERMINAL_STATES]
+        order_active = [oid for oid in self._order
+                        if _kind(oid) == "order_marker" and _state(oid) not in TERMINAL_STATES]
+
+        _take(non_order_terminal)
+        _take(non_order_active)
+        _take(order_terminal)
+        _take(order_active)
+
         for oid in evict:
             obj = self._objects.pop(oid, None)
             if obj is not None:

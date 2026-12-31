@@ -448,15 +448,6 @@ class TradingWebApp:
                 by_ticket[tkey] = obj
                 changed += 1
         return changed
-        ev_meta.setdefault("live", True)
-        if etype == "CLOSING_POSITION":
-            ev_meta.setdefault("status", "closed")
-        elif etype == "MODIFYING_SL_TP":
-            ev_meta.setdefault("status", "modified")
-        elif etype == "ORDER_FILLED":
-            ev_meta.setdefault("status", "filled")
-        elif etype in ("ORDER_REJECTED", "LIVE_REJECTED"):
-            ev_meta.setdefault("status", "rejected")
 
     # ---------------------------------------------------------------- helpers
     def _log(self, level: str, text: str) -> None:
